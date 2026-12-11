@@ -1,16 +1,12 @@
-#ifndef YADDNSC_COMPOSITION_ASSEMBLY_H
-#define YADDNSC_COMPOSITION_ASSEMBLY_H
+#ifndef YADDNSC_COMPOSITION_SHARED_ASSEMBLY_H
+#define YADDNSC_COMPOSITION_SHARED_ASSEMBLY_H
 
 #include <chrono>
 #include <memory>
 #include <span>
 #include <string>
-#include <string_view>
-
-#include <spdlog/spdlog.h>
 
 #include "application/services.h"
-#include "application/tasks/main_loop.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 #include "domain/config/runtime_config.h"
 #include "infrastructure/dns/policy.h"
 #include "infrastructure/http/types.h"
@@ -39,13 +35,12 @@ namespace Composition::internal {
 /// Production defaults shared by the command assembly paths.
 inline constexpr dns::Policy DNS_POLICY{};
 /// Per-record budget for one driver's configuration validation. Injected, not
-/// defaulted downstream, so `run` and `config test` apply the same deadline to
+/// defaulted downstream, so daemon and `config test` apply the same deadline to
 /// the same plugin call.
 inline constexpr std::chrono::milliseconds CONFIG_VALIDATION_BUDGET{5000};
 inline constexpr app::UpdatePolicy UPDATE_POLICY{.driver_validation_budget = CONFIG_VALIDATION_BUDGET};
 /// Internal startup helpers; call on the main thread before coro::run.
 /// Configuration and loader failures abort the command; allocation defects propagate.
-[[nodiscard]] spdlog::level::level_enum to_log_level(std::string_view level);
 [[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& path);
 [[nodiscard]] domain::ResolverSettings load_resolver_config(const std::string& path);
 [[nodiscard]] DriverCatalog load_driver_catalog(const std::string& path);
@@ -73,10 +68,5 @@ inline constexpr app::UpdatePolicy UPDATE_POLICY{.driver_validation_budget = CON
                                                                          const app::LoggerPort& logger,
                                                                          coro::Loop& loop, coro::Nursery& cycle_nursery,
                                                                          const http::Options& http_options);
-/// The process exit status for a finished run. The loop reports what happened;
-/// deciding what the process returns is the command handler's policy: only a
-/// rejected configuration and the unexpected end of every update task fail,
-/// while a stop request is the normal way out.
-[[nodiscard]] int run_exit_code(app::MainLoopOutcome outcome) noexcept;
 }  // namespace Composition::internal
-#endif  // YADDNSC_COMPOSITION_ASSEMBLY_H
+#endif  // YADDNSC_COMPOSITION_SHARED_ASSEMBLY_H

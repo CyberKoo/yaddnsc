@@ -180,9 +180,8 @@ target_link_libraries(test_coro_allocation_failure PRIVATE yaddnsc_coro test_all
 add_unit_test(composition_assembly SOURCE composition/assembly_test.cpp)
 target_link_libraries(test_composition_assembly PRIVATE yaddnsc_prod_all)
 
-# run_command — the CLI token → severity mapping and the update-policy budget
-# invariants execute_command wires in (the command itself needs real I/O and
-# stays in test/component/cli_test.cpp)
+# run_command — process logging and daemon policy invariants (daemon startup
+# itself needs real I/O and stays in test/component/cli_test.cpp)
 add_unit_test(run_command SOURCE composition/run_command_test.cpp)
 target_link_libraries(test_run_command PRIVATE yaddnsc_prod_all)
 

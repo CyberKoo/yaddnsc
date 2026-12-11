@@ -2,13 +2,13 @@
 #define YADDNSC_APPLICATION_DIAGNOSTICS_H
 
 #include <expected>
-#include <optional>
 #include <string>
 #include <vector>
 
 #include "application/ports/driver_catalog.h"
 #include "coro/task.hpp"
 #include "coro/time.h"
+#include "domain/dns/record_kind.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/error/error.h"
 #include "domain/network/inet_address.h"
@@ -45,29 +45,23 @@ struct InterfaceListItem {
 /// disappears mid-listing simply has no row.
 [[nodiscard]] std::vector<InterfaceListItem> list_interfaces(const NetworkInterfacesPort& interfaces);
 
-/// Outcome of one `dns resolve` command.
+/// Outcome of one DNS lookup.
 struct DnsResolveOutcome {
-    std::string host;       ///< Hostname as provided on the command line
-    std::string type_text;  ///< Record type as provided on the command line
-    /// The lookup result; nullopt when `type_text` is not a known record
-    /// type (the presenter prints the "unknown record type" error).
-    std::optional<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> lookup;
+    std::string host;
+    domain::RecordKind type;
+    std::expected<std::vector<std::string>, domain::DnsErrorInfo> lookup;
 };
 
-/// Coroutine `dns resolve`: match the record type string case-insensitively
-/// (for direct invocations; the CLI parser already restricts --type to
-/// A/AAAA/TXT) and look the name up through the resolver port.
-///
-/// A nullopt `lookup` means `type_text` was not a known record kind. Failure:
-/// the lookup's DnsErrorInfo value; a defect (allocation) propagates.
+/// Look up a typed record through the resolver port. The caller owns record-kind
+/// parsing, so this function contains no command-line or string conversion.
 [[nodiscard]] coro::Task<DnsResolveOutcome> dns_resolve(ResolverPort& resolver, std::string host,
-                                                        std::string type_text);
+                                                        domain::RecordKind type);
 
 /// Bounded one-shot lookup. Own timeout becomes a CONNECTION error; ancestor
 /// cancellation and defects propagate. No signal watcher is installed here.
 /// The resolver must outlive the task; call on the loop thread.
 [[nodiscard]] coro::Task<DnsResolveOutcome> dns_resolve_command(ResolverPort& resolver, std::string host,
-                                                                std::string type_text, coro::Duration budget);
+                                                                domain::RecordKind type, coro::Duration budget);
 
 }  // namespace app
 

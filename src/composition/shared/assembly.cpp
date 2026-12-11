@@ -13,7 +13,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include "application/tasks/main_loop.h"
 #include "coro/loop.h"
 #include "domain/config/dns_config.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "domain/error/error.h"
@@ -59,24 +58,6 @@ void install_loop_trace_sink(coro::Loop& loop) {
 }  // namespace
 
 namespace Composition::internal {
-/// Map a --log-level token to the spdlog level. The CLI restricts the value
-/// to these five tokens, so the fallthrough is unreachable.
-[[nodiscard]] spdlog::level::level_enum to_log_level(std::string_view level) {
-    if (level == "trace") {
-        return spdlog::level::trace;
-    }
-    if (level == "debug") {
-        return spdlog::level::debug;
-    }
-    if (level == "info") {
-        return spdlog::level::info;
-    }
-    if (level == "warn") {
-        return spdlog::level::warn;
-    }
-    return spdlog::level::err;
-}
-
 /// Fill in the effective bootstrap DNS server list: the configured
 /// bootstrap_dns wins; otherwise fall back to /etc/resolv.conf nameservers.
 /// An empty result is not fatal — IP-literal targets still work — but every
@@ -122,7 +103,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     return std::move(*created);
 }
 
-/// Shared driver-gateway options for the run path and config test's
+/// Shared driver-gateway options for the daemon and config test's
 /// validation loop.
 [[nodiscard]] plugin::DriverGateway::Options make_gateway_options(const http::Options& http_options) {
     return {.http = http_options, .bridge_wait_budget = std::chrono::seconds(5)};
@@ -149,10 +130,6 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
                                                                          const http::Options& http_options) {
     return std::make_unique<plugin::DriverGateway>(catalog, logger, loop, cycle_nursery,
                                                    make_gateway_options(http_options));
-}
-
-[[nodiscard]] int run_exit_code(app::MainLoopOutcome outcome) noexcept {
-    return outcome == app::MainLoopOutcome::GracefulShutdown ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 // -----------------------------------------------------------------------

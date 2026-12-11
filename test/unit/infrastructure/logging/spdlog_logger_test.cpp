@@ -10,6 +10,7 @@
 
 #include "infrastructure/logging/spdlog_logger.h"
 
+#include <array>
 #include <memory>
 #include <mutex>
 #include <source_location>
@@ -22,6 +23,7 @@
 #include <spdlog/spdlog.h>
 
 #include "application/ports/log.h"
+#include "infrastructure/logging/level_mapping.h"
 
 namespace {
 
@@ -129,4 +131,20 @@ TEST(SpdlogLoggerTest, IsEnabledFollowsTheActiveSpdlogLevel) {
     EXPECT_TRUE(logger.is_enabled(app::LogLevel::WARN));
     EXPECT_TRUE(logger.is_enabled(app::LogLevel::ERROR));
     EXPECT_TRUE(logger.is_enabled(app::LogLevel::CRITICAL));
+}
+
+TEST(SpdlogLoggerTest, ToSpdlogLevelMapsEveryApplicationSeverity) {
+    const std::array<std::pair<app::LogLevel, spdlog::level::level_enum>, 6> cases{{
+        {app::LogLevel::TRACE, spdlog::level::trace},
+        {app::LogLevel::DEBUG, spdlog::level::debug},
+        {app::LogLevel::INFO, spdlog::level::info},
+        {app::LogLevel::WARN, spdlog::level::warn},
+        {app::LogLevel::ERROR, spdlog::level::err},
+        {app::LogLevel::CRITICAL, spdlog::level::critical},
+    }};
+
+    for (const auto& [input, expected] : cases) {
+        EXPECT_EQ(logging::to_spdlog_level(input), expected);
+    }
+    EXPECT_EQ(logging::to_spdlog_level(static_cast<app::LogLevel>(99)), spdlog::level::info);
 }

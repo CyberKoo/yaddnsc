@@ -1,18 +1,18 @@
 # ==============================================================================
-# Main executable — main.cpp + the composition root (which pulls the whole
-# module graph transitively)
+# Main executable — process-mode selection plus independent daemon and
+# one-shot diagnostic entry points
 # ==============================================================================
 add_executable(yaddnsc src/main.cpp)
 target_link_libraries(yaddnsc PRIVATE
     yaddnsc_warnings
     yaddnsc_build_options
     yaddnsc_internal_headers
-    yaddnsc_composition
+    yaddnsc_daemon
+    yaddnsc_diagnostic_composition
     yaddnsc_cli_adapter
-    spdlog::spdlog
 )
 
-# Sanitizer flags for main.cpp and the link step
+# Sanitizer flags for the executable sources and the link step
 add_sanitizer_flags(yaddnsc)
 
 # ---------------------------------------------------------------------------

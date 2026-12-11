@@ -1,7 +1,8 @@
 #include "parser.h"
 
-#include <functional>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -10,53 +11,72 @@
 
 #include <CLI/CLI.hpp>
 
+#include <magic_enum/magic_enum.hpp>
+
+#include "application/ports/log.h"
+#include "application/requests.h"
 #include "cli/command.h"
 #include "cli/presenter.h"
+#include "domain/dns/record_kind.h"
 
 #include "version.h"
 
-// ===========================================================================
-//  CLI11 registration — pure parsing.
-//
-//  Each subcommand binds its options directly into a command struct kept
-//  alive by shared_ptr (CLI11 defers callback execution until parse), and
-//  the callback only moves that struct into the Command variant. No business
-//  side effects happen here.
-// ===========================================================================
-
 namespace {
+
+struct RunOptions {
+    app::DaemonRequest request;
+    bool verbose{false};
+    std::string log_level;
+};
+
+struct DnsResolveOptions {
+    app::DnsResolveRequest request;
+    std::string type_text{"A"};
+};
+
+[[nodiscard]] std::optional<app::LogLevel> log_level_from_str(const std::string_view level) {
+    return magic_enum::enum_cast<app::LogLevel>(level, magic_enum::case_insensitive);
+}
+
 /// Add the shared -c,--config option to a subcommand.
 template<typename CommandT>
 void add_config_option(CLI::App* subcommand, CommandT& command) {
     subcommand->add_option("-c,--config", command.config_path, "Config file path")
-        ->default_str("config.json")
+        ->default_str(std::string{app::DEFAULT_CONFIG_PATH})
         ->check(CLI::ExistingFile);
 }
 
 void register_run(CLI::App& app, std::optional<Cli::Command>& command) {
-    auto opts = std::make_shared<Cli::RunCommand>();
+    auto opts = std::make_shared<RunOptions>();
     auto* run = app.add_subcommand("run", "Run the DDNS client");
-    add_config_option(run, *opts);
+    add_config_option(run, opts->request);
     run->add_flag("-d,--debug", opts->verbose, "Enable verbose (debug) logging");
     run->add_option("--log-level", opts->log_level, "Set log level: error, warn, info, debug, trace (overrides -d)")
         ->check(CLI::IsMember({"error", "warn", "info", "debug", "trace"}));
-    run->callback([&command, opts] { command = *opts; });
+    run->callback([&command, opts] {
+        if (!opts->log_level.empty()) {
+            opts->request.log_level = log_level_from_str(opts->log_level);
+        } else if (opts->verbose) {
+            opts->request.log_level = app::LogLevel::DEBUG;
+        }
+        command = opts->request;
+    });
 }
 
 void register_driver(CLI::App& app, std::optional<Cli::Command>& command) {
     auto* driver = app.add_subcommand("driver", "Manage DDNS driver modules");
     driver->require_subcommand(1);
 
-    auto list_opts = std::make_shared<Cli::DriverListCommand>();
+    auto list_opts = std::make_shared<app::DriverListRequest>();
     auto* list = driver->add_subcommand("list", "List all loaded drivers");
     add_config_option(list, *list_opts);
-    list->callback([&command, list_opts] { command = *list_opts; });
+    list->callback([&command, list_opts] { command = app::DiagnosticRequest{*list_opts}; });
 
-    auto info_opts = std::make_shared<Cli::DriverInfoCommand>();
+    auto info_opts = std::make_shared<app::DriverInfoRequest>();
     auto* info = driver->add_subcommand("info", "Show detailed information about a driver");
     add_config_option(info, *info_opts);
     info->add_option("name", info_opts->name, "Driver name (e.g. simple, cloudflare)")->required();
-    info->callback([&command, info_opts] { command = *info_opts; });
+    info->callback([&command, info_opts] { command = app::DiagnosticRequest{*info_opts}; });
 }
 
 void register_interface(CLI::App& app, std::optional<Cli::Command>& command) {
@@ -66,55 +86,70 @@ void register_interface(CLI::App& app, std::optional<Cli::Command>& command) {
     iface->require_subcommand(1);
 
     auto* list = iface->add_subcommand("list", "List all network interfaces");
-    list->callback([&command] { command = Cli::InterfaceListCommand{}; });
+    list->callback([&command] { command = app::DiagnosticRequest{app::InterfaceListRequest{}}; });
 
-    auto ip_opts = std::make_shared<Cli::InterfaceIpCommand>();
+    auto ip_opts = std::make_shared<app::InterfaceIpRequest>();
     auto* ip = iface->add_subcommand("ip", "Show IP addresses of a network interface");
     ip->add_option("name", ip_opts->name, "Interface name (e.g. eth0, en0)")->required();
-    ip->callback([&command, ip_opts] { command = *ip_opts; });
+    ip->callback([&command, ip_opts] { command = app::DiagnosticRequest{*ip_opts}; });
 }
 
 void register_dns(CLI::App& app, std::optional<Cli::Command>& command) {
     auto* dns = app.add_subcommand("dns", "DNS lookup and diagnostics");
     dns->require_subcommand(1);
 
-    auto resolve_opts = std::make_shared<Cli::DnsResolveCommand>();
+    const auto record_types = magic_enum::enum_names<domain::RecordKind>();
+    std::string record_type_description{"Record type ("};
+    for (std::size_t i = 0; i < record_types.size(); ++i) {
+        if (i != 0) {
+            record_type_description += ", ";
+        }
+        record_type_description += record_types[i];
+    }
+    record_type_description += ')';
+
+    auto resolve_opts = std::make_shared<DnsResolveOptions>();
     auto* resolve = dns->add_subcommand("resolve", "Resolve a hostname");
     resolve->alias("r");
-    add_config_option(resolve, *resolve_opts);
-    resolve->add_option("hostname", resolve_opts->host, "Hostname to resolve (e.g. example.com)")->required();
-    resolve->add_option("--type", resolve_opts->type, "Record type (A, AAAA, TXT)")
+    add_config_option(resolve, resolve_opts->request);
+    resolve->add_option("hostname", resolve_opts->request.host, "Hostname to resolve (e.g. example.com)")->required();
+    resolve->add_option("--type", resolve_opts->type_text, record_type_description)
         ->default_str("A")
-        ->check(CLI::IsMember(std::vector<std::string>{"A", "AAAA", "TXT"}));
-    resolve->callback([&command, resolve_opts] { command = *resolve_opts; });
+        ->check(CLI::IsMember(std::vector<std::string>{record_types.begin(), record_types.end()}));
+    resolve->callback([&command, resolve_opts] {
+        if (const auto type = magic_enum::enum_cast<domain::RecordKind>(resolve_opts->type_text); type.has_value()) {
+            resolve_opts->request.type = *type;
+        }
+        command = app::DiagnosticRequest{resolve_opts->request};
+    });
 
-    auto resolver_opts = std::make_shared<Cli::DnsResolverCommand>();
+    auto resolver_opts = std::make_shared<app::DnsResolverRequest>();
     auto* resolver = dns->add_subcommand("resolver", "Show configured resolver details");
     add_config_option(resolver, *resolver_opts);
-    resolver->callback([&command, resolver_opts] { command = *resolver_opts; });
+    resolver->callback([&command, resolver_opts] { command = app::DiagnosticRequest{*resolver_opts}; });
 }
 
 void register_config(CLI::App& app, std::optional<Cli::Command>& command) {
     auto* cfg = app.add_subcommand("config", "Configuration management");
     cfg->require_subcommand(1);
 
-    auto show_opts = std::make_shared<Cli::ConfigShowCommand>();
+    auto show_opts = std::make_shared<app::ConfigShowRequest>();
     auto* show = cfg->add_subcommand("show", "Print resolved configuration as JSON");
     show->alias("s");
     add_config_option(show, *show_opts);
-    show->callback([&command, show_opts] { command = *show_opts; });
+    show->callback([&command, show_opts] { command = app::DiagnosticRequest{*show_opts}; });
 
-    auto test_opts = std::make_shared<Cli::ConfigTestCommand>();
+    auto test_opts = std::make_shared<app::ConfigTestRequest>();
     auto* test = cfg->add_subcommand("test", "Validate configuration file and exit");
     test->alias("t");
     test->add_flag("-q,--quiet", test_opts->quiet, "Suppress success message");
     add_config_option(test, *test_opts);
-    test->callback([&command, test_opts] { command = *test_opts; });
+    test->callback([&command, test_opts] { command = app::DiagnosticRequest{*test_opts}; });
 }
 
 void register_info(CLI::App& app, std::optional<Cli::Command>& command) {
     auto* info = app.add_subcommand("info", "Show build configuration");
-    info->callback([&command] { command = Cli::InfoCommand{}; });
+    info->callback([&command] { command = app::DiagnosticRequest{app::InfoRequest{}}; });
 }
 }  // anonymous namespace
 
@@ -138,10 +173,6 @@ Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     }
 
     if (!command.has_value()) {
-        // No leaf subcommand ran. Group-only invocations ("yaddnsc dns")
-        // fail earlier via require_subcommand(); reaching here means no
-        // subcommand was given at all. The wording and the exit code belong
-        // to the presenter, like every other "Error: ..." line.
         return {.command = std::nullopt,
                 .exit_code = Cli::present_error(
                     std::runtime_error("no subcommand specified. Use --help to see available commands."))};

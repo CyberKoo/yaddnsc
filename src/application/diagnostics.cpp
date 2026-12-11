@@ -1,7 +1,7 @@
 #include "diagnostics.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <chrono>
+#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <expected>
 #include <string>
 #include <utility>
@@ -35,26 +35,24 @@ std::vector<InterfaceListItem> list_interfaces(const NetworkInterfacesPort& inte
     return items;
 }
 
-coro::Task<DnsResolveOutcome> dns_resolve(ResolverPort& resolver, std::string host, std::string type_text) {
-    DnsResolveOutcome outcome{.host = std::move(host), .type_text = std::move(type_text), .lookup = std::nullopt};
-
-    const auto type = domain::record_kind_from_str(outcome.type_text);
-    if (!type.has_value()) {
-        co_return outcome;  // lookup stays nullopt — unknown record type
-    }
-
-    outcome.lookup = co_await resolver.resolve(outcome.host, *type);
+coro::Task<DnsResolveOutcome> dns_resolve(ResolverPort& resolver, std::string host, const domain::RecordKind type) {
+    DnsResolveOutcome outcome{
+        .host = std::move(host),
+        .type = type,
+        .lookup = std::vector<std::string>{},
+    };
+    outcome.lookup = co_await resolver.resolve(outcome.host, type);
     co_return outcome;
 }
 
-coro::Task<DnsResolveOutcome> dns_resolve_command(ResolverPort& resolver, std::string host, std::string type_text,
-                                                  coro::Duration budget) {
-    auto bounded = co_await coro::with_timeout(
-        budget, [&resolver, &host, &type_text] { return dns_resolve(resolver, host, type_text); });
+coro::Task<DnsResolveOutcome> dns_resolve_command(ResolverPort& resolver, std::string host,
+                                                  const domain::RecordKind type, coro::Duration budget) {
+    auto bounded =
+        co_await coro::with_timeout(budget, [&resolver, &host, type] { return dns_resolve(resolver, host, type); });
     if (bounded.timed_out) {
         co_return DnsResolveOutcome{
             .host = std::move(host),
-            .type_text = std::move(type_text),
+            .type = type,
             .lookup = std::unexpected(
                 domain::DnsErrorInfo{domain::DnsError::CONNECTION,
                                      fmt::format("DNS lookup timed out after {}s",

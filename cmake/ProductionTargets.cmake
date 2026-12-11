@@ -2,7 +2,9 @@
 # Production module targets — static libraries with an explicit dependency
 # direction:
 #
-#   domain ← application ← infrastructure/adapters ← composition ← executable
+#   domain ← application ← infrastructure/adapters ← composition
+#   composition ← daemon / diagnostic composition ← executable
+#   The CLI adapter handles only input parsing and output presentation.
 #
 # Inter-module links are PUBLIC so tests can link a single module and get
 # its transitive closure; third-party dependencies are PRIVATE to the
@@ -276,12 +278,10 @@ target_link_libraries(yaddnsc_cli_adapter
     PRIVATE CLI11::CLI11 magic_enum yaddnsc_fmt
 )
 
-# Composition root — assembles concrete dependencies and dispatches commands.
+# Shared composition recipes — no command-line or process-mode dependency.
 add_library(yaddnsc_composition STATIC
-    src/composition/bootstrap.cpp
-    src/composition/assembly.cpp
-    src/composition/commands/run.cpp
-    src/composition/commands/diagnostic_commands.cpp
+    src/composition/shared/assembly.cpp
+    src/composition/shared/process_logging.cpp
 )
 yaddnsc_production_module(yaddnsc_composition)
 target_link_libraries(yaddnsc_composition
@@ -296,8 +296,28 @@ target_link_libraries(yaddnsc_composition
         yaddnsc_logging_adapter
         yaddnsc_net
         yaddnsc_uri
-        yaddnsc_cli_adapter
-        yaddnsc_coro_application
-        yaddnsc_coro_ip_source
+        spdlog::spdlog
+    PRIVATE yaddnsc_fmt
+)
+
+# Long-running process mode — owns signals, the update loop and its lifecycle.
+add_library(yaddnsc_daemon STATIC src/daemon/run.cpp)
+yaddnsc_production_module(yaddnsc_daemon)
+target_link_libraries(yaddnsc_daemon
+    PUBLIC yaddnsc_composition yaddnsc_coro_application yaddnsc_coro_ip_source
+    PRIVATE spdlog::spdlog yaddnsc_fmt
+)
+
+# One-shot diagnostic composition — output goes through the CLI presenter,
+# while daemon deliberately shares none of this command-line execution path.
+add_library(yaddnsc_diagnostic_composition STATIC
+    src/composition/diagnostics/runner.cpp
+    src/composition/diagnostics/commands.cpp
+    src/composition/diagnostics/dns.cpp
+    src/composition/diagnostics/config.cpp
+)
+yaddnsc_production_module(yaddnsc_diagnostic_composition)
+target_link_libraries(yaddnsc_diagnostic_composition
+    PUBLIC yaddnsc_composition yaddnsc_cli_adapter
     PRIVATE spdlog::spdlog magic_enum yaddnsc_fmt
 )

@@ -27,17 +27,9 @@
 
 using namespace CliTestSupport;
 
-TEST(CliPresenterTest, DnsResolve_UnknownType_PrintsValidTypes) {
-    app::DnsResolveOutcome outcome{.host = "example.com", .type_text = "BOGUS", .lookup = std::nullopt};
-
-    StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Cli::present_dns_resolve(outcome), EXIT_FAILURE);
-    EXPECT_EQ(err.str(), "Error: unknown record type 'BOGUS'.\nValid types: A, AAAA, TXT\n");
-}
-
 TEST(CliPresenterTest, DnsResolve_Failure_PrintsMessageAndSucceeds) {
     app::DnsResolveOutcome outcome{.host = "example.com",
-                                   .type_text = "A",
+                                   .type = domain::RecordKind::A,
                                    .lookup = std::unexpected(domain::DnsErrorInfo{
                                        domain::DnsError::NX_DOMAIN, "Domain example.com does not exist (NXDOMAIN)"})};
 
@@ -47,7 +39,8 @@ TEST(CliPresenterTest, DnsResolve_Failure_PrintsMessageAndSucceeds) {
 }
 
 TEST(CliPresenterTest, DnsResolve_NoRecords_PrintsMessageAndSucceeds) {
-    app::DnsResolveOutcome outcome{.host = "example.com", .type_text = "AAAA", .lookup = std::vector<std::string>{}};
+    app::DnsResolveOutcome outcome{
+        .host = "example.com", .type = domain::RecordKind::AAAA, .lookup = std::vector<std::string>{}};
 
     StdoutCapture capture;
     EXPECT_EQ(Cli::present_dns_resolve(outcome), EXIT_SUCCESS);
@@ -55,8 +48,9 @@ TEST(CliPresenterTest, DnsResolve_NoRecords_PrintsMessageAndSucceeds) {
 }
 
 TEST(CliPresenterTest, DnsResolve_Records_PrintsResultBlock) {
-    app::DnsResolveOutcome outcome{
-        .host = "example.com", .type_text = "A", .lookup = std::vector<std::string>{"192.0.2.1", "192.0.2.2"}};
+    app::DnsResolveOutcome outcome{.host = "example.com",
+                                   .type = domain::RecordKind::A,
+                                   .lookup = std::vector<std::string>{"192.0.2.1", "192.0.2.2"}};
 
     StdoutCapture capture;
     EXPECT_EQ(Cli::present_dns_resolve(outcome), EXIT_SUCCESS);

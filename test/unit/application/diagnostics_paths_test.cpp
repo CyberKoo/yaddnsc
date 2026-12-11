@@ -291,21 +291,15 @@ TEST(DiagnosticsPaths, ListInterfaces_ListThrows_Propagates) {
 // ---------------------------------------------------------------------------
 
 TEST(DiagnosticsPaths, DnsResolve_EveryKnownKind_ReachesTheResolver) {
-    const std::vector<std::pair<std::string, domain::RecordKind>> kinds{
-        {"A", domain::RecordKind::A},
-        {"AAAA", domain::RecordKind::AAAA},
-        {"TXT", domain::RecordKind::TXT},
-    };
-    for (const auto& [text, kind] : kinds) {
+    for (const auto kind : {domain::RecordKind::A, domain::RecordKind::AAAA, domain::RecordKind::TXT}) {
         ScriptedResolver resolver;
         coro::Loop loop;
 
-        const auto outcome = coro::run(loop, app::dns_resolve(resolver, "example.com", text));
+        const auto outcome = coro::run(loop, app::dns_resolve(resolver, "example.com", kind));
 
-        ASSERT_TRUE(outcome.lookup.has_value()) << text;
-        EXPECT_TRUE(outcome.lookup->has_value()) << text;
-        ASSERT_EQ(resolver.asked.size(), 1u) << text;
-        EXPECT_EQ(resolver.asked.front(), kind) << text;
+        ASSERT_TRUE(outcome.lookup);
+        ASSERT_EQ(resolver.asked.size(), 1u);
+        EXPECT_EQ(resolver.asked.front(), kind);
     }
 }
 
@@ -320,7 +314,8 @@ TEST(DiagnosticsPaths, ValidateDriverConfigs_EmptyConfig_PassesInBothModes) {
     for (const auto mode :
          {app::ConfigValidationMode::WARN_AND_CONTINUE, app::ConfigValidationMode::REQUIRE_VALIDATION}) {
         ScriptedGateway gateway;
-        coro::Loop loop;
+        coro::ManualClock clock;
+        coro::Loop loop{clock};
 
         const auto outcome = coro::run(loop, app::validate_driver_configs(gateway, empty, mode, 5s));
 
@@ -337,7 +332,8 @@ TEST(DiagnosticsPaths, ValidateDriverConfigs_RequireValidation_AcceptsCheckedDri
     const domain::RuntimeConfig config{
         .domains = {make_domain("example.com", "fake", {make_subdomain("www", "{}")})},
     };
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
 
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, config, app::ConfigValidationMode::REQUIRE_VALIDATION, 5s));
@@ -359,7 +355,8 @@ TEST(DiagnosticsPaths, ValidateDriverConfigs_WarnAndContinue_NamesUncheckedDrive
                 make_domain("b.example.com", "legacy", {make_subdomain("@", "{}")}),
             },
     };
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
 
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, config, app::ConfigValidationMode::WARN_AND_CONTINUE, 5s));
@@ -381,7 +378,8 @@ TEST(DiagnosticsPaths, ValidateDriverConfigs_RequireValidation_ChecksEarlierDoma
                 make_domain("b.example.com", "legacy", {make_subdomain("@", "{}")}),
             },
     };
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
 
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, config, app::ConfigValidationMode::REQUIRE_VALIDATION, 5s));

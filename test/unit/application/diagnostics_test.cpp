@@ -101,7 +101,8 @@ TEST(ApplicationDiagnostics, ValidateDriverConfigs_AllAccepted_ChecksEverySubdom
     EXPECT_CALL(gateway, validate_config("fake", "{}")).WillOnce([] { return accepted(); });
     EXPECT_CALL(gateway, validate_config("fake", R"({"zone_id":"ok"})")).WillOnce([] { return accepted(); });
     EXPECT_CALL(gateway, validate_config("other", "{}")).WillOnce([] { return accepted(); });
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, runtime, app::ConfigValidationMode::WARN_AND_CONTINUE, 5s));
     EXPECT_TRUE(outcome.rejection.empty());
@@ -113,7 +114,8 @@ TEST(ApplicationDiagnostics, ValidateDriverConfigs_Rejection_ReportsFqdnAndStops
     const auto runtime = config();
     EXPECT_CALL(gateway, supports_validate).WillRepeatedly(testing::Return(true));
     EXPECT_CALL(gateway, validate_config("fake", "{}")).WillOnce([] { return rejected(); });
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, runtime, app::ConfigValidationMode::WARN_AND_CONTINUE, 5s));
     EXPECT_EQ(outcome.rejection, "Driver 'fake' rejected configuration for example.com: missing zone_id");
@@ -133,7 +135,8 @@ TEST(ApplicationDiagnostics, ValidateDriverConfigs_DuplicateDriverParams_Validat
     EXPECT_CALL(gateway, supports_validate).WillRepeatedly(testing::Return(true));
     EXPECT_CALL(gateway, validate_config("fake", "{}")).WillOnce([] { return accepted(); });
     EXPECT_CALL(gateway, validate_config("fake", R"({"zone_id":"ok"})")).WillOnce([] { return accepted(); });
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, runtime, app::ConfigValidationMode::WARN_AND_CONTINUE, 5s));
     EXPECT_TRUE(outcome.rejection.empty());
@@ -146,7 +149,8 @@ TEST(ApplicationDiagnostics, ValidateDriverConfigs_RequireValidation_TreatsMissi
     testing::StrictMock<MockGateway> gateway;
     const auto runtime = config();
     EXPECT_CALL(gateway, supports_validate("fake")).WillOnce(testing::Return(false));
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, runtime, app::ConfigValidationMode::REQUIRE_VALIDATION, 5s));
     EXPECT_EQ(outcome.rejection,
@@ -166,7 +170,8 @@ TEST(ApplicationDiagnostics, ValidateDriverConfigs_WarnAndContinue_SkipsDriverWi
     EXPECT_CALL(gateway, supports_validate("legacy")).WillRepeatedly(testing::Return(false));
     EXPECT_CALL(gateway, validate_config("fake", "{}")).WillOnce([] { return accepted(); });
     EXPECT_CALL(gateway, validate_config("fake", R"({"zone_id":"ok"})")).WillOnce([] { return accepted(); });
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto outcome = coro::run(
         loop, app::validate_driver_configs(gateway, runtime, app::ConfigValidationMode::WARN_AND_CONTINUE, 5s));
     EXPECT_TRUE(outcome.rejection.empty());
@@ -193,12 +198,11 @@ TEST(ApplicationDiagnostics, DnsResolveCommand_Success_PreservesOutcome) {
     EXPECT_CALL(resolver, resolve("example.com", domain::RecordKind::A)).WillOnce([] { return successful_lookup(); });
     coro::ManualClock clock;
     coro::Loop loop{clock};
-    const auto result = coro::run(loop, app::dns_resolve_command(resolver, "example.com", "a", 30s));
+    const auto result = coro::run(loop, app::dns_resolve_command(resolver, "example.com", domain::RecordKind::A, 30s));
     EXPECT_EQ(result.host, "example.com");
-    EXPECT_EQ(result.type_text, "a");
+    EXPECT_EQ(result.type, domain::RecordKind::A);
     ASSERT_TRUE(result.lookup);
-    ASSERT_TRUE(*result.lookup);
-    EXPECT_EQ(**result.lookup, std::vector<std::string>{"192.0.2.1"});
+    EXPECT_EQ(*result.lookup, std::vector<std::string>{"192.0.2.1"});
 }
 
 TEST(ApplicationDiagnostics, DnsResolveCommand_ResolverFailure_PreservesError) {
@@ -206,17 +210,9 @@ TEST(ApplicationDiagnostics, DnsResolveCommand_ResolverFailure_PreservesError) {
     EXPECT_CALL(resolver, resolve("example.com", domain::RecordKind::A)).WillOnce([] { return failed_lookup(); });
     coro::ManualClock clock;
     coro::Loop loop{clock};
-    const auto result = coro::run(loop, app::dns_resolve_command(resolver, "example.com", "A", 30s));
-    ASSERT_TRUE(result.lookup);
-    ASSERT_FALSE(*result.lookup);
-    EXPECT_EQ(result.lookup->error().message, "unavailable");
-}
-
-TEST(ApplicationDiagnostics, DnsResolveCommand_UnknownType_DoesNotCallResolver) {
-    testing::StrictMock<MockResolver> resolver;
-    coro::ManualClock clock;
-    coro::Loop loop{clock};
-    EXPECT_FALSE(coro::run(loop, app::dns_resolve_command(resolver, "example.com", "BOGUS", 30s)).lookup);
+    const auto result = coro::run(loop, app::dns_resolve_command(resolver, "example.com", domain::RecordKind::A, 30s));
+    ASSERT_FALSE(result.lookup);
+    EXPECT_EQ(result.lookup.error().message, "unavailable");
 }
 
 TEST(ApplicationDiagnostics, DnsResolveCommand_Timeout_ReportsBudget) {
@@ -225,14 +221,13 @@ TEST(ApplicationDiagnostics, DnsResolveCommand_Timeout_ReportsBudget) {
     coro::ManualClock clock;
     coro::Loop loop{clock};
     const auto start = clock.now();
-    const auto result = coro::run(loop, app::dns_resolve_command(resolver, "example.com", "A", 2s));
+    const auto result = coro::run(loop, app::dns_resolve_command(resolver, "example.com", domain::RecordKind::A, 2s));
     EXPECT_EQ(clock.now() - start, 2s);
     EXPECT_EQ(result.host, "example.com");
-    EXPECT_EQ(result.type_text, "A");
-    ASSERT_TRUE(result.lookup);
-    ASSERT_FALSE(*result.lookup);
-    EXPECT_EQ(result.lookup->error().code, domain::DnsError::CONNECTION);
-    EXPECT_EQ(result.lookup->error().message, "DNS lookup timed out after 2s");
+    EXPECT_EQ(result.type, domain::RecordKind::A);
+    ASSERT_FALSE(result.lookup);
+    EXPECT_EQ(result.lookup.error().code, domain::DnsError::CONNECTION);
+    EXPECT_EQ(result.lookup.error().message, "DNS lookup timed out after 2s");
 }
 
 TEST(ApplicationDiagnostics, DnsResolveCommand_AncestorTimeout_PropagatesCancellation) {
@@ -240,9 +235,10 @@ TEST(ApplicationDiagnostics, DnsResolveCommand_AncestorTimeout_PropagatesCancell
     EXPECT_CALL(resolver, resolve("example.com", domain::RecordKind::A)).WillOnce([] { return hanging_lookup(); });
     coro::ManualClock clock;
     coro::Loop loop{clock};
-    const auto result = coro::run(loop, coro::with_timeout(1s, [&resolver] {
-                                      return app::dns_resolve_command(resolver, "example.com", "A", 30s);
-                                  }));
+    const auto result =
+        coro::run(loop, coro::with_timeout(1s, [&resolver] {
+                      return app::dns_resolve_command(resolver, "example.com", domain::RecordKind::A, 30s);
+                  }));
     EXPECT_TRUE(result.timed_out);
     EXPECT_FALSE(result.has_value());
 }
@@ -250,11 +246,12 @@ TEST(ApplicationDiagnostics, DnsResolveCommand_AncestorTimeout_PropagatesCancell
 TEST(ApplicationDiagnostics, DnsResolveCommand_Defect_Propagates) {
     testing::StrictMock<MockResolver> resolver;
     EXPECT_CALL(resolver, resolve("example.com", domain::RecordKind::A)).WillOnce([] { return defective_lookup(); });
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     EXPECT_THROW(
         {
             [[maybe_unused]] const auto result =
-                coro::run(loop, app::dns_resolve_command(resolver, "example.com", "A", 30s));
+                coro::run(loop, app::dns_resolve_command(resolver, "example.com", domain::RecordKind::A, 30s));
         },
         std::runtime_error);
 }
@@ -286,8 +283,7 @@ TEST(ApplicationDiagnostics, ListDrivers_UnexpectedException_Propagates) {
 }
 
 namespace {
-/// Coroutine resolver double for the plain `dns resolve` handler: no gmock
-/// needed, the handler's contract is "parse the type, pass the value through".
+/// Coroutine resolver double for the plain typed lookup handler.
 class FakeResolverPort final : public app::ResolverPort {
 public:
     std::vector<std::string> records;
@@ -303,39 +299,28 @@ public:
 };
 
 [[nodiscard]] app::DnsResolveOutcome run_dns_resolve(app::ResolverPort& resolver, const std::string& host,
-                                                     const std::string& type) {
+                                                     const domain::RecordKind type) {
     coro::Loop loop;
     return coro::run(loop, app::dns_resolve(resolver, host, type));
 }
 }  // namespace
 
-TEST(ApplicationDiagnostics, DnsResolve_UnknownType_ReturnsNoLookup) {
-    FakeResolverPort resolver;
-    const auto outcome = run_dns_resolve(resolver, "example.com", "BOGUS");
-
-    EXPECT_EQ(outcome.host, "example.com");
-    EXPECT_EQ(outcome.type_text, "BOGUS");
-    EXPECT_FALSE(outcome.lookup.has_value());
-}
-
-TEST(ApplicationDiagnostics, DnsResolve_TypeIsCaseInsensitive) {
+TEST(ApplicationDiagnostics, DnsResolve_RecordsPassThrough) {
     FakeResolverPort resolver;
     resolver.records = {"::1"};
 
-    const auto outcome = run_dns_resolve(resolver, "example.com", "aaaa");
-    ASSERT_TRUE(outcome.lookup.has_value());
-    ASSERT_TRUE(outcome.lookup->has_value());
-    EXPECT_EQ((*outcome.lookup)->front(), "::1");
+    const auto outcome = run_dns_resolve(resolver, "example.com", domain::RecordKind::AAAA);
+    ASSERT_TRUE(outcome.lookup);
+    EXPECT_EQ(outcome.lookup->front(), "::1");
 }
 
 TEST(ApplicationDiagnostics, DnsResolve_ErrorPassesThrough) {
     FakeResolverPort resolver;
     resolver.error = domain::DnsErrorInfo{domain::DnsError::NX_DOMAIN, "nxdomain"};
 
-    const auto outcome = run_dns_resolve(resolver, "example.com", "A");
-    ASSERT_TRUE(outcome.lookup.has_value());
-    ASSERT_FALSE(outcome.lookup->has_value());
-    EXPECT_EQ(outcome.lookup->error().message, "nxdomain");
+    const auto outcome = run_dns_resolve(resolver, "example.com", domain::RecordKind::A);
+    ASSERT_FALSE(outcome.lookup);
+    EXPECT_EQ(outcome.lookup.error().message, "nxdomain");
 }
 
 TEST(ApplicationDiagnostics, ListInterfaces_CollectsAddresses) {
@@ -362,7 +347,12 @@ TEST(ApplicationDiagnostics, DnsResolveCommand_SelfCancelledPort_PropagatesCance
             co_await coro::checkpoint();
             co_return std::vector<std::string>{};
         });
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     EXPECT_THROW(
-        { [[maybe_unused]] auto outcome = coro::run(app::dns_resolve_command(resolver, "example.com", "A", 30s)); },
+        {
+            [[maybe_unused]] auto outcome =
+                coro::run(loop, app::dns_resolve_command(resolver, "example.com", domain::RecordKind::A, 30s));
+        },
         coro::Cancelled);
 }

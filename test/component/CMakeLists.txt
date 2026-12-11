@@ -44,9 +44,9 @@ target_compile_definitions(test_cert_util_override PRIVATE
 )
 
 # ============================================================================
-#  Composition root — Composition::run golden paths for the diagnostic
-#  commands (config show/test, driver list/info, dns resolver, interface,
-#  info), incl. the parse → run round trip.
+#  Composition root — Composition::run_diagnostic golden paths for typed
+#  requests (config show/test, driver list/info, dns resolver, interface,
+#  info), incl. the parse → typed request round trip.
 #
 #  The pure CLI halves (parser, presenters, completion-script sync) live in
 #  test/unit/cli/. Requires a built driver .so (simple) for the config-test
@@ -61,6 +61,16 @@ target_compile_definitions(test_cli PRIVATE
 add_dependencies(test_cli simple)
 set_tests_properties(test_cli PROPERTIES
     ENVIRONMENT "${YADDNSC_TEST_ASAN_OPTIONS}")
+
+# Process error boundaries — execution error ordering, logging initialization
+# failure and stop-signal installation cleanup. Fault injection is isolated in
+# this executable so global allocation and sigaction wrappers affect no others.
+add_unit_test(bootstrap_error SOURCE bootstrap_error_test.cpp)
+target_link_libraries(test_bootstrap_error PRIVATE yaddnsc_prod_all test_allocation_fault)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(test_bootstrap_error PRIVATE "LINKER:--wrap=sigaction")
+    target_compile_definitions(test_bootstrap_error PRIVATE YADDNSC_TEST_WRAP_SIGACTION=1)
+endif()
 
 # ============================================================================
 #  Coroutine transport (src/infrastructure/network/) — TCP echo, the shared Python

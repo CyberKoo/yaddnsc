@@ -1,6 +1,5 @@
 #include "spdlog_logger.h"
 
-#include <spdlog/spdlog.h>
 #include <cstdint>
 #include <mutex>
 #include <source_location>
@@ -9,24 +8,11 @@
 #include <unordered_set>
 #include <utility>
 
+#include <spdlog/spdlog.h>
+
+#include "infrastructure/logging/level_mapping.h"
+
 namespace {
-[[nodiscard]] constexpr spdlog::level::level_enum to_spdlog_level(app::LogLevel level) noexcept {
-    switch (level) {
-        case app::LogLevel::TRACE:
-            return spdlog::level::trace;
-        case app::LogLevel::DEBUG:
-            return spdlog::level::debug;
-        case app::LogLevel::INFO:
-            return spdlog::level::info;
-        case app::LogLevel::WARN:
-            return spdlog::level::warn;
-        case app::LogLevel::ERROR:
-            return spdlog::level::err;
-        case app::LogLevel::CRITICAL:
-            return spdlog::level::critical;
-    }
-    return spdlog::level::info;
-}
 
 /// Intern a plugin-supplied file/function name so the async drain thread can
 /// still format `%s`/`%#` after the caller's views are gone.
@@ -47,7 +33,7 @@ namespace {
 bool SpdlogLogger::is_enabled(app::LogLevel level) const {
     const auto* const logger = spdlog::default_logger_raw();
     // Null after logging::shutdown(): there is nowhere left to write.
-    return logger != nullptr && logger->should_log(to_spdlog_level(level));
+    return logger != nullptr && logger->should_log(logging::to_spdlog_level(level));
 }
 
 void SpdlogLogger::log(app::LogLevel level, std::string_view message, const std::source_location& loc) const {
@@ -56,7 +42,7 @@ void SpdlogLogger::log(app::LogLevel level, std::string_view message, const std:
         return;  // pipeline shut down — drop instead of dereferencing null
     }
     const spdlog::source_loc spd_loc{loc.file_name(), static_cast<std::int32_t>(loc.line()), loc.function_name()};
-    logger->log(spd_loc, to_spdlog_level(level), spdlog::string_view_t(message.data(), message.size()));
+    logger->log(spd_loc, logging::to_spdlog_level(level), spdlog::string_view_t(message.data(), message.size()));
 }
 
 void SpdlogLogger::log_explicit(app::LogLevel level, std::string_view message, std::string_view file, int line,
@@ -70,5 +56,5 @@ void SpdlogLogger::log_explicit(app::LogLevel level, std::string_view message, s
     // these plugin-supplied views.
     const spdlog::source_loc spd_loc{intern_source_string(file), static_cast<std::int32_t>(line),
                                      intern_source_string(function)};
-    logger->log(spd_loc, to_spdlog_level(level), spdlog::string_view_t(message.data(), message.size()));
+    logger->log(spd_loc, logging::to_spdlog_level(level), spdlog::string_view_t(message.data(), message.size()));
 }

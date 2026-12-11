@@ -1,10 +1,9 @@
 //
-// Unit tests for the composition assembly helpers (src/composition/assembly.cpp).
+// Unit tests for the composition assembly helpers (src/composition/shared/assembly.cpp).
 //
-// The helpers here are value-level: log-level tokens, error joining, the two
-// option bundles the commands hand to their adapters, and the bootstrap-server
-// short circuit. They take their inputs by value, so every case below is pure
-// in-memory logic — no sockets, no files, no plugin loading.
+// The helpers here are value-level: error joining, the two option bundles the
+// commands hand to their adapters, and the bootstrap-server short circuit. They take their inputs by value, so every
+// case below is pure in-memory logic — no sockets, no files, no plugin loading.
 //
 // Deliberately not exercised (see the coverage report for the reasons):
 //   - make_default_tls_context(): OpenSSL CA discovery and bundle load are real
@@ -16,9 +15,8 @@
 //     and dlopen driver plugins; both belong in the component suite.
 // =============================================================================
 
-#include "composition/assembly.h"
+#include "composition/shared/assembly.h"
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -26,7 +24,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <spdlog/spdlog.h>
 
 #include "domain/config/dns_config.h"
 #include "domain/config/runtime_config.h"
@@ -43,29 +40,6 @@ namespace Composition::internal {
 /// without going through a configuration file.
 void fill_bootstrap_servers(domain::ResolverSettings& resolver);
 }  // namespace Composition::internal
-
-// ===========================================================================
-//  to_log_level — the --log-level vocabulary
-// ===========================================================================
-
-TEST(CompositionAssembly, ToLogLevel_MapsEachAcceptedToken) {
-    EXPECT_EQ(Composition::internal::to_log_level("trace"), spdlog::level::trace);
-    EXPECT_EQ(Composition::internal::to_log_level("debug"), spdlog::level::debug);
-    EXPECT_EQ(Composition::internal::to_log_level("info"), spdlog::level::info);
-    EXPECT_EQ(Composition::internal::to_log_level("warn"), spdlog::level::warn);
-}
-
-TEST(CompositionAssembly, ToLogLevel_UnknownTokensFallBackToErrorSeverity) {
-    // The CLI restricts --log-level to error/warn/info/debug/trace, so the
-    // fallthrough is unreachable in production; the mapping still has to pick
-    // the quietest severity rather than anything more verbose, and must not
-    // treat the token case- or whitespace-insensitively.
-    const std::array tokens{"err", "error", "warning", "TRACE", "Debug", "", " ", "trace "};
-    for (const std::string_view token : tokens) {
-        SCOPED_TRACE(token);
-        EXPECT_EQ(Composition::internal::to_log_level(token), spdlog::level::err);
-    }
-}
 
 // ===========================================================================
 //  format_config_errors — collect-all validation reporting

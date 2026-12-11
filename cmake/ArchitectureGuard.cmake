@@ -33,6 +33,67 @@ endfunction()
 
 set(INC_RE "^[ \t]*#[ \t]*include[ \t]*")
 
+# Shared layer glob sets so every top-level module stays under cross-cutting guards.
+set(NON_CORO_SRC_GLOBS
+    ${PROJECT_SOURCE_DIR}/src/application/*.h
+    ${PROJECT_SOURCE_DIR}/src/application/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/application/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/cli/*.h
+    ${PROJECT_SOURCE_DIR}/src/cli/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/cli/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/composition/*.h
+    ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/domain/*.h
+    ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/domain/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/support/*.h
+    ${PROJECT_SOURCE_DIR}/src/support/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/support/*.cpp)
+
+set(CONCURRENCY_GUARDED_GLOBS
+    ${PROJECT_SOURCE_DIR}/src/application/*.h
+    ${PROJECT_SOURCE_DIR}/src/application/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/application/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/composition/*.h
+    ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp)
+
+set(DOWNSTREAM_OF_CLI_GLOBS
+    ${PROJECT_SOURCE_DIR}/src/application/*.h
+    ${PROJECT_SOURCE_DIR}/src/application/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/application/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/composition/*.h
+    ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/coro/*.h
+    ${PROJECT_SOURCE_DIR}/src/coro/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/coro/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/domain/*.h
+    ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/domain/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/support/*.h
+    ${PROJECT_SOURCE_DIR}/src/support/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/support/*.cpp)
+
 # Lower network primitives cannot assemble TLS implementations. HTTP resolves
 # names only through an injected capability, never a concrete DNS backend.
 guard_check("transport must not include TLS implementations (use network/factory)"
@@ -74,45 +135,11 @@ guard_check("the coroutine runtime must not include a logging backend (compositi
 # ------------------------------------------------------------------------------
 guard_check("coro detail headers are runtime-private outside src/coro (hosts use coro/host.hpp)"
     "${INC_RE}[<\"]coro/detail/"
-    ${PROJECT_SOURCE_DIR}/src/application/*.h
-    ${PROJECT_SOURCE_DIR}/src/application/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/application/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/cli/*.h
-    ${PROJECT_SOURCE_DIR}/src/cli/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/cli/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/composition/*.h
-    ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/*.h
-    ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/domain/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/support/*.h
-    ${PROJECT_SOURCE_DIR}/src/support/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/support/*.cpp)
+    ${NON_CORO_SRC_GLOBS})
 
 guard_check("coro detail types are runtime-private outside src/coro (hosts use coro/host.hpp)"
     "(^|[^A-Za-z_0-9])coro::detail"
-    ${PROJECT_SOURCE_DIR}/src/application/*.h
-    ${PROJECT_SOURCE_DIR}/src/application/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/application/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/cli/*.h
-    ${PROJECT_SOURCE_DIR}/src/cli/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/cli/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/composition/*.h
-    ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/*.h
-    ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/domain/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/support/*.h
-    ${PROJECT_SOURCE_DIR}/src/support/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/support/*.cpp)
+    ${NON_CORO_SRC_GLOBS})
 
 # ------------------------------------------------------------------------------
 # 2. application: no infrastructure implementation headers or third-party I/O.
@@ -128,7 +155,7 @@ file(GLOB_RECURSE application_check_files RELATIVE ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src/application/*.cpp)
 foreach (f ${application_check_files})
     file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX
-        "${INC_RE}[<\"](infrastructure/|coro/|composition/|cli/|spdlog/|glaze/|CLI/|magic_enum/|openssl/|dlfcn\\.h)")
+        "${INC_RE}[<\"](infrastructure/|coro/|composition/|cli/|daemon/|spdlog/|glaze/|CLI/|magic_enum/|openssl/|dlfcn\\.h)")
     foreach (line ${lines})
         if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
             continue()
@@ -161,7 +188,7 @@ foreach (f ${application_port_headers})
         if (include_path MATCHES "^(fmt/|format$)")
             set(violations "${violations}\n  ${f}: port contracts must not include formatting implementations\n      ${line}")
         elseif (delimiter STREQUAL "\""
-            OR include_path MATCHES "^(application|cli|composition|coro|domain|infrastructure|support)/"
+            OR include_path MATCHES "^(application|cli|composition|coro|daemon|domain|infrastructure|support)/"
             OR include_path MATCHES "^\\.")
             if (NOT include_path MATCHES "(^|/)\\.\\.?(/|$)")
                 if (include_path MATCHES "^(domain/|application/ports/)")
@@ -276,7 +303,7 @@ endforeach ()
 #    no spdlog (logging goes through Host Services)
 # ------------------------------------------------------------------------------
 guard_check("plugins must not include host src/ module headers"
-    "${INC_RE}[<\"](\\.\\./|yaddnsc/util/|(core|application|infrastructure|domain|config|network|http_client|cli|composition|dns|ip_source|util|support)/)"
+    "${INC_RE}[<\"](\\.\\./|yaddnsc/util/|(core|application|infrastructure|domain|config|network|http_client|cli|composition|daemon|dns|ip_source|util|support)/)"
     ${PROJECT_SOURCE_DIR}/driver/*.h
     ${PROJECT_SOURCE_DIR}/driver/*.hpp
     ${PROJECT_SOURCE_DIR}/driver/*.cpp)
@@ -410,15 +437,7 @@ endforeach ()
 #     in rules/04, not something this check proves.
 # ------------------------------------------------------------------------------
 file(GLOB_RECURSE concurrency_check_files RELATIVE ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/src/application/*.h
-    ${PROJECT_SOURCE_DIR}/src/application/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/application/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/composition/*.h
-    ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/composition/*.cpp)
+    ${CONCURRENCY_GUARDED_GLOBS})
 # The runtime itself (src/coro/) is deliberately not globbed: that is where
 # these facilities belong.
 list(FILTER concurrency_check_files EXCLUDE REGEX "^src/infrastructure/plugin/sync/bridge\\.(h|cpp)$")
@@ -552,11 +571,44 @@ foreach (f ${cxx_translation_units})
 endforeach ()
 
 # ------------------------------------------------------------------------------
-# 14. The CLI layer is presentation: it formats values that were already
-#     prepared for it. The URI codec, the configuration module and the plugin
-#     host are infrastructure, so the CLI reaches none of them — the
-#     composition root parses and hands over a view.
+# 14. Argument parsing belongs to the CLI entry. Downstream execution consumes
+#     semantic application requests, not the parser or its request variant.
 # ------------------------------------------------------------------------------
+guard_check("command-line parsing belongs to the CLI entry (use semantic application requests downstream)"
+    "${INC_RE}[<\"]cli/(command|parser)\\.h"
+    ${DOWNSTREAM_OF_CLI_GLOBS})
+
+# ------------------------------------------------------------------------------
+# 15. The CLI layer is an input/output adapter. It cannot enter composition or
+#     the long-running daemon, and it formats views prepared by composition.
+#     Daemon, shared composition and one-shot diagnostics stay isolated from
+#     each other's unrelated concerns.
+# ------------------------------------------------------------------------------
+guard_check("the CLI adapter must not include execution entry points"
+    "${INC_RE}[<\"](composition/|daemon/)"
+    ${PROJECT_SOURCE_DIR}/src/cli/*.h
+    ${PROJECT_SOURCE_DIR}/src/cli/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/cli/*.cpp)
+
+guard_check("the daemon mode must not include CLI or one-shot diagnostic composition"
+    "${INC_RE}[<\"](cli/|composition/diagnostics/)"
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp)
+
+guard_check("shared composition must not include CLI, diagnostics or daemon"
+    "${INC_RE}[<\"](cli/|composition/diagnostics/|daemon/)"
+    ${PROJECT_SOURCE_DIR}/src/composition/shared/*.h
+    ${PROJECT_SOURCE_DIR}/src/composition/shared/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/shared/*.cpp)
+
+guard_check("one-shot diagnostics must not include daemon"
+    "${INC_RE}[<\"]daemon/"
+    ${PROJECT_SOURCE_DIR}/src/composition/diagnostics/*.h
+    ${PROJECT_SOURCE_DIR}/src/composition/diagnostics/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/diagnostics/*.cpp)
+
+
 guard_check("the CLI layer must not include infrastructure/ (parse in the composition root)"
     "${INC_RE}[<\"]infrastructure/"
     ${PROJECT_SOURCE_DIR}/src/cli/*.h
@@ -564,7 +616,7 @@ guard_check("the CLI layer must not include infrastructure/ (parse in the compos
     ${PROJECT_SOURCE_DIR}/src/cli/*.cpp)
 
 # ------------------------------------------------------------------------------
-# 15. The plugin host does not read or validate the configuration file: it is
+# 16. The plugin host does not read or validate the configuration file: it is
 #     handed its settings. Depending on the configuration module would let
 #     the plugin layer grow a second configuration path.
 # ------------------------------------------------------------------------------

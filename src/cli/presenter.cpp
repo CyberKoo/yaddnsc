@@ -9,12 +9,11 @@
 #include <ranges>
 #include <string_view>
 
-#include <magic_enum/magic_enum.hpp>
 #include <yaddnsc/util/format.hpp>
 
 #include "application/diagnostics.h"
 #include "application/ports/driver_catalog.h"
-#include "domain/dns/record_kind.h"  // IWYU pragma: keep — magic_enum::enum_names needs the definition
+#include "domain/dns/record_kind.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/error/error.h"
 #include "domain/network/address_family.h"
@@ -104,27 +103,14 @@ int Cli::present_interface_ip(const std::string& name,
 }
 
 int Cli::present_dns_resolve(const app::DnsResolveOutcome& outcome) {
+    const auto type = domain::record_kind_to_str(outcome.type);
     if (!outcome.lookup.has_value()) {
-        std::print(std::cerr, "Error: unknown record type '{}'.\nValid types: ", outcome.type_text);
-        const auto names = magic_enum::enum_names<domain::RecordKind>();
-        for (auto it = names.begin(); it != names.end(); ++it) {
-            if (it != names.begin()) {
-                std::print(std::cerr, ", ");
-            }
-            std::print(std::cerr, "{}", *it);
-        }
-        std::println(std::cerr, "");
-        return EXIT_FAILURE;
-    }
-
-    const auto& lookup = *outcome.lookup;
-    if (!lookup.has_value()) {
-        std::println("DNS lookup for {} ({}) failed: {}", outcome.host, outcome.type_text, lookup.error().message);
+        std::println("DNS lookup for {} ({}) failed: {}", outcome.host, type, outcome.lookup.error().message);
         return EXIT_SUCCESS;
     }
 
-    if (lookup->empty()) {
-        std::println("DNS lookup for {} ({}) returned no records", outcome.host, outcome.type_text);
+    if (outcome.lookup->empty()) {
+        std::println("DNS lookup for {} ({}) returned no records", outcome.host, type);
         return EXIT_SUCCESS;
     }
 
@@ -133,7 +119,7 @@ int Cli::present_dns_resolve(const app::DnsResolveOutcome& outcome) {
         "  Host:  {}\n"
         "  Type:  {}\n"
         "  Value: {}",
-        outcome.host, outcome.type_text, fmt::format("{}", fmt::join(*lookup, ", ")));
+        outcome.host, type, fmt::format("{}", fmt::join(*outcome.lookup, ", ")));
     return EXIT_SUCCESS;
 }
 

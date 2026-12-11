@@ -15,7 +15,7 @@ I/O model, [coroutine.md](coroutine.md) for the coroutine runtime contracts,
 
 The dependency direction is
 
-`domain` ← `application` ← `infrastructure` ← `composition` ← executable
+`domain` ← `application` ← `infrastructure` ← `composition` ← daemon / one-shot diagnostics ← executable
 
 with the coroutine runtime and the domain as independent bases that depend on
 nothing above them. The direction is enforced by the CMake target graph and
@@ -37,13 +37,25 @@ its script and is not restated here.
   each behind the port it serves. A lower module offers its capability upward
   through injection and never includes a concrete sibling; adapters bind
   ports to implementations.
-- `src/cli/`: argument parsing and output presentation. User-facing output is
-  presentation, not logging. Presenters consume structured views and do not
-  parse configuration or reach infrastructure; composition owns those
-  translations.
-- `src/composition/`: the composition root — the only place concrete
-  infrastructure is assembled. Shared assembly recipes live here, so no
-  command handler re-derives them.
+- `src/cli/`: argument parsing and output presentation. It normalizes argv into
+  semantic application requests (choosing between the daemon request and the
+  diagnostic request union) without entering composition or daemon modules.
+  User-facing output is presentation, not logging. Presenters consume
+  structured views and do not parse configuration or reach infrastructure;
+  composition owns those translations.
+- `src/composition/shared/`: dependency-assembly recipes and process resources
+  shared by daemon and one-shot diagnostics, with no command-line or
+  process-mode dependency.
+- `src/composition/diagnostics/`: one-shot diagnostic execution. The runner
+  exposes one entry point over the semantic diagnostic request union and owns
+  logging, presentation error boundaries and internal dispatch to grouped
+  handlers.
+- `src/daemon/`: the long-running process mode. It consumes the semantic daemon
+  request and owns stop signals, the update loop and their lifetimes without
+  depending on the CLI or the one-shot diagnostic execution path.
+- `src/main.cpp`: the executable entry and process-mode selector. It routes the
+  parsed top-level mode to either the daemon entry or the one-shot diagnostic
+  runner.
 - `src/support/` and `include/yaddnsc/`: shared utilities and the public
   surface (the plugin SDK). Utilities have a single implementation site;
   plugins reach them only through SDK re-exports.
@@ -61,7 +73,7 @@ behind this table is in [Quality & Process](../rules/04-quality-and-process.md#l
 | Application | an injected log port, plus its formatting facade |
 | Infrastructure / support | the centrally configured backend; no independent sinks |
 | SDK / plugins | the Host Services log callback; C++ helpers use the SDK log macros |
-| CLI / composition | the same backend for host diagnostics; user-facing output is presentation |
+| CLI / composition / daemon | the same backend for host diagnostics; user-facing output is presentation |
 
 The Host Services adapter translates C ABI log records into the internal
 contract, so changing the internal logging contract touches the host

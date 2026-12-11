@@ -131,6 +131,8 @@ target_link_libraries(yaddnsc_prod_all INTERFACE
     yaddnsc_plugin_infrastructure
     yaddnsc_cli_adapter
     yaddnsc_composition
+    yaddnsc_daemon
+    yaddnsc_diagnostic_composition
     yaddnsc_dns_classic
     yaddnsc_ip_source_infrastructure
     yaddnsc_net

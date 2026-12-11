@@ -73,8 +73,7 @@ struct DnsServerView {
 [[nodiscard]] int present_interface_ip(const std::string& name,
                                        const std::optional<std::vector<domain::InetAddress>>& addresses);
 
-/// `dns resolve` — lookup outcome (all lookup results exit SUCCESS; an
-/// unknown record type exits FAILURE).
+/// `dns resolve` — typed lookup outcome; all lookup results exit SUCCESS.
 [[nodiscard]] int present_dns_resolve(const app::DnsResolveOutcome& outcome);
 
 /// `dns resolver` — configured resolver details; endpoint formatting is owned here.
