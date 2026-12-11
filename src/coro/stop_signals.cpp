@@ -33,10 +33,11 @@ static_assert(std::atomic<int>::is_always_lock_free);
 
 extern "C" void handle_stop_signal(int sig) {
     const int saved_errno = errno;
+    std::atomic_signal_fence(std::memory_order_acquire);
     if (sig == SIGINT && sigint_count.fetch_add(1, std::memory_order_relaxed) >= 1) {
         ::_exit(128 + SIGINT);
     }
-    if (stop_requested.exchange(1, std::memory_order_relaxed) == 0) {
+    if (stop_requested.exchange(1, std::memory_order_release) == 0) {
         const int fd = signal_write_fd.load(std::memory_order_relaxed);
         if (fd >= 0) {
             const char byte = 1;
@@ -62,6 +63,7 @@ coro::StopSignals::StopSignals() {
     }
     stop_requested.store(0, std::memory_order_relaxed);
     sigint_count.store(0, std::memory_order_relaxed);
+    std::atomic_signal_fence(std::memory_order_release);
 
     struct sigaction action{};
     action.sa_handler = &handle_stop_signal;
@@ -93,7 +95,7 @@ coro::StopSignals::~StopSignals() noexcept {
 // Keep observation tied to the owner of the installed process handlers.
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 bool coro::StopSignals::requested() const noexcept {
-    return stop_requested.load(std::memory_order_relaxed) != 0;
+    return stop_requested.load(std::memory_order_acquire) != 0;
 }
 
 coro::Task<void> coro::StopSignals::wait() const {
@@ -101,7 +103,7 @@ coro::Task<void> coro::StopSignals::wait() const {
     if (!requested()) {
         // The byte stays in the pipe: readiness is a durable stop latch, so a
         // signal between the check and registration cannot be lost.
-        if (const std::error_code error [[maybe_unused]] = co_await coro::wait_readable(read_.get())) {
+        if (const std::error_code error = co_await coro::wait_readable(read_.get())) {
             // The event source is impaired (a loop-level poll failure), so fd
             // readiness is unreachable for now. The signal handler's atomic
             // latch still works; observe it on the timer heap — timers do not

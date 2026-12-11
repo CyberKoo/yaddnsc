@@ -1,7 +1,8 @@
 #include <atomic>
-#include <chrono>
 #include <compare>
 #include <coroutine>
+#include <exception>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <stdexcept>
@@ -13,6 +14,7 @@
 #include "coro/coro.h"
 #include "coro/detail/inbox_node.h"
 #include "coro/detail/nursery_join.hpp"
+#include "coro/detail/offload_admission.h"
 #include "coro/detail/offload_job.h"
 #include "coro/host.hpp"
 
@@ -223,7 +225,7 @@ TEST(CoroWaitProtocol, CancelledHandleReservation_CanBeConsumedByAnotherWait) {
 }
 
 struct WorkerGate {
-    std::atomic<bool> started{false};
+    coro::Notification started;
     std::atomic<bool> release{false};
     std::atomic<bool> finished{false};
     std::atomic<bool> capture_destroyed{false};
@@ -234,17 +236,30 @@ struct WorkerGate {
     }
 };
 
+struct UnblockOnExit {
+    WorkerGate& gate;
+
+    explicit UnblockOnExit(WorkerGate& target) noexcept : gate(target) {}
+
+    UnblockOnExit(const UnblockOnExit&) = delete;
+    UnblockOnExit& operator=(const UnblockOnExit&) = delete;
+
+    ~UnblockOnExit() noexcept { gate.unblock(); }
+};
+
 TEST(CoroWaitProtocol, Abandon_RetiresAwaitingFrameBeforeWorkerCompletion) {
     auto worker = std::make_shared<WorkerGate>();
-    coro::run([&worker]() -> coro::Task<void> {
+    coro::Loop loop;
+    coro::run(loop, [&loop, &worker]() -> coro::Task<void> {
+        const UnblockOnExit ensure_unblocked{*worker};
         coro::CancelScope* waiter_scope = nullptr;
         bool cancelled = false;
         co_await coro::with_nursery([&](coro::Nursery& nursery) -> coro::Task<void> {
             auto waiter = nursery.spawn(coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
                 waiter_scope = &scope;
                 try {
-                    co_await coro::offload([worker] {
-                        worker->started.store(true, std::memory_order_release);
+                    co_await coro::offload([&loop, worker] {
+                        loop.post([worker] { worker->started.notify(); });
                         worker->release.wait(false, std::memory_order_acquire);
                         worker->finished.store(true, std::memory_order_release);
                     });
@@ -253,11 +268,7 @@ TEST(CoroWaitProtocol, Abandon_RetiresAwaitingFrameBeforeWorkerCompletion) {
                     throw;
                 }
             }));
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
-            while (!worker->started.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
-                co_await coro::checkpoint();
-            }
-            EXPECT_TRUE(worker->started.load(std::memory_order_acquire));
+            co_await worker->started.wait();
             if (waiter_scope != nullptr) {
                 waiter_scope->cancel();
             }
@@ -306,14 +317,16 @@ struct CaptureProbe {
 TEST(CoroWaitProtocol, JoinedCancellation_WaitsForWorkerAndCallableDestruction) {
     auto worker = std::make_shared<WorkerGate>();
     bool resumed = false;
-    coro::run([&worker, &resumed]() -> coro::Task<void> {
+    coro::Loop loop;
+    coro::run(loop, [&loop, &worker, &resumed]() -> coro::Task<void> {
+        const UnblockOnExit ensure_unblocked{*worker};
         coro::CancelScope* waiter_scope = nullptr;
         co_await coro::with_nursery([&](coro::Nursery& nursery) -> coro::Task<void> {
             auto waiter = nursery.spawn(coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
                 waiter_scope = &scope;
                 try {
-                    co_await coro::offload_joined([worker, probe = std::make_unique<CaptureProbe>(worker)] {
-                        worker->started.store(true, std::memory_order_release);
+                    co_await coro::offload_joined([&loop, worker, probe = std::make_unique<CaptureProbe>(worker)] {
+                        loop.post([worker] { worker->started.notify(); });
                         worker->release.wait(false, std::memory_order_acquire);
                         worker->finished.store(true, std::memory_order_release);
                     });
@@ -324,11 +337,7 @@ TEST(CoroWaitProtocol, JoinedCancellation_WaitsForWorkerAndCallableDestruction) 
                     throw;
                 }
             }));
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
-            while (!worker->started.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
-                co_await coro::checkpoint();
-            }
-            EXPECT_TRUE(worker->started.load(std::memory_order_acquire));
+            co_await worker->started.wait();
             if (waiter_scope != nullptr) {
                 waiter_scope->cancel();
             }
@@ -341,6 +350,29 @@ TEST(CoroWaitProtocol, JoinedCancellation_WaitsForWorkerAndCallableDestruction) 
         });
     }());
     EXPECT_TRUE(resumed);
+}
+
+TEST(CoroWaitProtocol, AdmitOffload_ImmediateSubmissionClearsAdmissionJobAndBreaksSelfLease) {
+    coro::Loop loop;
+    auto state = std::make_shared<coro::detail::OffloadSlot>();
+    const std::weak_ptr<coro::detail::OffloadSlot> weak = state;
+    std::atomic<bool> ran{false};
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
+    state->admission.failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
+    state->admission.job = [shared = state, &ran]() noexcept {
+        if (shared != nullptr) {
+            ran.store(true, std::memory_order_release);
+        }
+    };
+    coro::detail::LoopAccess::admit_offload(loop, state->admission);
+    EXPECT_TRUE(state->admission.submitted);
+    // Must not rely on std::function moved-from state: libc++ SBO move can keep
+    // a target clone alive unless admission.job is explicitly cleared.
+    EXPECT_FALSE(static_cast<bool>(state->admission.job));
+    state.reset();
+    coro::run(loop, []() -> coro::Task<void> { co_return; }());
+    EXPECT_TRUE(ran.load(std::memory_order_acquire));
+    EXPECT_TRUE(weak.expired());
 }
 
 }  // namespace

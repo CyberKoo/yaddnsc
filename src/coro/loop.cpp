@@ -145,20 +145,20 @@ void dispose_closure_node(detail::InboxNode& node) noexcept {
 // and accepts it. Do not move this below the constructors.
 class Loop::Pool {
 public:
-    explicit Pool(unsigned workers) : pool(workers) {}
+    explicit Pool(unsigned workers) : pool_(workers) {}
 
     /// Fire-and-forget: the job reports back through its embedded completion
     /// node and the wrapper's accounting flag, so the pool never holds a
     /// result slot and never refuses work.
-    void submit(std::function<void()> job) { pool.detach_task(std::move(job)); }
+    void submit(std::function<void()> job) { pool_.detach_task(std::move(job)); }
 
-    [[nodiscard]] unsigned workers() const { return static_cast<unsigned>(pool.get_thread_count()); }
+    [[nodiscard]] unsigned workers() const { return static_cast<unsigned>(pool_.get_thread_count()); }
 
     /// Jobs still waiting for a free worker; the saturation signal for traces.
-    [[nodiscard]] std::size_t queued() const { return pool.get_tasks_queued(); }
+    [[nodiscard]] std::size_t queued() const { return pool_.get_tasks_queued(); }
 
 private:
-    BS::thread_pool<> pool;
+    BS::thread_pool<> pool_;
 };
 
 Loop::Loop() : clock_(&system_clock_) {
@@ -191,7 +191,7 @@ Loop::~Loop() noexcept {
     pool_.reset();
     // Inbox nodes queued past the last process_inbox never run: release them
     // through their dispose hooks without running any callback.
-    detail::InboxNode* orphans = inbox_head_.exchange(nullptr, std::memory_order_relaxed);
+    detail::InboxNode* orphans = inbox_head_.exchange(nullptr, std::memory_order_acquire);
     while (orphans != nullptr) {
         detail::InboxNode* next = orphans->next;
         if (orphans->dispose != nullptr) {
@@ -395,7 +395,10 @@ void Loop::admit_offload(detail::OffloadAdmission& admission) {
     }
     const unsigned capacity = offload_workers();
     if (offload_pending_ < capacity && offload_head_ == nullptr) {
-        submit_offload(std::move(admission.job));
+        // Explicitly clear the moved-from std::function: libc++ SBO moves may
+        // clone the target and leave a self-owning shared_ptr lease behind.
+        auto job = std::exchange(admission.job, {});
+        submit_offload(std::move(job));
         admission.submitted = true;
         return;
     }
@@ -416,7 +419,7 @@ void Loop::dispatch_offloads() noexcept {
     }
     while (offload_head_ != nullptr && offload_pending_ < pool_->workers()) {
         auto& admission = *offload_head_;
-        auto job = std::move(admission.job);
+        auto job = std::exchange(admission.job, {});
         cancel_offload(admission);
         try {
             submit_offload(std::move(job));
@@ -536,25 +539,6 @@ void Loop::run() {
         // work still waits for a slot (~Loop terminates on live waiters).
         poll_once(poll_timeout_ms());
     }
-    // A callback posted while the last batch drained — an offload completion,
-    // an application callback — is still part of this session. Pump once more
-    // and keep going until the same predicate holds.
-    while (!session_complete()) {
-        process_inbox();
-        if (!execution_ready_.empty()) {
-            drain_ready();
-            continue;
-        }
-        if (!reap_candidates_.empty()) {
-            reap_executions();
-            continue;
-        }
-        if (offload_head_ != nullptr) {
-            dispatch_offloads();
-            continue;
-        }
-        poll_once(poll_timeout_ms());
-    }
     CORO_TRACE("run() returning, session complete");
 }
 
@@ -570,9 +554,9 @@ int Loop::poll_timeout_ms() {
     }
     detail::TimerNode* next = heap_min();
     if (next == nullptr) {
-        // A manual clock cannot be advanced by a blocking poll; return
-        // immediately so the loop stays responsive to cross-thread posts and fd readiness.
-        return clock_->manual() ? 0 : -1;
+        // Without a pending timer, even a manual clock has no future deadline
+        // to jump to: block in poll() until an fd or the self-pipe wakes it.
+        return -1;
     }
     if (clock_->manual()) {
         clock_->jump_to(next->deadline);
@@ -581,11 +565,11 @@ int Loop::poll_timeout_ms() {
     if (remaining <= Duration::zero()) {
         return 0;
     }
-    const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(remaining).count();
-    if (millis <= 0) {
-        return 1;
+    constexpr auto MAX_POLL_MS = std::chrono::milliseconds{INT_MAX};
+    if (remaining >= MAX_POLL_MS) {
+        return INT_MAX;
     }
-    return static_cast<int>(std::min<long long>(millis, INT_MAX));
+    return static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(remaining).count());
 }
 
 void Loop::poll_once(int timeout_ms) {
@@ -798,6 +782,10 @@ void Loop::heap_sift_down(std::size_t index) noexcept {
 // ---------------------------------------------------------------------------
 
 void Loop::add_fd(detail::FdEntry& entry) {
+    assert(!entry.linked && "fd entry already registered");
+    if (entry.linked) {
+        std::terminate();
+    }
     fds_.push_back(&entry);  // may throw; the entry stays unlinked
     try {
         // Follow the table's geometric growth so dispatch and load shedding

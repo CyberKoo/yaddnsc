@@ -1,11 +1,19 @@
+#include <array>
+#include <charconv>
 #include <chrono>
+#include <climits>
 #include <coroutine>
+#include <cstddef>
 #include <functional>
 #include <initializer_list>
+#include <optional>
+#include <source_location>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include "coro/coro.h"
 #include "coro/detail/pipe.h"
@@ -26,6 +34,49 @@ struct CountingClock final : coro::Clock {
 
     void jump_to(coro::TimePoint time) noexcept override { clock.jump_to(time); }
 };
+
+/// Non-manual clock whose time advances only when driven by the test.
+/// Lets poll-timeout tests verify exact millisecond rounding without wall time.
+class SteppedClock final : public coro::Clock {
+public:
+    [[nodiscard]] coro::TimePoint now() const noexcept override { return now_; }
+
+    void advance(const coro::Duration delta) noexcept { now_ += delta; }
+
+private:
+    coro::TimePoint now_{};
+};
+
+struct PollTrace {
+    std::size_t fd_count = 0;
+    int timeout_ms = 0;
+};
+
+[[nodiscard]] std::optional<PollTrace> parse_poll_trace(const std::string_view message) noexcept {
+    constexpr std::string_view HEAD = "poll() on ";
+    constexpr std::string_view MID = " fd(s), timeout ";
+    if (!message.starts_with(HEAD)) {
+        return std::nullopt;
+    }
+    const std::string_view after_head = message.substr(HEAD.size());
+    std::size_t fd_count = 0;
+    const auto [fd_end, fd_ec] = std::from_chars(after_head.data(), after_head.data() + after_head.size(), fd_count);
+    if (fd_ec != std::errc{} || fd_end == after_head.data()) {
+        return std::nullopt;
+    }
+    const std::string_view rest{fd_end, static_cast<std::size_t>((after_head.data() + after_head.size()) - fd_end)};
+    if (!rest.starts_with(MID)) {
+        return std::nullopt;
+    }
+    const std::string_view after_mid = rest.substr(MID.size());
+    int timeout_ms = 0;
+    const auto [timeout_end, timeout_ec] =
+        std::from_chars(after_mid.data(), after_mid.data() + after_mid.size(), timeout_ms);
+    if (timeout_ec != std::errc{} || timeout_end == after_mid.data()) {
+        return std::nullopt;
+    }
+    return PollTrace{fd_count, timeout_ms};
+}
 
 coro::Task<int> forty_two() {
     co_return 42;
@@ -116,4 +167,121 @@ TEST(Loop, SequentialLoopsRunIndependently) {
     }
     coro::Loop second;
     EXPECT_EQ(coro::run(second, forty_two()), 42);
+}
+
+TEST(Loop, ManualClockWithoutTimers_BlocksInPollInsteadOfSpinning) {
+    auto [read_end, write_end] = coro::detail::make_pipe();
+    ASSERT_TRUE(read_end);
+    ASSERT_TRUE(write_end);
+
+    struct Probe {
+        int write_fd;
+        int polls_with_pipe = 0;
+        std::optional<int> idle_timeout_ms = std::nullopt;
+        bool woke = false;
+    };
+
+    coro::ManualClock clock;
+    Probe probe{write_end.get()};
+    coro::Loop loop{clock};
+    loop.set_trace_sink(
+        [](void* context, const std::string_view message, const std::source_location&) noexcept {
+            auto& state = *static_cast<Probe*>(context);
+            const auto poll = parse_poll_trace(message);
+            if (!poll.has_value() || poll->fd_count != 2U) {
+                return;
+            }
+            ++state.polls_with_pipe;
+            // The first poll after registering the fd may be the non-blocking
+            // post-drain scan (timeout 0). Once idle, poll() must block (-1).
+            // Wake the pipe before ::poll() blocks — or on the second poll so a
+            // spinning regression still terminates and fails the assertion.
+            if (!state.woke && (poll->timeout_ms < 0 || state.polls_with_pipe >= 2)) {
+                state.idle_timeout_ms = poll->timeout_ms;
+                state.woke = true;
+                const char byte = 'w';
+                [[maybe_unused]] const auto written = ::write(state.write_fd, &byte, 1);
+            }
+        },
+        &probe);
+
+    auto root = [fd = read_end.get()]() -> coro::Task<void> { EXPECT_FALSE(co_await coro::wait_readable(fd)); };
+    EXPECT_NO_THROW(coro::run(loop, root()));
+    loop.set_trace_sink(nullptr, nullptr);
+
+    ASSERT_TRUE(probe.idle_timeout_ms.has_value());
+    EXPECT_EQ(*probe.idle_timeout_ms, -1);
+}
+
+TEST(Loop, SubmillisecondRemainingDelay_RoundsUpPollTimeout) {
+    struct Case {
+        coro::Duration delay;
+        int expected_timeout_ms;
+    };
+
+    const std::array<Case, 6> cases{{
+        {std::chrono::nanoseconds{1}, 1},
+        {std::chrono::microseconds{999}, 1},
+        {std::chrono::microseconds{1000}, 1},
+        {std::chrono::microseconds{1001}, 2},
+        {std::chrono::microseconds{5500}, 6},
+        {std::chrono::milliseconds{INT_MAX} + std::chrono::seconds{1}, INT_MAX},
+    }};
+
+    for (const auto& test_case : cases) {
+        SCOPED_TRACE(test_case.delay.count());
+        auto [read_end, write_end] = coro::detail::make_pipe();
+        ASSERT_TRUE(read_end);
+        ASSERT_TRUE(write_end);
+
+        struct Probe {
+            SteppedClock& clock;
+            int write_fd;
+            coro::Duration advance_by;
+            int polls_with_pipe = 0;
+            std::optional<int> idle_timeout_ms = std::nullopt;
+            bool woke = false;
+        };
+
+        SteppedClock clock;
+        Probe probe{clock, write_end.get(), test_case.delay};
+        coro::Loop loop{clock};
+        loop.set_trace_sink(
+            [](void* context, const std::string_view message, const std::source_location&) noexcept {
+                auto& state = *static_cast<Probe*>(context);
+                const auto poll = parse_poll_trace(message);
+                if (!poll.has_value() || poll->fd_count != 2U) {
+                    return;
+                }
+                ++state.polls_with_pipe;
+                // Advance the stepped clock and wake the pipe before ::poll()
+                // executes, so ::poll() returns immediately without wall-time
+                // waiting and the armed timer fires on the next loop turn.
+                if (!state.woke && (poll->timeout_ms != 0 || state.polls_with_pipe >= 2)) {
+                    state.idle_timeout_ms = poll->timeout_ms;
+                    state.woke = true;
+                    state.clock.advance(state.advance_by);
+                    const char byte = 'w';
+                    [[maybe_unused]] const auto written = ::write(state.write_fd, &byte, 1);
+                }
+            },
+            &probe);
+
+        auto root = [delay = test_case.delay, fd = read_end.get()]() -> coro::Task<void> {
+            co_await coro::with_nursery([delay, fd](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn_discard(
+                    [](const coro::Duration wait) -> coro::Task<void> { co_await coro::sleep_for(wait); }(delay));
+                group.spawn_discard([](const int pipe_fd) -> coro::Task<void> {
+                    EXPECT_FALSE(co_await coro::wait_readable(pipe_fd));
+                }(fd));
+                co_return;
+            });
+        };
+
+        EXPECT_NO_THROW(coro::run(loop, root()));
+        loop.set_trace_sink(nullptr, nullptr);
+
+        ASSERT_TRUE(probe.idle_timeout_ms.has_value());
+        EXPECT_EQ(*probe.idle_timeout_ms, test_case.expected_timeout_ms);
+    }
 }

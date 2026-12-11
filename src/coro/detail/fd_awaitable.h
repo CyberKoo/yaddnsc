@@ -93,11 +93,8 @@ public:
         if ((revents_ & POLLNVAL) != 0) {
             return std::make_error_code(std::errc::bad_file_descriptor);
         }
-        if ((revents_ & POLLERR) != 0) {
-            const int error = LoopAccess::poll_error(*loop_);
-            if (error != 0) {
-                return std::error_code(error, std::generic_category());
-            }
+        if ((revents_ & POLLERR) != 0 && poll_error_ != 0) {
+            return std::error_code(poll_error_, std::generic_category());
         }
         return {};
     }
@@ -112,6 +109,7 @@ private:
     static void on_ready(void* context, short revents) noexcept {
         auto* self = static_cast<FdAwaiter*>(context);
         self->revents_ = revents;
+        self->poll_error_ = (revents & POLLERR) != 0 ? LoopAccess::poll_error(*self->loop_) : 0;
         LoopAccess::remove_fd(*self->loop_, self->entry_);
         self->wait_.event_ready();
     }
@@ -127,6 +125,7 @@ private:
     int fd_ = -1;
     short events_ = 0;
     short revents_ = 0;
+    int poll_error_ = 0;
     Loop* loop_ = nullptr;
     CancelScope* scope_ = nullptr;
     FdEntry entry_{};
