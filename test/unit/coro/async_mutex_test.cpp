@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -220,6 +221,19 @@ TEST(AsyncMutex, lock_ReusedAfterCancellationAndHandoff_HasIndependentWaitState)
     };
     coro::run(loop, root());
     EXPECT_FALSE(mutex.locked());
+}
+
+TEST(AsyncMutex, DestroyingLockedMutex_TerminatesExplicitly) {
+    EXPECT_DEATH(
+        {
+            coro::ManualClock clock;
+            coro::Loop loop{clock};
+            auto mutex = std::make_unique<coro::AsyncMutex>();
+            coro::MutexGuard leaked;
+            coro::run(loop, [&]() -> coro::Task<void> { leaked = co_await mutex->lock(); }());
+            mutex.reset();
+        },
+        "");
 }
 
 }  // namespace

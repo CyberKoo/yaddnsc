@@ -106,7 +106,9 @@ public:
 
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) noexcept {
-        scope_ = handle.promise().exec->scope();
+        PromiseBase& promise = handle.promise();
+        assert(promise.exec != nullptr && "current_scope() must be awaited inside coro::run");
+        scope_ = promise.exec->scope();
         return false;  // never actually suspends
     }
 

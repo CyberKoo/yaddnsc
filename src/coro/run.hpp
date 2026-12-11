@@ -12,6 +12,7 @@
 
 #include <cassert>
 #include <exception>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -35,9 +36,9 @@ namespace coro {
 /// Lifetime: the loop must outlive the call; the loop's clock must outlive the
 /// loop. The root scope created here is the ancestor of every scope the task
 /// creates.
-/// Failure: rethrows the root task's defect or cancellation; T's move
-/// constructor may throw when the result is moved out. A task that never
-/// completes never returns. After the root retires the loop still pumps worker
+/// Failure: an invalid task throws std::logic_error; rethrows the root task's
+/// defect or cancellation; T's move constructor may throw when the result is
+/// moved out. A task that never completes never returns. After the root retires the loop still pumps worker
 /// completions before returning; abandon ends an await, not the runtime's
 /// ownership of submitted work.
 /// Failure taxonomy: an operational poll() failure (ENOMEM) is not fatal —
@@ -51,7 +52,9 @@ namespace coro {
 /// Thread safety: must be called from the loop's own thread.
 template<typename T>
 [[nodiscard]] T run(Loop& loop, Task<T> task) {
-    assert(task.valid() && "coro::run requires a valid task");
+    if (!task.valid()) {
+        throw std::logic_error("coro::run requires a valid task");
+    }
     CancelScope root;
     // Preparation: the stable storage the root's execution needs. Nothing below
     // this point can fail, so the task is released only once the record and its

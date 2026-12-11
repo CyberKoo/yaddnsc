@@ -216,6 +216,13 @@ TEST(Task, run_RootTask_RunsOnCallingThread) {
     EXPECT_EQ(observed, caller);
 }
 
+TEST(Task, run_InvalidTask_ThrowsLogicError) {
+    coro::Task<void> empty_void;
+    EXPECT_THROW(coro::run(std::move(empty_void)), std::logic_error);
+    coro::Task<int> empty_int;
+    EXPECT_THROW([[maybe_unused]] const int ignored = coro::run(std::move(empty_int)), std::logic_error);
+}
+
 // ---------------------------------------------------------------------------
 // spawn + Handle join
 // ---------------------------------------------------------------------------

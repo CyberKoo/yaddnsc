@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
+#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/promise_base.h"
 
 #ifndef NDEBUG
@@ -83,6 +84,29 @@ TEST(ContextContract, wait_readable_OutsideRun_AssertionDiagnosed) {
             // fd 0 passes the fd_ < 0 guard, so only the missing loop can fire.
             UnboundTask frame = []() -> UnboundTask {
                 [[maybe_unused]] const std::error_code wait = co_await coro::wait_readable(0);
+            }();
+            frame.handle.resume();
+        },
+        "must be awaited inside coro::run");
+}
+
+TEST(ContextContract, current_scope_OutsideRun_AssertionDiagnosed) {
+    EXPECT_DEATH(
+        {
+            UnboundTask frame = []() -> UnboundTask {
+                [[maybe_unused]] const coro::CancelScope& scope = co_await coro::current_scope();
+            }();
+            frame.handle.resume();
+        },
+        "must be awaited inside coro::run");
+}
+
+TEST(ContextContract, handle_await_OutsideRun_AssertionDiagnosed) {
+    EXPECT_DEATH(
+        {
+            UnboundTask frame = []() -> UnboundTask {
+                coro::Handle<int> empty;
+                [[maybe_unused]] const int value = co_await empty;
             }();
             frame.handle.resume();
         },

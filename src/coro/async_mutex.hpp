@@ -16,6 +16,9 @@
 #ifndef YADDNSC_CORO_ASYNC_MUTEX_HPP
 #define YADDNSC_CORO_ASYNC_MUTEX_HPP
 
+#include <cassert>
+#include <exception>
+
 #include "coro/detail/mutex_state.h"
 #include "coro/detail/mutex_wait.h"  // IWYU pragma: export
 #include "coro/mutex_guard.hpp"
@@ -27,6 +30,9 @@ namespace coro {
 /// Thread safety: loop thread only. The mutex coordinates coroutines on one
 /// loop; it is not a thread synchronization primitive.
 /// Lifetime: a mutex must outlive every await and every Guard it hands out.
+/// Destroying a locked mutex or one with queued waiters is a contract
+/// violation: it terminates in production, with an assertion for Debug
+/// diagnosis — the same policy as CancelScope and Notification.
 class AsyncMutex {
 public:
     /// The RAII result of `co_await lock()`; see coro::MutexGuard.
@@ -35,7 +41,15 @@ public:
     AsyncMutex() = default;
     AsyncMutex(const AsyncMutex&) = delete;
     AsyncMutex& operator=(const AsyncMutex&) = delete;
-    ~AsyncMutex() = default;
+    AsyncMutex(AsyncMutex&&) = delete;
+    AsyncMutex& operator=(AsyncMutex&&) = delete;
+
+    ~AsyncMutex() noexcept {
+        assert(!state_.locked && "destroying locked AsyncMutex");
+        if (state_.locked) {
+            std::terminate();
+        }
+    }
 
     /// Awaiting the returned object yields `Guard`; cancellation throws
     /// `coro::Cancelled` and removes the waiter without granting the lock.

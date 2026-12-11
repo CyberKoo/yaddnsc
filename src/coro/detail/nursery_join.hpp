@@ -24,27 +24,24 @@ namespace coro::detail {
 
 /// A single-consumer result reservation, cancellable independently of its producer.
 template<typename T>
-struct JoinAwaiter {
-    explicit JoinAwaiter(std::shared_ptr<ChildEntry<T>> claimed) noexcept : entry(std::move(claimed)) {}
+class JoinAwaiter {
+public:
+    explicit JoinAwaiter(std::shared_ptr<ChildEntry<T>> claimed) noexcept : entry_(std::move(claimed)) {}
 
     JoinAwaiter(const JoinAwaiter&) = delete;
     JoinAwaiter& operator=(const JoinAwaiter&) = delete;
+    JoinAwaiter(JoinAwaiter&&) = delete;
+    JoinAwaiter& operator=(JoinAwaiter&&) = delete;
 
     // Started frames are reaped by the loop, never destroyed while parked. Do
     // not release the reservation here: a waiter that is still armed or still
     // holding the result would refer to this object.
     ~JoinAwaiter() noexcept {
-        assert(!reserved && !wait_.subscribed() && "destroying an active Handle result wait");
-        if (reserved || wait_.subscribed()) {
+        assert(!reserved_ && !wait_.subscribed() && "destroying an active Handle result wait");
+        if (reserved_ || wait_.subscribed()) {
             std::terminate();
         }
     }
-
-    std::shared_ptr<ChildEntry<T>> entry;
-    CancelScope* scope_ = nullptr;
-    CancelSubscription subscription_{};
-    WaitOperation wait_{subscription_};
-    bool reserved = false;
 
     constexpr bool await_ready() const noexcept { return false; }
 
@@ -54,26 +51,27 @@ struct JoinAwaiter {
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
         PromiseBase& waiter = handle.promise();
+        assert(waiter.exec != nullptr && "Handle must be awaited inside coro::run");
         scope_ = waiter.exec->scope();
         if (scope_ != nullptr) {
             scope_->throw_if_cancelled();
         }
-        if (entry == nullptr || entry->owner == nullptr || !entry->available()) {
+        if (entry_ == nullptr || entry_->owner == nullptr || !entry_->available()) {
             throw std::logic_error("Handle requires an unclaimed child result");
         }
-        entry->owner->validate_consumer(*waiter.exec);
-        if (!entry->result()->reserve()) {
+        entry_->owner->validate_consumer(*waiter.exec);
+        if (!entry_->result()->reserve()) {
             throw std::logic_error("Handle result is already reserved");
         }
-        reserved = true;
+        reserved_ = true;
         // A reservation change may release a next<T>() waiter that is looking for
         // this very child.
-        entry->owner->wake_next(entry->type_tag);
-        if (entry->result()->ready()) {
+        entry_->owner->wake_next(entry_->type_tag);
+        if (entry_->result()->ready()) {
             return false;
         }
         wait_.begin(*waiter.exec);
-        entry->join_waiter = &wait_;
+        entry_->join_waiter = &wait_;
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &JoinAwaiter<T>::on_cancel);
         }
@@ -83,16 +81,16 @@ struct JoinAwaiter {
 
     /// Hand the reservation back so another consumer may still claim the result.
     void release() noexcept {
-        if (!reserved) {
+        if (!reserved_) {
             return;
         }
-        if (entry->join_waiter == &wait_) {
-            entry->join_waiter = nullptr;
+        if (entry_->join_waiter == &wait_) {
+            entry_->join_waiter = nullptr;
         }
-        entry->result()->release_reservation();
-        reserved = false;
-        if (entry->owner != nullptr) {
-            entry->owner->wake_next(entry->type_tag);
+        entry_->result()->release_reservation();
+        reserved_ = false;
+        if (entry_->owner != nullptr) {
+            entry_->owner->wake_next(entry_->type_tag);
         }
     }
 
@@ -103,13 +101,13 @@ struct JoinAwaiter {
             release();
             scope_->throw_if_cancelled();
         }
-        ResultState<T>& outcome = entry->outcome();
+        ResultState<T>& outcome = entry_->outcome();
         // Consumption is committed before the payload moves: a throwing move
         // still ends the consumption, so a half-moved value is never retried.
         outcome.commit_consumed();
-        entry->join_waiter = nullptr;
-        reserved = false;
-        const ConsumedEntry consume{*entry};
+        entry_->join_waiter = nullptr;
+        reserved_ = false;
+        const ConsumedEntry consume{*entry_};
         if (outcome.content() != ResultContent::VALUE) {
             std::rethrow_exception(outcome.error());
         }
@@ -127,6 +125,12 @@ private:
         static_cast<JoinAwaiter<T>*>(context)->release();
         return CancelAction::RESUME;
     }
+
+    std::shared_ptr<ChildEntry<T>> entry_;
+    CancelScope* scope_ = nullptr;
+    CancelSubscription subscription_{};
+    WaitOperation wait_{subscription_};
+    bool reserved_ = false;
 };
 
 }  // namespace coro::detail
