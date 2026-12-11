@@ -85,6 +85,16 @@ bool CancelScope::absorbs(const Cancelled& error) const noexcept {
     return error.origin_ == this && cancellation_origin() == this;
 }
 
+void CancelScope::rethrow_unabsorbed(const Cancelled& error) const {
+    if (!shielded_ && parent_ != nullptr) {
+        parent_->throw_if_cancelled();
+    }
+    if (error.origin_ == this) {
+        throw Cancelled{nullptr};
+    }
+    throw error;
+}
+
 void CancelScope::add_subscriber(detail::CancelSubscription& subscription) noexcept {
     assert(!subscription.armed() && "cancellation subscription already armed");
     // Push front: a callback may walk the remaining chain, and cancellation

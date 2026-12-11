@@ -436,3 +436,34 @@ TEST(ScopeNurseryPaths, Nursery_DefectDrainsBeforeRethrow) {
     EXPECT_TRUE(caught);
     EXPECT_TRUE(child_done);
 }
+
+coro::Task<void> throw_cleanup_on_cancel(bool& flag) {
+    try {
+        co_await coro::sleep_for(1h);
+    } catch (const coro::Cancelled&) {
+        flag = true;
+        throw std::runtime_error{"child cleanup defect"};
+    }
+}
+
+TEST(ScopeNurseryPaths, Nursery_FailFastBodyDefect_NotOverwrittenByChildCleanupDefect) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    std::string reported;
+    bool child_threw_cleanup = false;
+
+    auto root = [&]() -> coro::Task<void> {
+        try {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn_discard(throw_cleanup_on_cancel(child_threw_cleanup));
+                co_await throw_after(1ms, "body root defect");
+            });
+        } catch (const std::runtime_error& error) {
+            reported = error.what();
+        }
+        co_return;
+    };
+    coro::run(loop, root());
+    EXPECT_TRUE(child_threw_cleanup);
+    EXPECT_EQ(reported, "body root defect");
+}

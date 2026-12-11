@@ -743,3 +743,67 @@ TEST(CancelScope, DeadlineScope_ManualCancelBeforeSlowCleanup_DoesNotBecomeTimeo
     };
     EXPECT_THROW(coro::run(loop, task()), coro::Cancelled);
 }
+
+TEST(CancelScope, DeadlineScope_ManualCancelInsideOuterScopes_PropagatesCleanlyAndUpgradesOnOuterCancel) {
+    // Uncancelled outer with_cancel_scope and with_nursery must not absorb the
+    // detached manual cancellation from an inner deadline scope.
+    {
+        coro::ManualClock clock;
+        coro::Loop loop{clock};
+        auto task = []() -> coro::Task<void> {
+            [[maybe_unused]] auto outer = co_await coro::with_cancel_scope([](coro::CancelScope&) -> coro::Task<void> {
+                co_await coro::with_nursery([](coro::Nursery&) -> coro::Task<void> {
+                    [[maybe_unused]] auto timed = co_await coro::with_timeout(1s, []() -> coro::Task<void> {
+                        (co_await coro::current_scope()).cancel();
+                        co_await coro::checkpoint();
+                    });
+                });
+            });
+        };
+        EXPECT_THROW(coro::run(loop, task()), coro::Cancelled);
+    }
+
+    // If the outer cancel scope is also cancelled while unwinding, cancellation
+    // upgrades to the live outer scope and is absorbed there.
+    {
+        coro::ManualClock clock;
+        coro::Loop loop{clock};
+        bool outer_cancelled = false;
+        bool outer_completed = true;
+        auto task = [&]() -> coro::Task<void> {
+            const auto outer = co_await coro::with_cancel_scope([](coro::CancelScope& outer_scope) -> coro::Task<void> {
+                [[maybe_unused]] auto timed = co_await coro::with_timeout(1s, [&outer_scope]() -> coro::Task<void> {
+                    (co_await coro::current_scope()).cancel();
+                    outer_scope.cancel();
+                    co_await coro::checkpoint();
+                });
+            });
+            outer_cancelled = outer.cancelled;
+            outer_completed = outer.completed;
+        };
+        EXPECT_NO_THROW(coro::run(loop, task()));
+        EXPECT_TRUE(outer_cancelled);
+        EXPECT_FALSE(outer_completed);
+    }
+
+    // Explicit throw from an outer scope inside non_cancellable still reaches and
+    // is absorbed by that outer scope.
+    {
+        coro::ManualClock clock;
+        coro::Loop loop{clock};
+        bool outer_cancelled = false;
+        auto task = [&]() -> coro::Task<void> {
+            const auto outer = co_await coro::with_cancel_scope([](coro::CancelScope& outer_scope) -> coro::Task<void> {
+                outer_scope.cancel();
+                [[maybe_unused]] auto shield =
+                    co_await coro::non_cancellable([&outer_scope](coro::CancelScope&) -> coro::Task<void> {
+                        outer_scope.throw_if_cancelled();
+                        co_return;
+                    });
+            });
+            outer_cancelled = outer.cancelled;
+        };
+        EXPECT_NO_THROW(coro::run(loop, task()));
+        EXPECT_TRUE(outer_cancelled);
+    }
+}

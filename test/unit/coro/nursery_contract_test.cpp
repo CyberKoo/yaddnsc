@@ -454,6 +454,65 @@ TEST(NurseryContract, Next_CancelledWaiterDetachesFromTheMiddleOfTheList) {
     EXPECT_FALSE(cancelled[2]);
 }
 
+coro::Task<int> cancelled_int_when_notified(coro::Notification& gate) {
+    co_await gate.wait();
+    [[maybe_unused]] auto ignored = co_await coro::with_timeout(1s, []() -> coro::Task<void> {
+        (co_await coro::current_scope()).cancel();
+        co_await coro::checkpoint();
+    });
+    co_return 99;
+}
+
+coro::Task<void> join_expecting_cancel(coro::Handle<int> handle, bool& saw_cancel, bool& resumed) {
+    try {
+        [[maybe_unused]] const int value = co_await handle;
+    } catch (const coro::Cancelled&) {
+        saw_cancel = true;
+    }
+    resumed = true;
+}
+
+coro::Task<void> read_next_after_gate(coro::Nursery& group, coro::Notification& gate, const bool& handle_resumed,
+                                      bool& exhausted_first) {
+    co_await gate.wait();
+    const auto result = co_await group.next<int>();
+    exhausted_first = !result.has_value() && !handle_resumed;
+}
+
+TEST(NurseryContract, Next_RetiredCancelledResultReservedByHandle_ReportsExhaustionImmediately) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    bool next_exhausted_before_handle_resumed = false;
+    bool handle_resumed = false;
+    bool handle_saw_cancel = false;
+
+    auto root = [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            coro::Notification child_gate;
+            coro::Notification next_gate;
+            auto handle = group.spawn(cancelled_int_when_notified(child_gate));
+            auto joiner = group.spawn(join_expecting_cancel(handle, handle_saw_cancel, handle_resumed));
+            auto next_reader = group.spawn(
+                read_next_after_gate(group, next_gate, handle_resumed, next_exhausted_before_handle_resumed));
+            // Let joiner reserve `handle` and next_reader park on `next_gate`.
+            co_await coro::checkpoint();
+            co_await coro::checkpoint();
+            // Wake child first (retires in this batch, queueing joiner), and
+            // wake next_reader in the same turn so next_reader runs in the next
+            // batch ahead of joiner while the retired child is CANCELLED+RESERVED.
+            next_gate.notify();
+            child_gate.notify();
+            co_await next_reader;
+            co_await joiner;
+        });
+    };
+
+    coro::run(loop, root());
+    EXPECT_TRUE(handle_saw_cancel);
+    EXPECT_TRUE(handle_resumed);
+    EXPECT_TRUE(next_exhausted_before_handle_resumed);
+}
+
 // ---------------------------------------------------------------------------
 // Group exits — the aggregation and the first-defect bookkeeping
 // ---------------------------------------------------------------------------

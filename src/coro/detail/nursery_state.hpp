@@ -284,8 +284,10 @@ struct NurseryState {
     /// A still-running child whose pending outcome a Handle already reserved stays
     /// out of scope: it publishes nothing a next<T>() consumer could take, so it
     /// must not keep a waiter parked on someone else's reservation. A retired
-    /// result reserved by a Handle is tracked here, because that reservation can
-    /// come back into the queue the same way.
+    /// non-cancelled result reserved by a Handle is tracked here, because that
+    /// reservation can come back into the queue the same way; a retired cancelled
+    /// result is skipped by next<T>() even if released, so it never keeps a waiter
+    /// parked.
     /// Defined in detail/nursery_claims.hpp.
     [[nodiscard]] bool has_pending(const void* tag) const noexcept;
 

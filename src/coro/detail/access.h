@@ -72,6 +72,10 @@ struct ScopeAccess {
         return scope.absorbs(error);
     }
 
+    [[noreturn]] static void rethrow_unabsorbed(const CancelScope& scope, const Cancelled& error) {
+        scope.rethrow_unabsorbed(error);
+    }
+
     /// Timer action for the timeout and deadline combinators.
     static void timeout_action(void* context) noexcept {
         static_cast<CancelScope*>(context)->cancel(CancelCause::TIMEOUT);

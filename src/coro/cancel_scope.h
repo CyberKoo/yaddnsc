@@ -84,6 +84,10 @@ private:
     /// Runtime-only: absorb only our cancellation, never an active ancestor's.
     [[nodiscard]] bool absorbs(const Cancelled& error) const noexcept;
 
+    /// Runtime-only: propagate an unabsorbed cancellation without exposing a
+    /// dangling pointer to this soon-to-be-destroyed scope.
+    [[noreturn]] void rethrow_unabsorbed(const Cancelled& error) const;
+
     /// Runtime-only cause selection; callers request cancellation with cancel().
     void cancel(detail::CancelCause cause) noexcept;
 

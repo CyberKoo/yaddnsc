@@ -91,8 +91,7 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
     } catch (const Cancelled& cancellation) {
         if (!ScopeAccess::absorbs(scope, cancellation) ||
             ((spec.use_timeout || spec.use_deadline) && !scope.timed_out())) {
-            scope.throw_if_cancelled();
-            throw;
+            ScopeAccess::rethrow_unabsorbed(scope, cancellation);
         }
         cancelled = true;
     }

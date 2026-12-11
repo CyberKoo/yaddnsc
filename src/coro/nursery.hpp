@@ -94,10 +94,11 @@ public:
 
     /// Consume the oldest safely published unreserved result of type T.
     /// Reservations do not change publication order. A parked call keeps waiting
-    /// while a producer of T is still running and while a *published* result of T
-    /// is merely reserved: that reservation can be handed back, which wakes these
-    /// waiters again. `nullopt` therefore means the queue holds no claimable result
-    /// of T and nothing this nursery already produced can become claimable again;
+    /// while a producer of T is still running and while a *published* non-cancelled
+    /// result of T is merely reserved: that reservation can be handed back, which
+    /// wakes these waiters again. `nullopt` therefore means the queue holds no
+    /// claimable result of T and nothing this nursery already produced can become
+    /// claimable again;
     /// later spawns still reach later calls. A still-running child whose pending
     /// outcome a Handle reserved is not waited on. Requires the owning loop and a
     /// runner descendant. Cancellation precedes consumption and never cancels

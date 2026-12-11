@@ -36,7 +36,8 @@ inline bool NurseryState::has_pending(const void* tag) const noexcept {
             continue;
         }
         if (entry->record.phase() == ExecutionPhase::RETIRED) {
-            if (entry->result()->consumption() == ResultConsumption::RESERVED) {
+            if (entry->result()->consumption() == ResultConsumption::RESERVED &&
+                entry->result()->content() != ResultContent::CANCELLED) {
                 return true;
             }
             continue;  // consumed, expired, or a cancelled result next<T>() skips

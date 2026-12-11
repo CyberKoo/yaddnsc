@@ -58,6 +58,9 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
 
     state.close();
     if (body_error) {
+        if (!state.supervisor && !body_cancelled && !state.first_error) {
+            state.first_error = body_error;
+        }
         ScopeAccess::cancel(state.scope, CancelCause::REQUESTED);
     }
     co_await AllDoneAwaitable{&state};
@@ -82,8 +85,7 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
         state.scope.throw_if_cancelled();
     } catch (const Cancelled& cancellation) {
         if (!ScopeAccess::absorbs(state.scope, cancellation)) {
-            state.scope.throw_if_cancelled();
-            throw;
+            ScopeAccess::rethrow_unabsorbed(state.scope, cancellation);
         }
     }
 }

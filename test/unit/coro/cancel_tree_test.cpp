@@ -1,6 +1,8 @@
 // Cancellation tree traversal: bounded stack, stable ordering and shielding.
 #include <cstdlib>
+#include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -9,6 +11,7 @@
 #include <sys/resource.h>
 
 #include "coro/cancel_scope.h"
+#include "coro/cancelled.h"
 #include "coro/detail/access.h"  // IWYU pragma: keep — arm() calls the inline link_subscription() defined here
 #include "coro/detail/wait_operation.h"
 
@@ -208,6 +211,40 @@ TEST(CancelTree, DestroyingParentWithLiveChild_FailsExplicitly) {
             parent.reset();
         },
         "");
+}
+
+TEST(CancelTree, RethrowUnabsorbed_StripsDestroyedScopeOriginAgainstAddressReuse) {
+    std::optional<coro::CancelScope> slot;
+    slot.emplace();
+    const coro::CancelScope* const original_address = &*slot;
+    slot->cancel();
+
+    std::exception_ptr escaped;
+    try {
+        slot->throw_if_cancelled();
+    } catch (const coro::Cancelled& cancellation) {
+        try {
+            coro::detail::ScopeAccess::rethrow_unabsorbed(*slot, cancellation);
+        } catch (...) {
+            escaped = std::current_exception();
+        }
+    }
+    ASSERT_TRUE(escaped != nullptr);
+
+    // Destroy the original scope and construct a fresh cancelled scope at the
+    // exact same address to detect dangling origin_ ABA mis-absorption.
+    slot.reset();
+    slot.emplace();
+    ASSERT_EQ(&*slot, original_address);
+    slot->cancel();
+
+    bool absorbed_by_reused_scope = true;
+    try {
+        std::rethrow_exception(escaped);
+    } catch (const coro::Cancelled& cancellation) {
+        absorbed_by_reused_scope = coro::detail::ScopeAccess::absorbs(*slot, cancellation);
+    }
+    EXPECT_FALSE(absorbed_by_reused_scope);
 }
 
 static_assert(std::is_nothrow_constructible_v<coro::CancelScope, coro::CancelScope*, bool>);
