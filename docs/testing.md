@@ -173,7 +173,8 @@ reservations and offload admission/capture release. `test_net_coro_unit` covers
 fd-operation reuse, while runtime tests exercise concurrent lock descriptors,
 Handle reservation conflicts, FIFO admission and capacity held through running
 cancellation. `test_coro_allocation_failure` checks pool initialization and both
-immediate/deferred submission failures, as well as mutex queue growth failure.
+immediate/deferred submission failures, allocation-free mutex queue operations,
+and single-control-block offload task creation.
 It also checks fd registration rollback when table or dispatch-buffer growth
 fails. On Linux, `test_coro_syscall_failure` combines sustained poll `ENOMEM`
 with allocator failure to verify that shedding completes without allocating.

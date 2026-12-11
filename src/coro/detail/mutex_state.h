@@ -6,19 +6,27 @@
 #ifndef YADDNSC_CORO_DETAIL_MUTEX_STATE_H
 #define YADDNSC_CORO_DETAIL_MUTEX_STATE_H
 
-#include <deque>
-
+#include "coro/detail/intrusive_list.hpp"
 #include "coro/detail/wait_operation.h"
 
 namespace coro::detail {
 
 /// One queued lock request.
 ///
-/// The queue owns nothing: it points at the awaiting frame's wait operation and
-/// carries the hand-off flag. `granted` is set before the completion is
-/// reported, so a cancellation that lands between the hand-off and the resume
-/// still finds a lock to take.
+/// The queue owns nothing: the awaiting frame owns this node and embeds its
+/// intrusive hook, so enqueueing and cancellation never allocate. `granted` is
+/// set before the completion is reported, so a cancellation that lands between
+/// the hand-off and the resume still finds a lock to take.
 struct MutexWaiter {
+    MutexWaiter() noexcept { hook.bind(*this); }
+
+    MutexWaiter(const MutexWaiter&) = delete;
+    MutexWaiter& operator=(const MutexWaiter&) = delete;
+    MutexWaiter(MutexWaiter&&) = delete;
+    MutexWaiter& operator=(MutexWaiter&&) = delete;
+
+    /// Membership in MutexState::queue.
+    IntrusiveHook<MutexWaiter> hook{};
     /// The operation that will resume this waiter.
     WaitOperation* operation = nullptr;
     /// True once the lock was handed to this waiter.
@@ -44,16 +52,14 @@ struct MutexState {
         return true;
     }
 
-    void enqueue(MutexWaiter* waiter) { queue.push_back(waiter); }
+    void enqueue(MutexWaiter& waiter) noexcept { queue.push_back(waiter.hook); }
 
     /// Hand the lock to the next live waiter (FIFO); release it if none.
-    /// Never throws: it only walks the queue and reports the completion. The
-    /// hand-off flag is set first, so a cancellation racing the resume cannot
-    /// make the waiter believe it never got the lock.
+    /// Never throws: it only pops from the intrusive queue and reports the
+    /// completion. The hand-off flag is set first, so a cancellation racing the
+    /// resume cannot make the waiter believe it never got the lock.
     void release() noexcept {
-        while (!queue.empty()) {
-            MutexWaiter* waiter = queue.front();
-            queue.pop_front();
+        while (MutexWaiter* waiter = queue.pop_front()) {
             if (waiter->operation->resume_pending()) {
                 continue;  // cancelled before the hand-off
             }
@@ -65,17 +71,10 @@ struct MutexState {
     }
 
     /// Remove a waiter whose scope was cancelled before it was granted.
-    void drop(MutexWaiter& waiter) noexcept {
-        for (auto it = queue.begin(); it != queue.end(); ++it) {
-            if (*it == &waiter) {
-                queue.erase(it);
-                return;
-            }
-        }
-    }
+    static void drop(MutexWaiter& waiter) noexcept { waiter.hook.unlink(); }
 
     bool locked = false;
-    std::deque<MutexWaiter*> queue;
+    IntrusiveList<MutexWaiter> queue;
 };
 
 }  // namespace coro::detail

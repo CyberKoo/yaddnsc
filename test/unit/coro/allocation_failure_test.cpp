@@ -5,7 +5,6 @@
 #include <chrono>
 #include <coroutine>
 #include <cstddef>
-#include <deque>
 #include <exception>
 #include <expected>
 #include <functional>
@@ -14,6 +13,7 @@
 #include <new>
 #include <optional>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <utility>
 
@@ -297,34 +297,48 @@ TEST(CoroAllocationFailure, offload_DeferredSubmissionFailure_CompletesAndDispat
     EXPECT_TRUE(successor_ran.load());
 }
 
-TEST(CoroAllocationFailure, MutexQueueAllocationThrows_NoScopeRegistrationOrLockLeak) {
+TEST(CoroAllocationFailure, MutexQueueOperations_DoNotAllocate) {
     coro::detail::MutexState state;
     EXPECT_TRUE(state.try_acquire());
-    // std::deque grows in blocks. Fail its next allocation without assuming
-    // how many pointers this standard library stores in the current block.
-    std::array<coro::detail::MutexWaiter, 4096> nodes{};
-    std::size_t queued = 0;
-    bool caught = false;
+    std::array<coro::detail::MutexWaiter, 64> nodes{};
+    bool allocation_unused = false;
     {
         const FailAllocation failure;
-        try {
-            for (; queued < nodes.size(); ++queued) {
-                state.enqueue(&nodes[queued]);
-            }
-        } catch (const std::bad_alloc&) {
-            caught = true;
+        for (auto& node : nodes) {
+            state.enqueue(node);
         }
+        for (auto& node : nodes) {
+            coro::detail::MutexState::drop(node);
+        }
+        state.release();
+        allocation_unused = allocations_before_failure == 0;
     }
-    EXPECT_TRUE(caught);
-    EXPECT_EQ(state.queue.size(), queued);
-    EXPECT_TRUE(state.locked);
-    for (std::size_t i = 0; i < queued; ++i) {
-        state.drop(nodes[i]);
-    }
-    state.release();
+    EXPECT_TRUE(allocation_unused);
     EXPECT_FALSE(state.locked);
     EXPECT_TRUE(state.try_acquire());
     state.release();
+}
+
+TEST(CoroAllocationFailure, Offload_UsesSingleControlBlockAllocation) {
+    std::size_t plain_allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        auto task = coro::offload([value = 21] { return value; });
+        plain_allocations = test::AllocationCounter::count();
+        EXPECT_EQ(coro::run(std::move(task)), 21);
+    }
+    // 1 combined OffloadState control block + 1 lazy Task frame (no stop_source).
+    EXPECT_EQ(plain_allocations, 2U);
+
+    std::size_t cooperative_allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        auto task = coro::offload_joined([value = 42](const std::stop_token&) { return value; });
+        cooperative_allocations = test::AllocationCounter::count();
+        EXPECT_EQ(coro::run(std::move(task)), 42);
+    }
+    // 1 combined OffloadState control block + 1 stop_source state + 1 lazy Task frame.
+    EXPECT_EQ(cooperative_allocations, 3U);
 }
 
 coro::Task<int> allocation_chain(int depth) {

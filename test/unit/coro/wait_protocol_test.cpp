@@ -286,7 +286,7 @@ TEST(CoroWaitProtocol, CompletionLease_RunOrDisposeReleasesTheOnlyOwner) {
         std::weak_ptr<coro::detail::OffloadSlot> weak;
         {
             coro::Loop loop;
-            auto state = std::make_shared<coro::detail::OffloadState<int>>();
+            auto state = std::make_shared<coro::detail::OffloadSlot>();
             weak = state;
             state->completed.store(true, std::memory_order_release);
             state->completion_lease = state;

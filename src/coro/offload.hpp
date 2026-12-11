@@ -27,7 +27,6 @@
 #ifndef YADDNSC_CORO_OFFLOAD_HPP
 #define YADDNSC_CORO_OFFLOAD_HPP
 
-#include <functional>
 #include <memory>
 #include <stop_token>
 #include <type_traits>
@@ -40,26 +39,10 @@ namespace coro {
 
 namespace detail {
 
-/// The lazy frame owns its callable, never a reference to a caller temporary.
-template<typename Fn>
-Task<std::invoke_result_t<Fn&>> run_offload(std::shared_ptr<Fn> fn) {
-    co_return co_await OffloadAwaitable<Fn>{std::move(fn)};
-}
-
-template<typename Fn>
-Task<std::invoke_result_t<Fn&>> run_joined_offload(std::shared_ptr<Fn> fn) {
-    co_return co_await OffloadAwaitable<Fn, true>{std::move(fn)};
-}
-
-template<typename Fn>
-Task<std::invoke_result_t<Fn&, std::stop_token>> run_cooperative_offload(std::shared_ptr<Fn> fn) {
-    using R = std::invoke_result_t<Fn&, std::stop_token>;
-    auto state = std::make_shared<OffloadState<R>>();
-    auto work = [fn = std::move(fn), token = state->stop.get_token()]() mutable -> R {
-        return std::invoke(*fn, token);
-    };
-    using Work = decltype(work);
-    co_return co_await OffloadAwaitable<Work, true>{std::make_shared<Work>(std::move(work)), std::move(state)};
+/// The lazy frame owns the combined state, never a reference to a caller temporary.
+template<typename Fn, bool Joined, bool Cooperative, typename R>
+Task<R> run_offload_task(std::shared_ptr<OffloadState<Fn, R>> state) {
+    co_return co_await OffloadAwaitable<Fn, Joined, Cooperative>{std::move(state)};
 }
 
 }  // namespace detail
@@ -77,7 +60,10 @@ Task<std::invoke_result_t<Fn&, std::stop_token>> run_cooperative_offload(std::sh
 /// Precondition: awaited inside coro::run (see the header note).
 template<typename F>
 [[nodiscard]] auto offload(F&& fn) -> Task<std::invoke_result_t<std::decay_t<F>&>> {
-    return detail::run_offload(std::make_shared<std::decay_t<F>>(std::forward<F>(fn)));
+    using Fn = std::decay_t<F>;
+    using R = std::invoke_result_t<Fn&>;
+    return detail::run_offload_task<Fn, false, false, R>(
+        std::make_shared<detail::OffloadState<Fn, R>>(std::forward<F>(fn)));
 }
 
 /// Offload with structured worker lifetime: cancellation requests stop, but the
@@ -93,14 +79,20 @@ template<typename F>
 template<typename F>
     requires std::is_invocable_v<std::decay_t<F>&>
 [[nodiscard]] auto offload_joined(F&& fn) -> Task<std::invoke_result_t<std::decay_t<F>&>> {
-    return detail::run_joined_offload(std::make_shared<std::decay_t<F>>(std::forward<F>(fn)));
+    using Fn = std::decay_t<F>;
+    using R = std::invoke_result_t<Fn&>;
+    return detail::run_offload_task<Fn, true, false, R>(
+        std::make_shared<detail::OffloadState<Fn, R>>(std::forward<F>(fn)));
 }
 
 /// Cooperative form of offload_joined (see its lifetime/callback contract).
 template<typename F>
     requires(!std::is_invocable_v<std::decay_t<F>&> && std::is_invocable_v<std::decay_t<F>&, std::stop_token>)
 [[nodiscard]] auto offload_joined(F&& fn) -> Task<std::invoke_result_t<std::decay_t<F>&, std::stop_token>> {
-    return detail::run_cooperative_offload(std::make_shared<std::decay_t<F>>(std::forward<F>(fn)));
+    using Fn = std::decay_t<F>;
+    using R = std::invoke_result_t<Fn&, std::stop_token>;
+    return detail::run_offload_task<Fn, true, true, R>(
+        std::make_shared<detail::OffloadState<Fn, R>>(std::forward<F>(fn), true));
 }
 
 }  // namespace coro

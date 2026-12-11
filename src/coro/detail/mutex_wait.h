@@ -35,8 +35,8 @@ public:
 
     constexpr bool await_ready() const noexcept { return false; }
 
-    /// Acquires immediately when free, otherwise queues in FIFO order.
-    /// Allocates (queue growth), so it may throw.
+    /// Acquires immediately when free, otherwise queues in FIFO order without
+    /// allocating.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
         PromiseBase& promise = handle.promise();
@@ -54,13 +54,7 @@ public:
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &AsyncMutexLockAwaiter::on_cancel);
         }
-        try {
-            state_->enqueue(&queued_);
-        } catch (...) {
-            // The queue never took the waiter, so only the wait binding is left.
-            wait_.rollback();
-            throw;
-        }
+        state_->enqueue(queued_);
         wait_.commit_suspend();
         return true;
     }
@@ -84,7 +78,7 @@ private:
     /// Cancellation still runs after queueing; await_resume returns that lock.
     static CancelAction on_cancel(void* context) noexcept {
         auto* self = static_cast<AsyncMutexLockAwaiter*>(context);
-        self->state_->drop(self->queued_);
+        MutexState::drop(self->queued_);
         self->cancelled_ = true;
         return CancelAction::RESUME;
     }
