@@ -62,11 +62,10 @@ by `ci.yml` path filters.
 Scheduled nightly builds run only when the recent-commit check passes; manual
 runs bypass that check. Scheduled runs execute from the default branch's
 workflow file but check out, build, and test the `dev` branch (`NIGHTLY_REF`);
-manual runs build the branch selected in the dispatch UI. Every job uses the
-same commit selected by `should_run`. Only `dev` commits without an exact
-release/pre-release tag can update the public nightly; other manual branches
-produce workflow artifacts only. Linux arm64 is nightly/manual coverage, not a
-PR check.
+manual dispatch is accepted only from `dev`, and dispatches from other branches
+skip the entire matrix. Every job uses the same commit selected by `should_run`.
+Only untagged `dev` commits can update the public nightly. Linux arm64 is
+nightly/manual coverage, not a PR check.
 
 Nightly versions derive from the source, not workflow run numbers. The
 first-parent commit count is the snapshot sequence, so skipped runs consume no
