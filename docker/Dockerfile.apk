@@ -34,7 +34,7 @@ COPY . /src
 RUN cp /src/template/apk/APKBUILD /src/template/apk/yaddnsc.pre-install \
         /src/template/apk/yaddnsc.pre-deinstall . && \
     abuild-keygen -a -n && \
-    cp /root/.abuild/*.rsa.pub /etc/apk/keys/ && \
+    cp /root/.config/abuild/*.rsa.pub /etc/apk/keys/ && \
     abuild -F -P /apk-out
 
 RUN rm -rf /build/apk/pkg && \
