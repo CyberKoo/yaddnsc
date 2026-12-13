@@ -55,11 +55,14 @@ jobs:
               exit 1
           fi
           BUILD_ID="$(git rev-list --count --first-parent HEAD)"
-          EXACT_TAG="$(git describe --exact-match --tags HEAD 2>/dev/null || true)"
+          EXACT_TAGS="$(git tag --points-at HEAD)"
           PUBLISH=true
-          if [[ "${EXACT_TAG}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              PUBLISH=false
-          fi
+          while IFS= read -r tag; do
+              if [[ "${tag}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                  PUBLISH=false
+                  break
+              fi
+          done <<< "${EXACT_TAGS}"
           {
               echo "sha=${SHA}"
               echo "short_sha=${SHORT_SHA}"
@@ -309,28 +312,34 @@ jobs:
           BUILD_TIME="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           NOTES="$(printf 'This release contains the latest automated Nightly build of yaddnsc.\n\n- **Commit**: `%s`\n- **Branch**: `%s`\n- **Build Time**: %s\n\nThese packages are automatically compiled and updated on every nightly build / manual run.\nIncludes x86_64 and AArch64 packages. This is a development pre-release, not a stable release.' "${SHORT_SHA}" "${NIGHTLY_REF}" "${BUILD_TIME}")"
           if gh release view nightly >/dev/null 2>&1; then
+            : > /tmp/nightly-assets
+            for package in release-artifacts/*; do
+                printf '%s\n' "${package##*/}" >> /tmp/nightly-assets
+            done
+            sort -u -o /tmp/nightly-assets /tmp/nightly-assets
+            gh release upload nightly release-artifacts/* --clobber
+            gh release view nightly --json assets --jq '.assets[].name' | sort > /tmp/current-assets
+            comm -23 /tmp/current-assets /tmp/nightly-assets | while IFS= read -r asset; do
+                gh release delete-asset nightly "${asset}" --yes
+            done
+            # gh release edit --target is ignored when the tag already exists,
+            # so force-update the nightly tag to keep source archives in sync.
+            git tag -f nightly "${NIGHTLY_SHA}"
+            git push origin --force refs/tags/nightly
             gh release edit nightly \
               --target "${NIGHTLY_SHA}" \
               --title "Nightly" \
               --prerelease \
               --notes "${NOTES}"
           else
-            gh release create nightly \
+            git tag -f nightly "${NIGHTLY_SHA}"
+            git push origin --force refs/tags/nightly
+            gh release create nightly release-artifacts/* \
               --target "${NIGHTLY_SHA}" \
               --title "Nightly" \
               --prerelease \
               --notes "${NOTES}"
           fi
-          : > /tmp/nightly-assets
-          for package in release-artifacts/*; do
-              printf '%s\n' "${package##*/}" >> /tmp/nightly-assets
-          done
-          sort -u -o /tmp/nightly-assets /tmp/nightly-assets
-          gh release upload nightly release-artifacts/* --clobber
-          gh release view nightly --json assets --jq '.assets[].name' | sort > /tmp/current-assets
-          comm -23 /tmp/current-assets /tmp/nightly-assets | while read -r asset; do
-              gh release delete-asset nightly "${asset}" --yes
-          done
 
   docker-hub:
     needs:

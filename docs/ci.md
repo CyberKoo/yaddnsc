@@ -44,11 +44,12 @@ by `ci.yml` path filters.
   before exporting packages;
 - `nightly-release` — after the complete nightly test, lint, and package matrix
   passes, updates the same `nightly` pre-release in place with the pinned commit,
-  notes, and x86_64 / AArch64 assets. Fixed asset names replace the previous
-  build, and stale assets are removed after the new upload succeeds. Asset names
-  start with `yaddnsc-` and include the distribution and architecture, for
-  example `yaddnsc-ubuntu-24.04_arm64.deb` and
-  `yaddnsc-dev-ubuntu-24.04_arm64.deb`;
+  notes, and x86_64 / AArch64 assets, and force-updates the `nightly` Git tag to
+  the pinned commit so GitHub's generated source archives stay in sync. Fixed
+  asset names replace the previous build, and stale assets are removed before
+  retargeting the tag and updating the release metadata. Asset names start with
+  `yaddnsc-` and include the distribution and architecture, for example
+  `yaddnsc-ubuntu-24.04_arm64.deb` and `yaddnsc-dev-ubuntu-24.04_arm64.deb`;
 - `docker-hub` — after the same complete matrix passes, builds the Alpine-based
   image for `linux/amd64` and `linux/arm64` and pushes it as
   `cyberkoo/yaddnsc:nightly`;
