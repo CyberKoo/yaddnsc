@@ -264,6 +264,11 @@ if(NIGHTLY_ASSETS_BASH_EXECUTABLE)
             ${PROJECT_SOURCE_DIR}/test/packaging/verify-nightly-assets.sh
             ${PROJECT_SOURCE_DIR}
     )
+    add_test(NAME release_package_workflow
+        COMMAND ${NIGHTLY_ASSETS_BASH_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/test/packaging/verify-release-workflow.sh
+            ${PROJECT_SOURCE_DIR}
+    )
 endif()
 
 # ============================================================================

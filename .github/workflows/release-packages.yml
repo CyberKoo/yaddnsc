@@ -1,0 +1,212 @@
+name: Release packages
+
+on:
+  release:
+    # Stable releases only; drafts and prereleases do not trigger this workflow.
+    types: [released]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-packages-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: ${{ github.event.release.prerelease == false && github.event.release.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+      - name: Validate release version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${RELEASE_TAG}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              echo "Stable release tag must be vMAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH: ${RELEASE_TAG}" >&2
+              exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          PROJECT_VERSION="$(sed -n 's/^project(yaddnsc VERSION \([0-9][0-9.]*\)).*/\1/p' CMakeLists.txt)"
+          if [[ "${PROJECT_VERSION}" != "${VERSION}" ]]; then
+              echo "Release tag ${RELEASE_TAG} does not match project version ${PROJECT_VERSION}" >&2
+              exit 1
+          fi
+          SHA="$(git rev-parse HEAD)"
+          {
+              echo "tag=${RELEASE_TAG}"
+              echo "version=${VERSION}"
+              echo "sha=${SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+  native-packages:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: debian-13
+            target: debian:13
+            builder: deb
+          - id: ubuntu-24.04
+            target: ubuntu:24.04
+            builder: deb
+          - id: ubuntu-26.04
+            target: ubuntu:26.04
+            builder: deb
+          - id: fedora-43
+            target: fedora:43
+            builder: rpm
+          - id: opensuse-leap-16.0
+            target: opensuse/leap:16.0
+            builder: rpm
+          - id: opensuse-tumbleweed
+            target: opensuse/tumbleweed:latest
+            builder: rpm
+          - id: alpine-3
+            target: alpine:3
+            builder: apk
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build native packages
+        env:
+          PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+          BUILDER: ${{ matrix.builder }}
+          BASE_IMAGE: ${{ matrix.target }}
+          MATRIX_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          docker build --target export \
+            --file "docker/Dockerfile.${BUILDER}" \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
+            --build-arg "YADDNSC_PACKAGE_VERSION=${PACKAGE_VERSION}" \
+            --build-arg "CMAKE_EXTRA_ARGS=-DYADDNSC_DEVELOPMENT=OFF" \
+            --build-arg BUILD_JOBS=2 \
+            --output "release-out/${MATRIX_ID}" \
+            .
+          docker/prepare-nightly-assets.sh "${BUILDER}" "${MATRIX_ID}" \
+            "release-out/${MATRIX_ID}" release
+      - name: Upload native packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-packages-${{ matrix.id }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 3
+
+  native-packages-arm64:
+    needs: prepare
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: debian-13-arm64
+            target: debian:13
+            builder: deb
+          - id: ubuntu-24.04-arm64
+            target: ubuntu:24.04
+            builder: deb
+          - id: ubuntu-26.04-arm64
+            target: ubuntu:26.04
+            builder: deb
+          - id: fedora-43-arm64
+            target: fedora:43
+            builder: rpm
+          - id: opensuse-leap-16.0-arm64
+            target: opensuse/leap:16.0
+            builder: rpm
+          - id: opensuse-tumbleweed-arm64
+            target: opensuse/tumbleweed:latest
+            builder: rpm
+          - id: alpine-3-arm64
+            target: alpine:3
+            builder: apk
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build native packages
+        env:
+          PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+          BUILDER: ${{ matrix.builder }}
+          BASE_IMAGE: ${{ matrix.target }}
+          MATRIX_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          docker build --target export \
+            --file "docker/Dockerfile.${BUILDER}" \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
+            --build-arg "YADDNSC_PACKAGE_VERSION=${PACKAGE_VERSION}" \
+            --build-arg "CMAKE_EXTRA_ARGS=-DYADDNSC_DEVELOPMENT=OFF" \
+            --build-arg BUILD_JOBS=2 \
+            --output "release-out/${MATRIX_ID}" \
+            .
+          docker/prepare-nightly-assets.sh "${BUILDER}" "${MATRIX_ID}" \
+            "release-out/${MATRIX_ID}" release
+      - name: Upload native packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-packages-${{ matrix.id }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 3
+
+  upload:
+    needs: [prepare, native-packages, native-packages-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download native packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-packages-*
+          path: release-artifacts
+          merge-multiple: true
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          (
+            cd release-artifacts
+            sha256sum -- * > SHA256SUMS
+          )
+          : > /tmp/release-assets
+          for asset in release-artifacts/*; do
+              printf '%s\n' "${asset##*/}" >> /tmp/release-assets
+          done
+          sort -u -o /tmp/release-assets /tmp/release-assets
+          gh release upload "${RELEASE_TAG}" release-artifacts/* \
+            --clobber --repo "${GITHUB_REPOSITORY}"
+          gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name' \
+            --repo "${GITHUB_REPOSITORY}" | sort > /tmp/current-assets
+          comm -23 /tmp/current-assets /tmp/release-assets | while IFS= read -r asset; do
+              case "${asset}" in
+                  yaddnsc-*.deb|yaddnsc-*.rpm|yaddnsc-*.apk|SHA256SUMS)
+                      gh release delete-asset "${RELEASE_TAG}" "${asset}" \
+                          --yes --repo "${GITHUB_REPOSITORY}"
+                      ;;
+              esac
+          done

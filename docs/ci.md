@@ -60,6 +60,24 @@ by `ci.yml` path filters.
   (`bugprone-*`, `clang-analyzer-*`, `cert-*`), the rest are warnings.
   macOS uses AppleClang.
 
+`release-packages.yml` (stable release):
+
+- runs when a stable GitHub Release is published; drafts and prereleases are
+  skipped;
+- validates that the release tag matches the CMake project version and pins
+  every build to the resolved release commit;
+- builds the same DEB/RPM/APK x86_64 and AArch64 matrix as Nightly with stable
+  package versions and development version metadata disabled;
+- uploads all packages and a `SHA256SUMS` file to the release. Re-running the
+  workflow replaces current assets and removes stale package assets from
+  earlier runs.
+
+The package workflow runs after publication. It does not replace pre-release
+CI, and a failed package build does not unpublish the release; fix the failure
+and re-run the workflow. Merge the workflow to the default branch before
+publishing a release, because release events use the default branch's workflow
+definition.
+
 Scheduled nightly builds run only when the recent-commit check passes; manual
 runs bypass that check. Scheduled runs execute from the default branch's
 workflow file but check out, build, and test the `dev` branch (`NIGHTLY_REF`);

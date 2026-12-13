@@ -373,8 +373,9 @@ installs both packages with the native package manager, queries every bundled
 driver, validates the installed configuration, and runs the installed SDK
 consumer checks. It also upgrades from RPM release 1 to release 2 and verifies
 that a modified `config.json` remains byte-for-byte unchanged. Nightly package
-matrices feed a continuously updated `nightly` pre-release; there is no
-stable-release workflow.
+matrices feed a continuously updated `nightly` pre-release. Stable GitHub
+releases use `release-packages.yml` to build the same matrices with stable
+package versions and upload the verified packages to the release.
 
 The APK helper builds runtime, development, and OpenRC packages with abuild,
 then runs `test/packaging/verify-apk.sh` in a clean Alpine container:
@@ -390,7 +391,10 @@ modified `config.json` remains byte-for-byte unchanged.
 
 The `nightly_package_assets` CTest checks the required AArch64 matrix entries,
 release-asset naming for all three package formats, and error handling for
-missing, unrecognized, and duplicate packages.
+missing, unrecognized, and duplicate packages. The `release_package_workflow`
+CTest checks stable-release triggering and guards, tag/version validation,
+commit pinning, matrix parity with Nightly, stable version flags, and the
+checksum/upload/stale-asset cleanup steps.
 
 ## Coverage
 

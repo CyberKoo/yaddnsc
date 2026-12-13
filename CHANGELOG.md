@@ -23,6 +23,8 @@ section here.
 - DEB container builds for Debian as well as Ubuntu.
 - Alpine APK packages with optional OpenRC integration and upgrade checks.
 - A continuously updated `nightly` pre-release with x86_64 and AArch64 packages.
+- Stable GitHub releases now include DEB, RPM, and APK packages for x86_64 and
+  AArch64, together with SHA-256 checksums.
 
 ### Fixed
 
