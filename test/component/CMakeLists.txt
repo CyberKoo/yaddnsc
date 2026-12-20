@@ -118,7 +118,19 @@ add_unit_test(ip_source_offload SOURCE ip_source_offload_test.cpp)
 target_link_libraries(test_ip_source_offload PRIVATE yaddnsc_coro_ip_source)
 set_tests_properties(test_ip_source_offload PROPERTIES TIMEOUT 15)
 
-if (YADDNSC_HAS_DOQ AND YADDNSC_HAS_QUIC_SERVER)
+# Upstream GCC libasan's sendmmsg/recvmmsg interceptors assume glibc's 64-bit
+# msghdr::msg_iovlen layout, whereas musl uses a 32-bit int plus an
+# uninitialized 32-bit __pad1 field. OpenSSL QUIC's BIO_sendmmsg/BIO_recvmmsg
+# passes a stack msghdr, causing libasan to read garbage as the iovec count and
+# abort with AddressSanitizer: unknown-crash under musl + ASan. Non-ASan musl,
+# glibc+ASan, macOS+ASan, and TSan builds still build and run this suite.
+set(YADDNSC_DOQ_MUSL_ASAN OFF)
+if (YADDNSC_LIBC_MUSL AND ((CMAKE_BUILD_TYPE STREQUAL "Debug" AND YADDNSC_SANITIZE_DEBUG)
+                           OR CMAKE_BUILD_TYPE STREQUAL "Sanitizer"))
+    set(YADDNSC_DOQ_MUSL_ASAN ON)
+endif ()
+
+if (YADDNSC_HAS_DOQ AND YADDNSC_HAS_QUIC_SERVER AND NOT YADDNSC_DOQ_MUSL_ASAN)
     # Loopback DNS over QUIC component tests using OpenSSL 3.5's QUIC server.
     add_unit_test(doq_component SOURCE doq_component_test.cpp)
     target_link_libraries(test_doq_component PRIVATE yaddnsc_coro_dns yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto)
