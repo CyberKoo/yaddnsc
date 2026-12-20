@@ -6,6 +6,10 @@
 
 #cmakedefine HAVE_MSG_NOSIGNAL
 
+#cmakedefine01 YADDNSC_HAVE_LINUX_NETLINK
+
+#cmakedefine01 YADDNSC_HAVE_BSD_IN6_FLAGS
+
 #cmakedefine STATIC_COMPILE
 
 #cmakedefine YADDNSC_LIBC_MUSL

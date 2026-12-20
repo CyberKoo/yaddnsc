@@ -5,16 +5,17 @@
 
 #include "ipv6_flags.h"
 
+#include "config_cmake.h"
+
 #include <sys/types.h>
 
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#if defined(__linux__)
+#if YADDNSC_HAVE_LINUX_NETLINK
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
-#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || \
-    defined(__DragonFly__)
+#elif YADDNSC_HAVE_BSD_IN6_FLAGS
 #include <netinet6/in6_var.h>
 #include <sys/ioctl.h>
 #endif
@@ -34,7 +35,7 @@
 
 namespace ipsource {
 
-#if defined(__linux__)
+#if YADDNSC_HAVE_LINUX_NETLINK
 
 struct Ipv6FlagSnapshot::Impl {
     using Key = std::pair<unsigned int, domain::Inet6Address::AddrType>;
@@ -149,8 +150,7 @@ struct Ipv6FlagSnapshot::Impl {
     }
 };
 
-#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || \
-    defined(__DragonFly__)
+#elif YADDNSC_HAVE_BSD_IN6_FLAGS
 
 struct Ipv6FlagSnapshot::Impl {
     Utils::UniqueFd sock;

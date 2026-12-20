@@ -26,7 +26,7 @@ RUN . /etc/os-release && \
     fi
 
 RUN apk add --no-cache \
-        abuild build-base cmake git openssl-dev libxml2-dev pkgconf samurai ca-certificates
+        abuild build-base cmake git linux-headers openssl-dev libxml2-dev pkgconf samurai ca-certificates
 
 WORKDIR /build/apk
 COPY . /src

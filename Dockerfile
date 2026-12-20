@@ -8,6 +8,7 @@ RUN apk add --no-cache \
         build-base \
         cmake \
         git \
+        linux-headers \
         openssl-dev
 
 WORKDIR /build

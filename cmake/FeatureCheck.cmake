@@ -1,11 +1,21 @@
 # Feature detection: system symbols, library features, etc.
 
+include(CheckIncludeFiles)
 include(CheckSymbolExists)
 include(CheckCXXSourceCompiles)
 
 # --- socket feature checks -------------------------------------------------
 
 check_symbol_exists(MSG_NOSIGNAL "sys/socket.h" HAVE_MSG_NOSIGNAL)
+
+# --- IPv6 kernel address-flag query backends -------------------------------
+
+check_include_files("sys/socket.h;linux/netlink.h;linux/rtnetlink.h" YADDNSC_HAVE_LINUX_NETLINK)
+check_symbol_exists(
+    SIOCGIFAFLAG_IN6
+    "sys/types.h;sys/socket.h;net/if.h;netinet/in.h;netinet6/in6_var.h;sys/ioctl.h"
+    YADDNSC_HAVE_BSD_IN6_FLAGS
+)
 
 # --- std::format availability ------------------------------------------------
 
