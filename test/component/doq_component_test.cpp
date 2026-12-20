@@ -22,16 +22,13 @@
 #include <utility>
 #include <vector>
 
-#include <arpa/inet.h>
 #include <gtest/gtest.h>
-#include <netinet/in.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 #include <poll.h>
-#include <sys/socket.h>
 #include <unistd.h>
 
 #include "coro/loop.h"
@@ -39,6 +36,7 @@
 #include "coro/task.hpp"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
+#include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/parser.h"
 #include "infrastructure/dns/policy.h"
@@ -47,6 +45,7 @@
 #include "infrastructure/network/quic/context.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
+#include "infrastructure/network/transport/socket_ops.h"
 #include "support/util/bytes.hpp"
 #include "support/util/fd.hpp"
 
@@ -200,18 +199,15 @@ public:
         EXPECT_EQ(SSL_CTX_use_PrivateKey(ctx_.get(), cert.key.get()), 1);
         SSL_CTX_set_alpn_select_cb(ctx_.get(), &select_doq_alpn, nullptr);
 
-        fd_ = Utils::UniqueFd{::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)};
-        EXPECT_TRUE(fd_);
+        auto opened = net::detail::open_udp_socket(domain::AddressFamily::IPV4);
+        EXPECT_TRUE(opened.has_value());
+        fd_ = std::move(*opened);
 
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
-        addr.sin_port = 0;
-        EXPECT_EQ(::bind(fd_.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)), 0);
-
-        socklen_t len = sizeof(addr);
-        EXPECT_EQ(::getsockname(fd_.get(), reinterpret_cast<sockaddr*>(&addr), &len), 0);
-        port_ = ::ntohs(addr.sin_port);
+        const auto loopback = *domain::InetAddress::parse("127.0.0.1");
+        EXPECT_TRUE(net::detail::bind_local(fd_.get(), loopback, 0).has_value());
+        const auto bound_port = net::detail::local_port(fd_.get());
+        EXPECT_TRUE(bound_port.has_value());
+        port_ = *bound_port;
 
         listener_.reset(SSL_new_listener(ctx_.get(), 0));
         EXPECT_NE(listener_, nullptr);
@@ -382,16 +378,14 @@ TEST(DoqComponentTest, FailsClosedWhenHostnameDoesNotMatchCertificate) {
 }
 
 TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
-    const Utils::UniqueFd silent_udp{::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)};
-    ASSERT_TRUE(silent_udp);
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    ASSERT_EQ(::bind(silent_udp.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)), 0);
-    socklen_t len = sizeof(addr);
-    ASSERT_EQ(::getsockname(silent_udp.get(), reinterpret_cast<sockaddr*>(&addr), &len), 0);
-    const std::uint16_t silent_port = ::ntohs(addr.sin_port);
+    auto opened = net::detail::open_udp_socket(domain::AddressFamily::IPV4);
+    ASSERT_TRUE(opened.has_value());
+    const Utils::UniqueFd silent_udp = std::move(*opened);
+    const auto loopback = *domain::InetAddress::parse("127.0.0.1");
+    ASSERT_TRUE(net::detail::bind_local(silent_udp.get(), loopback, 0).has_value());
+    const auto bound_port = net::detail::local_port(silent_udp.get());
+    ASSERT_TRUE(bound_port.has_value());
+    const std::uint16_t silent_port = *bound_port;
 
     auto tls_ctx = net::TlsContext::create(net::TlsTrustOptions{.verify_peer = false});
     ASSERT_TRUE(tls_ctx.has_value());
