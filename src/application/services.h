@@ -25,6 +25,12 @@ struct UpdatePolicy {
     std::chrono::milliseconds ip_source_budget{10000};
     /// Per-record deadline for the pre-start configuration validation sweep.
     std::chrono::milliseconds driver_validation_budget{5000};
+    /// Upper bound on random per-subdomain startup jitter (0 disables jitter).
+    /// Clamped per subdomain to half of its update interval.
+    std::chrono::milliseconds max_startup_jitter{0};
+    /// Upper bound on exponential backoff for consecutive upstream failures
+    /// when the provider does not supply a Retry-After hint.
+    std::chrono::seconds max_failure_backoff{3600};
 };
 
 /// Services — what one update cycle needs. All references are non-owning and

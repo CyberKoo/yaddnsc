@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <expected>
 #include <optional>
+#include <random>
 
 #include "application/log_macros.h"
 #include "application/services.h"
@@ -22,6 +24,7 @@
 #include "domain/error/error.h"
 #include "domain/fqdn.h"
 #include "domain/update/update_task.h"
+#include "support/util/random_engine.hpp"
 
 #include "min_update_interval.h"
 
@@ -39,13 +42,47 @@ namespace {
 }
 
 constexpr auto MAX_RETRY_AFTER = std::chrono::hours{1};
+constexpr unsigned int MAX_BACKOFF_FAILURES = 30U;
 
-coro::Duration next_delay(const UpdateCycleOutcome& outcome, int update_interval) noexcept {
-    if (!outcome.has_value() && outcome.error().retry_after_seconds > 0) {
-        return std::min(std::chrono::seconds(outcome.error().retry_after_seconds),
-                        std::chrono::duration_cast<std::chrono::seconds>(MAX_RETRY_AFTER));
+/// Uniform random startup jitter in [0, min(max_jitter, update_interval / 2)].
+/// Best-effort: returns 0ms if jitter is disabled or entropy seeding fails.
+[[nodiscard]] std::chrono::milliseconds compute_startup_jitter(std::chrono::milliseconds max_jitter,
+                                                                 int update_interval) noexcept {
+    if (max_jitter <= std::chrono::milliseconds::zero() || update_interval <= 0) {
+        return std::chrono::milliseconds::zero();
     }
-    return std::chrono::seconds(update_interval);
+    const auto half_interval = std::chrono::milliseconds{static_cast<std::int64_t>(update_interval) * 500};
+    const auto cap = std::min(max_jitter, half_interval);
+    if (cap <= std::chrono::milliseconds::zero()) {
+        return std::chrono::milliseconds::zero();
+    }
+    try {
+        std::uniform_int_distribution<std::int64_t> dist{0, cap.count()};
+        return std::chrono::milliseconds{dist(Utils::Random::engine())};
+    } catch (...) {
+        return std::chrono::milliseconds::zero();
+    }
+}
+
+/// Exponential backoff for consecutive upstream failures without Retry-After:
+/// 1st failure waits 1x update_interval, 2nd waits 2x, 3rd waits 4x, ...,
+/// capped at max(update_interval, max_backoff).
+[[nodiscard]] coro::Duration compute_backoff_delay(int update_interval, unsigned int consecutive_failures,
+                                                   std::chrono::seconds max_backoff) noexcept {
+    const std::int64_t base = update_interval;
+    const std::int64_t cap = std::max<std::int64_t>(base, max_backoff.count());
+    if (consecutive_failures <= 1U) {
+        return std::chrono::seconds{base};
+    }
+    std::int64_t delay = base;
+    for (unsigned int step = 1U; step < consecutive_failures; ++step) {
+        if (delay >= cap / 2) {
+            delay = cap;
+            break;
+        }
+        delay *= 2;
+    }
+    return std::chrono::seconds{delay};
 }
 
 [[nodiscard]] std::optional<coro::TimePoint> add_deadline(coro::TimePoint start, coro::Duration delay) noexcept {
@@ -81,6 +118,12 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
     const int force_interval = domain.force_update;
     const int update_interval = effective.update_interval;
 
+    if (const auto jitter = compute_startup_jitter(services.policy.max_startup_jitter, update_interval);
+        jitter > std::chrono::milliseconds::zero()) {
+        YLOG_DEBUG(services.logger, "Delaying initial update for \"{}\" by {}ms", task.fqdn, jitter.count());
+        co_await coro::sleep_for(jitter);
+    }
+
     // First cycle forced when the interval is positive: start one full interval
     // in the past, so the elapsed time never depends on system uptime.
     coro::TimePoint last_force =
@@ -89,6 +132,7 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
     // Scheduled cycle start; the plain interval advances it in whole steps
     // instead of re-sampling the clock after each wake-up.
     coro::TimePoint next_start = co_await coro::current_time();
+    unsigned int consecutive_failures = 0;
 
     for (;;) {
         // The plain interval is anchored at the scheduled cycle start, not at
@@ -106,23 +150,42 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
                                                                  co_return co_await update_task(task, services);
                                                              });
 
-            if (!outcome.timed_out && outcome->has_value() && task.force_update) {
-                last_force = co_await coro::current_time();
+            const bool succeeded = !outcome.timed_out && outcome->has_value();
+            const bool skipped_no_address = !outcome.timed_out && !outcome->has_value() &&
+                                            outcome->error().code == domain::UpdateError::Code::SKIPPED_NO_ADDRESS;
+            const bool has_retry_after =
+                !outcome.timed_out && !outcome->has_value() && outcome->error().retry_after_seconds > 0;
+
+            if (succeeded) {
+                consecutive_failures = 0;
+                if (task.force_update) {
+                    last_force = co_await coro::current_time();
+                }
+            } else if (!skipped_no_address && consecutive_failures < MAX_BACKOFF_FAILURES) {
+                ++consecutive_failures;
             }
 
-            if (!outcome.timed_out && !outcome->has_value() &&
-                std::chrono::seconds(outcome->error().retry_after_seconds) > MAX_RETRY_AFTER) {
+            if (has_retry_after && std::chrono::seconds(outcome->error().retry_after_seconds) > MAX_RETRY_AFTER) {
                 YLOG_WARN(services.logger, "Provider retry hint for \"{}\" is clamped from {}s to {}s", task.fqdn,
                           outcome->error().retry_after_seconds,
                           std::chrono::duration_cast<std::chrono::seconds>(MAX_RETRY_AFTER).count());
             }
 
-            // Provider retry_after starts at failure and restarts the schedule
-            // there; the plain interval continues from the scheduled start.
-            const auto delay =
-                outcome.timed_out ? std::chrono::seconds(update_interval) : next_delay(*outcome, update_interval);
-            const bool anchored_at_failure =
-                !outcome.timed_out && !outcome->has_value() && outcome->error().retry_after_seconds > 0;
+            // Provider retry_after and backed-off retries start at failure and
+            // restart the schedule there; the plain interval continues from the
+            // scheduled start.
+            coro::Duration delay = std::chrono::seconds{update_interval};
+            bool anchored_at_failure = false;
+            if (has_retry_after) {
+                delay = std::min(std::chrono::seconds(outcome->error().retry_after_seconds),
+                                 std::chrono::duration_cast<std::chrono::seconds>(MAX_RETRY_AFTER));
+                anchored_at_failure = true;
+            } else if (!succeeded && !skipped_no_address) {
+                delay = compute_backoff_delay(update_interval, consecutive_failures,
+                                              services.policy.max_failure_backoff);
+                anchored_at_failure = consecutive_failures > 1U;
+            }
+
             const auto now = co_await coro::current_time();
             const auto schedule_from = anchored_at_failure ? now : next_start;
             const auto deadline = add_deadline(schedule_from, delay);
@@ -150,11 +213,17 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
                 task.fqdn);
         }
 
-        // Preserve the former restart policy: a defect waits a full interval
-        // and makes the next cycle forced when force updates are enabled.
+        // Preserve the former restart policy: a defect makes the next cycle
+        // forced when force updates are enabled, and backs off across repeated
+        // consecutive failures.
+        if (consecutive_failures < MAX_BACKOFF_FAILURES) {
+            ++consecutive_failures;
+        }
         last_force = force_interval > 0 ? cycle_start - std::chrono::seconds(force_interval) : coro::TimePoint{};
+        const auto delay =
+            compute_backoff_delay(update_interval, consecutive_failures, services.policy.max_failure_backoff);
         const auto now = co_await coro::current_time();
-        const auto deadline = add_deadline(now, std::chrono::seconds(update_interval));
+        const auto deadline = add_deadline(now, delay);
         if (!deadline) {
             YLOG_ERROR(services.logger, "Update schedule for \"{}\" exhausted the timer range", task.fqdn);
             co_return;

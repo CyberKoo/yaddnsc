@@ -7,6 +7,7 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 ### Changed
 
 - IPv6 interface address selection now inspects kernel address flags (Linux Netlink `RTM_GETADDR` and macOS/BSD `SIOCGIFAFLAG_IN6`), excluding tentative, DAD-failed, and deprecated addresses and preferring stable addresses over RFC 4941/8981 temporary privacy addresses.
+- Subdomain update tasks now apply bounded random startup jitter to spread initial requests and exponential backoff (capped at one hour) across consecutive upstream failures when no provider `Retry-After` hint is present.
 
 ## [1.2.0] - 2026-12-20
 

@@ -38,7 +38,11 @@ inline constexpr dns::Policy DNS_POLICY{};
 /// defaulted downstream, so daemon and `config test` apply the same deadline to
 /// the same plugin call.
 inline constexpr std::chrono::milliseconds CONFIG_VALIDATION_BUDGET{5000};
-inline constexpr app::UpdatePolicy UPDATE_POLICY{.driver_validation_budget = CONFIG_VALIDATION_BUDGET};
+inline constexpr std::chrono::milliseconds STARTUP_JITTER_BUDGET{5000};
+inline constexpr app::UpdatePolicy UPDATE_POLICY{
+    .driver_validation_budget = CONFIG_VALIDATION_BUDGET,
+    .max_startup_jitter = STARTUP_JITTER_BUDGET,
+};
 /// Internal startup helpers; call on the main thread before coro::run.
 /// Configuration and loader failures abort the command; allocation defects propagate.
 [[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& path);

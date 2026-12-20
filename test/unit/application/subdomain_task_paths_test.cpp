@@ -87,10 +87,15 @@ public:
 class ScriptedGateway final : public app::DriverUpdatePort {
 public:
     int calls = 0;
+    int fail_remaining = 0;
 
     [[nodiscard]] coro::Task<std::expected<void, domain::DriverError>> update(std::string,
                                                                               domain::DriverUpdateCommand) override {
         ++calls;
+        if (fail_remaining > 0) {
+            --fail_remaining;
+            co_return std::unexpected(domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "upstream 503", 0});
+        }
         co_return std::expected<void, domain::DriverError>{};
     }
 };
@@ -258,4 +263,75 @@ TEST(SubdomainTaskPaths, UnrepresentableNextDeadlineStopsTheTask) {
         }
     }
     EXPECT_TRUE(reported);
+}
+
+TEST(SubdomainTaskPaths, ConsecutiveUpstreamFailuresBackOffExponentiallyAndResetOnSuccess) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    ScriptedResolver resolver;
+    ScriptedIpSource ip_source;
+    ip_source.clock = &clock;
+    ScriptedGateway gateway;
+    gateway.fail_remaining = 4;  // failures 1..4 wait 10s, 20s, 35s (capped), 35s; 5th succeeds -> 10s
+    RecordingLogger logger;
+    app::UpdatePolicy policy{};
+    policy.max_failure_backoff = 35s;
+    const app::Services services{resolver, ip_source, gateway, logger, policy};
+    const domain::DomainConfig domain_config = make_domain(0, 10);
+
+    // Cycle starts: 0s (fail #1 -> +10s), 10s (fail #2 -> +20s), 30s (fail #3 -> +35s),
+    // 65s (fail #4 -> +35s), 100s (success -> reset, +10s), 110s (success).
+    drive(loop, domain_config, services, 115s);
+
+    ASSERT_EQ(ip_source.resolved_at.size(), 6U);
+    EXPECT_EQ(ip_source.resolved_at[0] - coro::TimePoint{}, 0s);
+    EXPECT_EQ(ip_source.resolved_at[1] - coro::TimePoint{}, 10s);
+    EXPECT_EQ(ip_source.resolved_at[2] - coro::TimePoint{}, 30s);
+    EXPECT_EQ(ip_source.resolved_at[3] - coro::TimePoint{}, 65s);
+    EXPECT_EQ(ip_source.resolved_at[4] - coro::TimePoint{}, 100s);
+    EXPECT_EQ(ip_source.resolved_at[5] - coro::TimePoint{}, 110s);
+}
+
+TEST(SubdomainTaskPaths, SkippedNoAddressDoesNotTriggerExponentialBackoff) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    ScriptedResolver resolver;
+    ScriptedIpSource ip_source;
+    ip_source.addresses.clear();
+    ip_source.clock = &clock;
+    ScriptedGateway gateway;
+    RecordingLogger logger;
+    const app::Services services{resolver, ip_source, gateway, logger};
+    const domain::DomainConfig domain_config = make_domain(0, 10);
+
+    drive(loop, domain_config, services, 35s);
+
+    ASSERT_EQ(ip_source.resolved_at.size(), 4U);
+    EXPECT_EQ(ip_source.resolved_at[0] - coro::TimePoint{}, 0s);
+    EXPECT_EQ(ip_source.resolved_at[1] - coro::TimePoint{}, 10s);
+    EXPECT_EQ(ip_source.resolved_at[2] - coro::TimePoint{}, 20s);
+    EXPECT_EQ(ip_source.resolved_at[3] - coro::TimePoint{}, 30s);
+    EXPECT_EQ(gateway.calls, 0);
+}
+
+TEST(SubdomainTaskPaths, StartupJitterDelaysInitialCycleWithinConfiguredBound) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    ScriptedResolver resolver;
+    ScriptedIpSource ip_source;
+    ip_source.clock = &clock;
+    ScriptedGateway gateway;
+    RecordingLogger logger;
+    app::UpdatePolicy policy{};
+    policy.max_startup_jitter = 5000ms;
+    const app::Services services{resolver, ip_source, gateway, logger, policy};
+    // Update interval is 4s, so effective jitter cap is min(5000ms, 4s / 2) = 2000ms.
+    const domain::DomainConfig domain_config = make_domain(0, 4);
+
+    drive(loop, domain_config, services, 3s);
+
+    ASSERT_EQ(ip_source.resolved_at.size(), 1U);
+    const auto first_delay = ip_source.resolved_at.front() - coro::TimePoint{};
+    EXPECT_GE(first_delay, 0ms);
+    EXPECT_LE(first_delay, 2000ms);
 }

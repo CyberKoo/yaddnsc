@@ -449,13 +449,11 @@ TEST(MainLoop, UpdateBudgetTimeoutIsAFailedCycleNotAShutdown) {
         co_return;
     });
 
-    // Cycles at t=0, t=30 and t=60 each burn the full 30s UPDATE_BUDGET and
-    // fail; the loop must keep scheduling after a budget timeout instead of
-    // retiring the subdomain (the timer marks the scope cancelled, and the
-    // loop used to read that as a shutdown). A burnt budget exceeds the 10s
-    // interval, so the next cycle starts immediately (catch-up anchoring).
-    // The t=75 outer budget cancels cycle three's parked driver call.
-    EXPECT_EQ(gateway.calls, 3);
+    // Cycle 1 at t=0 burns the 30s budget (fail #1 -> 10s from t=0, already
+    // passed so cycle 2 starts immediately at t=30). Cycle 2 burns 30s (fail #2
+    // -> 20s backed-off retry anchored at t=60, scheduled for t=80). The t=75
+    // outer budget cancels the task during that backoff sleep.
+    EXPECT_EQ(gateway.calls, 2);
 }
 
 TEST(MainLoop, IpSourceTimeoutSkipsTheCycle) {
@@ -741,9 +739,9 @@ TEST(MainLoop, SubdomainDefectRetriesTheCycleAfterTheInterval) {
     };
     coro::run(loop, task());
 
-    // Defects at t=0, 10, 20, 30: the legacy queue retried a failed task on
-    // the interval, and so does the subdomain task.
-    EXPECT_EQ(ip_source.calls, 4);
+    // Defects at t=0 (+10s), t=10 (+20s backoff), t=30 (+40s backoff): the
+    // subdomain keeps retrying with exponential backoff until cancelled at t=35.
+    EXPECT_EQ(ip_source.calls, 3);
     EXPECT_EQ(gateway_state->calls, 0);
 
     // A failed cycle never vanishes silently: every defect is reported, naming
