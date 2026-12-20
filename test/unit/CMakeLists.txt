@@ -353,6 +353,13 @@ target_link_libraries(test_dns_coro_doh_paths PRIVATE yaddnsc_coro_dns yaddnsc_c
 add_unit_test(dns_coro_dot_paths SOURCE infrastructure/dns/dot_paths_test.cpp)
 target_link_libraries(test_dns_coro_dot_paths PRIVATE yaddnsc_coro_dns yaddnsc_coro)
 
+if (YADDNSC_HAS_DOQ)
+    # dns_coro_doq_paths — DoQ RFC 9250 framing (ID=0, 128B padding), ALPN/SNI,
+    # connection reuse, reconnect repair and malformed response handling.
+    add_unit_test(dns_coro_doq_paths SOURCE infrastructure/dns/doq_paths_test.cpp)
+    target_link_libraries(test_dns_coro_doq_paths PRIVATE yaddnsc_coro_dns yaddnsc_coro)
+endif ()
+
 # dns_coro_exchange_socket_failure — the classic UDP exchange's
 # connection_error() arm, reached by replacing socket(2); own executable
 # because the replacement is process-wide

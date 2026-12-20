@@ -117,3 +117,10 @@ target_compile_definitions(test_architecture_guard_cases PRIVATE
 add_unit_test(ip_source_offload SOURCE ip_source_offload_test.cpp)
 target_link_libraries(test_ip_source_offload PRIVATE yaddnsc_coro_ip_source)
 set_tests_properties(test_ip_source_offload PROPERTIES TIMEOUT 15)
+
+if (YADDNSC_HAS_DOQ AND YADDNSC_HAS_QUIC_SERVER)
+    # Loopback DNS over QUIC component tests using OpenSSL 3.5's QUIC server.
+    add_unit_test(doq_component SOURCE doq_component_test.cpp)
+    target_link_libraries(test_doq_component PRIVATE yaddnsc_coro_dns yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto)
+    set_tests_properties(test_doq_component PROPERTIES TIMEOUT 30)
+endif ()

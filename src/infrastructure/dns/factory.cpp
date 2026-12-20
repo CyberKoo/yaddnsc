@@ -18,12 +18,15 @@
 #include "infrastructure/dns/endpoint.h"
 #include "infrastructure/dns/resolver/classic.h"
 #include "infrastructure/dns/resolver/doh.h"
+#include "infrastructure/dns/resolver/doq.h"
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/http/types.h"
+#include "infrastructure/network/quic/context.h"
 #include "infrastructure/uri/uri.h"
 #include "support/redact.hpp"
 
+#include "config_cmake.h"
 #include "version.h"
 
 namespace dns {
@@ -63,6 +66,39 @@ namespace {
             options.tls_context = std::move(tls_context);
             return std::make_unique<DohResolver>(endpoint.uri, std::move(options), policy);
         }
+        case ResolverEndpoint::Kind::DOQ: {
+#if YADDNSC_HAS_DOQ
+            DoqEndpointOptions options;
+            options.policy = policy;
+            options.bootstrap_dns = bootstrap;
+            if (tls_context != nullptr) {
+                if (auto quic_ctx = net::QuicContext::create_from(*tls_context)) {
+                    options.quic_context = std::move(*quic_ctx);
+                } else {
+                    SPDLOG_WARN("Failed to initialize QUIC trust context; DoQ targets will fail to connect");
+                }
+            }
+            return std::make_unique<DoqResolver>(std::string(endpoint.uri.get_host()), endpoint.port,
+                                                 std::move(options));
+#else
+            throw std::invalid_argument(
+                "DoQ resolver is not supported by this build (requires OpenSSL >= 3.2 with QUIC)");
+#endif
+        }
+    }
+    std::unreachable();
+}
+
+[[nodiscard]] std::string_view endpoint_kind_label(const ResolverEndpoint::Kind kind) noexcept {
+    switch (kind) {
+        case ResolverEndpoint::Kind::CLASSIC:
+            return "classic";
+        case ResolverEndpoint::Kind::DOT:
+            return "DoT";
+        case ResolverEndpoint::Kind::DOH:
+            return "DoH";
+        case ResolverEndpoint::Kind::DOQ:
+            return "DoQ";
     }
     std::unreachable();
 }
@@ -84,9 +120,7 @@ std::unique_ptr<Dispatcher> make_dispatcher(const domain::ResolverSettings& sett
         }
         backends.push_back(make_backend(*endpoint, bootstrap, tls_context, policy));
         const auto& uri = endpoint->uri;
-        const auto type = endpoint->kind == ResolverEndpoint::Kind::CLASSIC ? "classic"
-                          : endpoint->kind == ResolverEndpoint::Kind::DOT   ? "DoT"
-                                                                            : "DoH";
+        const auto type = endpoint_kind_label(endpoint->kind);
         SPDLOG_INFO("DNS resolver #{}: \"{}\" ({})", backends.size(),
                     Utils::redacted_uri_credentials(uri.get_schema().empty() ? std::string(uri.get_host_literal())
                                                                              : uri.get_origin()),

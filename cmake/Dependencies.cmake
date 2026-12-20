@@ -6,6 +6,37 @@ include(CPM)
 find_package(OpenSSL 3.0 REQUIRED)
 
 # ---------------------------------------------------------------------------
+# OpenSSL QUIC capability detection (DoQ client: 3.2+, test server: 3.5+)
+# ---------------------------------------------------------------------------
+include(CheckCXXSourceCompiles)
+include(CMakePushCheckState)
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL OpenSSL::Crypto)
+check_cxx_source_compiles("
+#include <openssl/opensslv.h>
+#include <openssl/ssl.h>
+#if OPENSSL_VERSION_NUMBER < 0x30200000L || defined(OPENSSL_NO_QUIC)
+#error \"OpenSSL QUIC client requires OpenSSL >= 3.2 without OPENSSL_NO_QUIC\"
+#endif
+int main() {
+    const SSL_METHOD* m = OSSL_QUIC_client_method();
+    return m != nullptr ? 0 : 1;
+}
+" YADDNSC_HAS_DOQ)
+check_cxx_source_compiles("
+#include <openssl/opensslv.h>
+#include <openssl/ssl.h>
+#if OPENSSL_VERSION_NUMBER < 0x30500000L || defined(OPENSSL_NO_QUIC)
+#error \"OpenSSL QUIC server requires OpenSSL >= 3.5 without OPENSSL_NO_QUIC\"
+#endif
+int main() {
+    const SSL_METHOD* m = OSSL_QUIC_server_method();
+    return m != nullptr ? 0 : 1;
+}
+" YADDNSC_HAS_QUIC_SERVER)
+cmake_pop_check_state()
+
+# ---------------------------------------------------------------------------
 # glaze – JSON/reflection library
 # ---------------------------------------------------------------------------
 # The installed C++ SDK exposes Glaze through yaddnsc::plugin_sdk. Install its

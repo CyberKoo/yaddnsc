@@ -10,12 +10,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
-#include <expected>
 
-#include "domain/network/inet_address.h"
 #include "coro/task.hpp"
+#include "domain/network/inet_address.h"
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "support/util/fd.hpp"
@@ -32,6 +32,11 @@ namespace net::detail {
 
 /// Open a non-blocking, close-on-exec UDP socket of @p family.
 [[nodiscard]] std::expected<Utils::UniqueFd, IoError> open_udp_socket(domain::AddressFamily family) noexcept;
+
+/// Connect a non-blocking UDP socket to @p target:@p port (non-blocking route
+/// lookup that scopes the socket to the peer).
+[[nodiscard]] std::expected<void, IoError> connect_udp_socket(int fd, const domain::InetAddress& target,
+                                                              std::uint16_t port) noexcept;
 
 /// Bind to an outbound interface (SO_BINDTODEVICE). A no-op where unsupported.
 [[nodiscard]] std::expected<void, IoError> bind_to_interface(int fd, std::string_view interface);

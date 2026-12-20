@@ -4,6 +4,10 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 
 ## [Unreleased]
 
+### Added
+
+- DNS-over-QUIC (`quic://`, RFC 9250) resolver support, automatically enabled when built against OpenSSL 3.2 or later with QUIC enabled.
+
 ### Changed
 
 - IPv6 interface address selection now inspects kernel address flags (Linux Netlink `RTM_GETADDR` and macOS/BSD `SIOCGIFAFLAG_IN6`), excluding tentative, DAD-failed, and deprecated addresses and preferring stable addresses over RFC 4941/8981 temporary privacy addresses.

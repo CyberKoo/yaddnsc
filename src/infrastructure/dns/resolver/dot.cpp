@@ -1,7 +1,9 @@
 #include "dot.h"
 
 #include <array>
+#include <coroutine>  // IWYU pragma: keep — coroutine lowering
 #include <cstddef>
+#include <expected>
 #include <functional>
 #include <new>
 #include <optional>
@@ -10,9 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include <coroutine>  // IWYU pragma: keep — coroutine lowering
-
-#include <expected>
 #include <spdlog/spdlog.h>
 
 #include "coro/cancelled.h"
@@ -25,8 +24,8 @@
 #include "infrastructure/dns/types.h"
 #include "infrastructure/dns/util.hpp"
 #include "infrastructure/dns/validator.h"
-#include "infrastructure/dns/wire/builder.h"
 #include "infrastructure/dns/wire/framing.h"
+#include "infrastructure/dns/wire/query_util.h"
 #include "infrastructure/network/factory/default_stream_factory.h"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
@@ -36,16 +35,6 @@
 namespace dns {
 namespace {
 constexpr unsigned char ALPN_DOT[] = {3, 'd', 'o', 't'};
-constexpr std::size_t PAD_BLOCK = 128;
-constexpr std::size_t EDNS_PAD_OVERHEAD = 15;
-
-[[nodiscard]] std::vector<std::uint8_t> build_padded_query(const std::string& host, const RecordType type) {
-    const auto base = QueryBuilder{0}.add_question(host, type).build();
-    const auto raw_size = base.size() + EDNS_PAD_OVERHEAD;
-    const auto pad_length = raw_size % PAD_BLOCK == 0 ? PAD_BLOCK : PAD_BLOCK - raw_size % PAD_BLOCK;
-    const EdnsOption padding{12, std::vector<std::uint8_t>(pad_length)};
-    return QueryBuilder{}.add_question(host, type).add_edns(512, 0, false, std::span(&padding, 1)).build();
-}
 
 [[nodiscard]] coro::Task<std::expected<void, domain::DnsErrorInfo>> connect_with_budget(net::Stream& stream,
                                                                                         const Policy& policy) {

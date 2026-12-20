@@ -14,21 +14,17 @@
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_DOT_H
 
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <expected>
-
 #include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
-#include "domain/config/dns_config.h"
 #include "domain/error/dns_error_info.h"
-#include "infrastructure/dns/policy.h"
+#include "infrastructure/dns/endpoint_options.h"
 #include "infrastructure/dns/resolver/resolver.h"
-#include "infrastructure/network/address/host_resolver.h"
-#include "infrastructure/network/transport/options.h"
 
 namespace net {
 class Stream;
@@ -43,23 +39,10 @@ enum class RecordKind;
 namespace dns {
 
 /// Transport settings for a TLS-based resolver endpoint.
-struct EndpointOptions {
-    /// Local budgets for admitted queries and bootstrap scheduling.
-    Policy policy{};
-    /// Outbound interface binding.
-    net::ConnectOptions connect{};
-    /// TLS policy; the resolver fills in ALPN and defaults the SNI identity to
-    /// a named endpoint host (never an IP literal, RFC 6066 §3). Trust policy
-    /// (verification, CA bundle) belongs to the context below.
-    net::TlsOptions tls{};
+struct EndpointOptions : TransportEndpointOptions {
     /// Pre-built TLS trust context (off-loop, TlsContext::create). Null fails the
     /// TLS connection closed.
     std::shared_ptr<const net::TlsContext> tls_context{};
-    /// Bootstrap DNS servers used to resolve the endpoint host.
-    std::vector<domain::DnsServer> bootstrap_dns{};
-    /// Hostname lookup override; empty resolves through bootstrap_dns.
-    /// Tests inject here.
-    net::HostResolver resolve{};
     /// Stream source; null selects the production factory. Tests inject here.
     std::shared_ptr<net::StreamFactory> factory{};
 };

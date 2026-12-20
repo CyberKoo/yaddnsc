@@ -1,7 +1,10 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_WIRE_QUERY_UTIL_H
 #define YADDNSC_INFRASTRUCTURE_DNS_WIRE_QUERY_UTIL_H
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -34,6 +37,23 @@ namespace dns {
 ///         entropy-acquiring helper; secure-ID failure stays inside an attempt.
 [[nodiscard]] inline std::vector<std::uint8_t> build_query(std::string_view host, RecordType type) {
     return QueryBuilder{}.add_question(host, type).add_edns(/*udp_payload_size=*/1232).build();
+}
+
+/// Build an encrypted-transport DNS query padded to a 128-octet block with
+/// EDNS(0) padding (RFC 7830, RFC 8467 §4.1).
+///
+/// @param fixed_id  Explicit transaction ID (e.g. 0 for DoQ per RFC 9250 §4.2.1);
+///                  when std::nullopt, draws a random ID (DoT).
+[[nodiscard]] inline std::vector<std::uint8_t> build_padded_query(
+    const std::string_view host, const RecordType type, const std::optional<std::uint16_t> fixed_id = std::nullopt) {
+    constexpr std::size_t PAD_BLOCK = 128;
+    constexpr std::size_t EDNS_PAD_OVERHEAD = 15;
+    const auto base = QueryBuilder{0}.add_question(host, type).build();
+    const auto raw_size = base.size() + EDNS_PAD_OVERHEAD;
+    const auto pad_length = raw_size % PAD_BLOCK == 0 ? PAD_BLOCK : PAD_BLOCK - raw_size % PAD_BLOCK;
+    const EdnsOption padding{12, std::vector<std::uint8_t>(pad_length)};
+    auto builder = fixed_id ? QueryBuilder{*fixed_id} : QueryBuilder{};
+    return builder.add_question(host, type).add_edns(512, 0, false, std::span(&padding, 1)).build();
 }
 
 }  // namespace dns

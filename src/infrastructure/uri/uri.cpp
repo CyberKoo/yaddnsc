@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -12,7 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <yaddnsc/util/string_util.hpp>
 #include <yaddnsc/util/url_decode.hpp>
 
@@ -36,6 +36,7 @@ constexpr std::array KNOWN_PORTS = {
     KnownPort{"http", 80},
     KnownPort{"https", 443},
     KnownPort{"tls", 853},
+    KnownPort{"quic", 853},
 };
 
 constexpr std::string_view DEFAULT_PATH = "/";

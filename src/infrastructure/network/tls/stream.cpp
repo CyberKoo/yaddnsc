@@ -24,6 +24,7 @@
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/tls/openssl_error.hpp"
+#include "infrastructure/network/tls/session_config.h"
 
 namespace net {
 namespace {
@@ -32,66 +33,6 @@ namespace {
 [[nodiscard]] int openssl_length(const std::size_t size) noexcept {
     constexpr auto LIMIT = static_cast<std::size_t>(std::numeric_limits<int>::max());
     return size > LIMIT ? std::numeric_limits<int>::max() : static_cast<int>(size);
-}
-
-/// How this connection identifies its peer.
-///
-/// RFC 6066 §3 forbids an IP literal in SNI, so a literal is a verification
-/// identity only, while a configured name is both. When no name is configured
-/// the dialed address is the identity, and in this stage that address is always
-/// an IP literal.
-struct VerificationIdentity {
-    std::string name;  ///< the text OpenSSL receives: a hostname or an address literal
-    bool is_literal{false};
-};
-
-/// Pick the peer's verification identity once: a pinned name is parsed a single
-/// time, and an unpinned connection falls back to its own target address.
-[[nodiscard]] VerificationIdentity verification_identity(const TlsOptions& options, const domain::InetAddress& target) {
-    if (options.sni_hostname.has_value() && !options.sni_hostname->empty()) {
-        if (const auto literal = domain::InetAddress::parse(*options.sni_hostname)) {
-            return {.name = literal->to_string(), .is_literal = true};
-        }
-        return {.name = *options.sni_hostname, .is_literal = false};
-    }
-    return {.name = target.to_string(), .is_literal = true};
-}
-
-/// Send the SNI extension and pin the certificate identity. RFC 6066 §3: an IP
-/// literal never reaches SSL_set_tlsext_host_name().
-[[nodiscard]] std::expected<void, IoError> apply_verification_identity(SSL* ssl, X509_VERIFY_PARAM* params,
-                                                                       const VerificationIdentity& identity) {
-    if (!identity.is_literal) {
-        if (SSL_set_tlsext_host_name(ssl, identity.name.c_str()) != 1) {
-            SPDLOG_ERROR(R"(Failed to set SNI "{}": {})", identity.name, detail::ssl_errors());
-            return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
-        }
-        // OpenSSL 4 deprecates SSL_set1_host. A zero length means the name is
-        // NUL-terminated.
-        if (X509_VERIFY_PARAM_set1_host(params, identity.name.c_str(), 0) != 1) {
-            SPDLOG_ERROR(R"(Failed to set hostname verification for "{}": {})", identity.name, detail::ssl_errors());
-            return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
-        }
-        return {};
-    }
-    if (X509_VERIFY_PARAM_set1_ip_asc(params, identity.name.c_str()) != 1) {
-        SPDLOG_ERROR(R"(Failed to set IP verification for "{}": {})", identity.name, detail::ssl_errors());
-        return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
-    }
-    return {};
-}
-
-/// Offer the configured ALPN protocols. An empty list leaves the wire alone.
-[[nodiscard]] std::expected<void, IoError> apply_alpn(SSL* ssl, const std::span<const unsigned char> protocols) {
-    if (protocols.empty()) {
-        return {};
-    }
-    if (protocols.size() > std::numeric_limits<unsigned int>::max() ||
-        SSL_set_alpn_protos(ssl, protocols.data(), static_cast<unsigned int>(protocols.size())) != 0) {
-        SPDLOG_ERROR("SSL_set_alpn_protos failed: {}", detail::ssl_errors());
-        return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
-    }
-    return {};
 }
 
 /// The direction the last failed SSL call asked for: WANT_WRITE stays POLLOUT,
@@ -222,12 +163,12 @@ std::expected<void, IoError> TlsStream::prepare_session() {
     SSL_set_fd(ssl.get(), tcp_.native_handle());
     SSL_set_connect_state(ssl.get());
 
-    if (auto identified = apply_verification_identity(ssl.get(), SSL_get0_param(ssl.get()),
-                                                      verification_identity(tls_options_, tcp_.address()));
+    if (auto identified = detail::apply_verification_identity(
+            ssl.get(), SSL_get0_param(ssl.get()), detail::verification_identity(tls_options_, tcp_.address()));
         !identified) {
         return identified;
     }
-    if (auto offered = apply_alpn(ssl.get(), alpn_proto_); !offered) {
+    if (auto offered = detail::apply_alpn(ssl.get(), alpn_proto_); !offered) {
         return offered;
     }
 

@@ -57,10 +57,18 @@ add_library(yaddnsc_net STATIC
     src/infrastructure/network/transport/tcp_stream.cpp
     src/infrastructure/network/tls/stream.cpp
     src/infrastructure/network/tls/context.cpp
+    src/infrastructure/network/tls/session_config.cpp
     src/infrastructure/network/transport/udp_socket.cpp
     src/infrastructure/network/tls/cert_util.cpp
     src/infrastructure/network/factory/default_stream_factory.cpp
 )
+if (YADDNSC_HAS_DOQ)
+    target_sources(yaddnsc_net PRIVATE
+        src/infrastructure/network/quic/context.cpp
+        src/infrastructure/network/quic/connection.cpp
+        src/infrastructure/network/factory/default_quic_factory.cpp
+    )
+endif ()
 yaddnsc_production_module(yaddnsc_net)
 target_link_libraries(yaddnsc_net
     PUBLIC yaddnsc_coro yaddnsc_domain OpenSSL::SSL OpenSSL::Crypto
@@ -99,7 +107,7 @@ target_link_libraries(yaddnsc_http
     PRIVATE picohttpparser spdlog::spdlog yaddnsc_fmt
 )
 
-# Full coroutine DNS resolvers, including DoH (built on yaddnsc_http).
+# Full coroutine DNS resolvers, including DoH (built on yaddnsc_http) and DoQ (OpenSSL >= 3.2).
 add_library(yaddnsc_coro_dns STATIC
     src/infrastructure/dns/resolver/classic.cpp
     src/infrastructure/dns/resolver/dot.cpp
@@ -107,6 +115,9 @@ add_library(yaddnsc_coro_dns STATIC
     src/infrastructure/dns/dispatcher.cpp
     src/infrastructure/dns/factory.cpp
 )
+if (YADDNSC_HAS_DOQ)
+    target_sources(yaddnsc_coro_dns PRIVATE src/infrastructure/dns/resolver/doq.cpp)
+endif ()
 yaddnsc_production_module(yaddnsc_coro_dns)
 target_link_libraries(yaddnsc_coro_dns
     PUBLIC yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_domain

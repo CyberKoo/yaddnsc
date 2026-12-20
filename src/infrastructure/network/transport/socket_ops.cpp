@@ -6,11 +6,11 @@
 
 #include <cerrno>
 #include <cstring>
+#include <expected>
 #include <optional>
 #include <string>
 #include <system_error>
 
-#include <expected>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -88,6 +88,18 @@ std::expected<Utils::UniqueFd, IoError> open_tcp_socket(const domain::InetAddres
 
 std::expected<Utils::UniqueFd, IoError> open_udp_socket(const domain::AddressFamily family) noexcept {
     return open_socket(native_family(family), SOCK_DGRAM, IPPROTO_UDP);
+}
+
+std::expected<void, IoError> connect_udp_socket(const int fd, const domain::InetAddress& target,
+                                                const std::uint16_t port) noexcept {
+    const auto peer = SocketAddr::from_inet(target, port);
+    if (!peer) {
+        return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    if (::connect(fd, peer->raw(), peer->raw_len()) != 0 && errno != EINPROGRESS) {
+        return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    return {};
 }
 
 std::expected<void, IoError> bind_to_interface([[maybe_unused]] const int fd, const std::string_view interface) {

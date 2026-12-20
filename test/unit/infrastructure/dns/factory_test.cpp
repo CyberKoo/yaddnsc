@@ -29,6 +29,8 @@
 #include "infrastructure/dns/endpoint.h"
 #include "infrastructure/uri/uri.h"
 
+#include "config_cmake.h"
+
 namespace {
 
 [[nodiscard]] domain::ResolverSettings settings_with(std::vector<domain::DnsServer> servers) {
@@ -62,6 +64,21 @@ TEST(DnsFactoryTest, ParsedEndpointOwnsItsTransportAndEffectivePort) {
     EXPECT_EQ(doh->kind, dns::ResolverEndpoint::Kind::DOH);
     EXPECT_EQ(doh->port, 8443);
     EXPECT_EQ(doh->uri.get_raw_uri(), url);
+
+#if YADDNSC_HAS_DOQ
+    const auto doq = dns::parse_resolver_endpoint({"quic://dns.test", 53});
+    ASSERT_TRUE(doq.has_value());
+    EXPECT_EQ(doq->kind, dns::ResolverEndpoint::Kind::DOQ);
+    EXPECT_EQ(doq->port, 853);
+
+    const auto doq_custom = dns::parse_resolver_endpoint({"quic://dns.test:8853", 53});
+    ASSERT_TRUE(doq_custom.has_value());
+    EXPECT_EQ(doq_custom->kind, dns::ResolverEndpoint::Kind::DOQ);
+    EXPECT_EQ(doq_custom->port, 8853);
+#else
+    const auto doq = dns::parse_resolver_endpoint({"quic://dns.test", 53});
+    EXPECT_FALSE(doq.has_value());
+#endif
 }
 
 TEST(DnsFactoryTest, StaticValidationAndFactoryAgreeOnEndpoints) {
@@ -81,6 +98,12 @@ TEST(DnsFactoryTest, StaticValidationAndFactoryAgreeOnEndpoints) {
                                                              {"tls://dns.test:0", 853},
                                                              {"tls://dns.test?", 853},
                                                              {"tls://dns.test#x", 853},
+                                                             {"quic://dns.test", 853},
+                                                             {"quic://dns.test:8853", 853},
+                                                             {"quic://dns.test/", 853},
+                                                             {"quic://dns.test:0", 853},
+                                                             {"quic://dns.test?", 853},
+                                                             {"quic://dns.test#x", 853},
                                                              {"https://dns.test/dns-query", 53},
                                                              {"https://dns.test", 443},
                                                              {"https://dns.test:0/dns-query", 53},
@@ -165,8 +188,8 @@ TEST(DnsFactoryTest, RejectsNonHttpsDoHEndpoints) {
         SCOPED_TRACE(address);
         const auto endpoint = dns::parse_resolver_endpoint({address, 53});
         EXPECT_FALSE(endpoint.has_value());
-        EXPECT_THROW({ [[maybe_unused]] auto dispatcher = build({.address = address, .port = 53}); },
-                     std::invalid_argument);
+        EXPECT_THROW(
+            { [[maybe_unused]] auto dispatcher = build({.address = address, .port = 53}); }, std::invalid_argument);
     }
     // An empty host is rejected the same way.
     const auto endpoint = dns::parse_resolver_endpoint({"https:///dns-query", 53});

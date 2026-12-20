@@ -14,9 +14,11 @@
 namespace dns {
 
 /// Parsed endpoint semantics shared by config validation and backend assembly.
-/// Owns the URI; literal is populated only for classic DNS. No I/O or logging.
+/// Validates both URI grammar and build-time protocol availability (e.g.
+/// "quic://" requires a build with OpenSSL >= 3.2 QUIC support). Owns the URI;
+/// literal is populated only for classic DNS. No I/O or logging.
 struct ResolverEndpoint {
-    enum class Kind { CLASSIC, DOT, DOH };
+    enum class Kind { CLASSIC, DOT, DOH, DOQ };
     Kind kind;
     Uri uri;
     std::uint16_t port;
