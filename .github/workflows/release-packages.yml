@@ -230,3 +230,46 @@ jobs:
                       ;;
               esac
           done
+
+  docker-hub:
+    needs: [prepare, native-packages, native-packages-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Download Alpine amd64 packages
+        uses: actions/download-artifact@v8
+        with:
+          name: release-packages-alpine-3
+          path: docker-context/packages
+      - name: Download Alpine arm64 packages
+        uses: actions/download-artifact@v8
+        with:
+          name: release-packages-alpine-3-arm64
+          path: docker-context/packages
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to Docker Hub
+        if: needs.prepare.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Build and push release image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker-context
+          file: docker/Dockerfile.runtime
+          platforms: linux/amd64,linux/arm64
+          push: ${{ needs.prepare.outputs.publish == 'true' }}
+          tags: |
+            cyberkoo/yaddnsc:${{ needs.prepare.outputs.tag }}
+            cyberkoo/yaddnsc:latest

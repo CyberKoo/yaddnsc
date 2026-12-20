@@ -56,8 +56,9 @@ by `ci.yml` path filters.
   retargeting the tag and updating the release metadata. Asset names start with
   `yaddnsc-` and include the distribution and architecture, for example
   `yaddnsc-ubuntu-24.04_arm64.deb` and `yaddnsc-dev-ubuntu-24.04_arm64.deb`;
-- `docker-hub` — after the same complete matrix passes, builds the Alpine-based
-  image for `linux/amd64` and `linux/arm64` and pushes it as
+- `docker-hub` — after the same complete matrix passes, assembles the
+  Alpine-based image for `linux/amd64` and `linux/arm64` from the built Alpine
+  APK packages via `docker/Dockerfile.runtime` and pushes it as
   `cyberkoo/yaddnsc:nightly`;
 - `linux-amd64-lint` — compile-only static analysis under upstream Clang
   (no tests run): compiler warnings fail the build via `-Werror`; IWYU
@@ -78,7 +79,12 @@ by `ci.yml` path filters.
   package versions and development version metadata disabled;
 - on stable release events, uploads all packages and a `SHA256SUMS` file to the
   release (re-running replaces current assets and removes stale package assets
-  from earlier runs); manual `workflow_dispatch` runs skip the upload job.
+  from earlier runs), and assembles the Alpine-based `linux/amd64` and
+  `linux/arm64` container image from the built Alpine APK packages via
+  `docker/Dockerfile.runtime`, pushing `cyberkoo/yaddnsc:<release-tag>` and
+  `cyberkoo/yaddnsc:latest` using the `DOCKER_USERNAME` and `DOCKER_PASSWORD`
+  Actions secrets; manual `workflow_dispatch` runs build the image in dry-run
+  mode and skip both GitHub Release upload and Docker Hub push.
 
 The package workflow runs after publication. It does not replace pre-release
 CI, and a failed package build does not unpublish the release; fix the failure
@@ -103,13 +109,6 @@ normally for each new source version, and a stable release sorts above every
 nightly of the same minor version. Official alpha/rc tags and nightly are
 separate pre-release channels and do not promise automatic cross-channel
 upgrades.
-
-`release-docker.yml` runs when a stable GitHub release is released. It builds the
-same Alpine-based `linux/amd64` and `linux/arm64` image from the release tag and
-pushes both `cyberkoo/yaddnsc:<release-tag>` and `cyberkoo/yaddnsc:latest`.
-Pre-releases do not trigger this workflow or move `latest`. Both Docker publishing
-jobs authenticate with the `DOCKER_USERNAME` and `DOCKER_PASSWORD` Actions
-secrets.
 
 `yaddnsc_warnings` supplies `-Wall -Wextra -Wpedantic -Wshadow -Werror` to
 production modules, the executable, header checks, and tests that link the shared

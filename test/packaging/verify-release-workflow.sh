@@ -49,16 +49,22 @@ require_count 1 'github.event.release.prerelease == false'
 require_count 1 'github.event.release.draft == false'
 require_count 1 "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'"
 require_count 1 "format('refs/tags/{0}', github.event.release.tag_name)"
-require_count 2 'ref: ${{ needs.prepare.outputs.sha }}'
+require_count 3 'ref: ${{ needs.prepare.outputs.sha }}'
 require_count 2 'YADDNSC_PACKAGE_VERSION=${PACKAGE_VERSION}'
 require_count 2 'CMAKE_EXTRA_ARGS=-DYADDNSC_DEVELOPMENT=OFF'
-require_count 1 'needs: [prepare, native-packages, native-packages-arm64]'
-require_count 1 "if: needs.prepare.outputs.publish == 'true'"
+require_count 2 'needs: [prepare, native-packages, native-packages-arm64]'
+require_count 2 "if: needs.prepare.outputs.publish == 'true'"
 require_count 1 'contents: write'
 require_count 1 'sha256sum -- * > SHA256SUMS'
 require_count 1 'gh release upload "${RELEASE_TAG}" release-artifacts/*'
 require_count 1 'gh release delete-asset "${RELEASE_TAG}" "${asset}"'
 require_count 1 'yaddnsc-*.deb|yaddnsc-*.rpm|yaddnsc-*.apk|SHA256SUMS)'
+require_count 2 'name: release-packages-alpine-3'
+require_count 1 'name: release-packages-alpine-3-arm64'
+require_count 1 'file: docker/Dockerfile.runtime'
+require_count 1 "push: \${{ needs.prepare.outputs.publish == 'true' }}"
+
+[[ ! -e "${PROJECT_DIR}/.github/workflows/release-docker.yml" ]]
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT

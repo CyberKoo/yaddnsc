@@ -1,0 +1,24 @@
+# Minimal runtime image assembled from the pre-built Alpine APK packages.
+# Expects a build context containing:
+#   packages/yaddnsc-alpine-3.apk        (linux/amd64)
+#   packages/yaddnsc-alpine-3-arm64.apk  (linux/arm64)
+FROM alpine:3
+
+ARG TARGETARCH
+
+COPY packages/ /tmp/packages/
+
+RUN case "${TARGETARCH}" in \
+        amd64) apk_file="/tmp/packages/yaddnsc-alpine-3.apk" ;; \
+        arm64) apk_file="/tmp/packages/yaddnsc-alpine-3-arm64.apk" ;; \
+        *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    apk add --no-cache --allow-untrusted "${apk_file}" && \
+    rm -rf /tmp/packages
+
+WORKDIR /etc/yaddnsc
+
+USER yaddnsc
+
+ENTRYPOINT ["yaddnsc"]
+CMD ["run", "-c", "/etc/yaddnsc/config.json"]

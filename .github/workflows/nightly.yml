@@ -352,12 +352,25 @@ jobs:
       - native-packages-arm64
     if: needs.should_run.outputs.result == 'true' && needs.should_run.outputs.publish == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.should_run.outputs.sha }}
+      - name: Download Alpine amd64 packages
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-alpine-3
+          path: docker-context/packages
+      - name: Download Alpine arm64 packages
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-alpine-3-arm64
+          path: docker-context/packages
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
@@ -370,12 +383,11 @@ jobs:
       - name: Build and push nightly image
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: docker-context
+          file: docker/Dockerfile.runtime
           platforms: linux/amd64,linux/arm64
           push: true
           tags: cyberkoo/yaddnsc:nightly
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   linux-amd64-sanitizer:
     needs: [should_run]
