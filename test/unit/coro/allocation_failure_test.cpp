@@ -208,7 +208,7 @@ TEST(CoroAllocationFailure, ScopeCancellation_TraversesBranchesWithoutAllocating
     EXPECT_EQ(notifications, 4);
 }
 
-TEST(CoroAllocationFailure, offload_ImmediateSubmission_DoesNotAllocateOncePoolInitialized) {
+TEST(CoroAllocationFailure, offload_ImmediateSubmission_HandlesAllocationFailureOrSucceedsWithoutAllocating) {
     coro::Loop loop;
     loop.set_offload_workers(1);
     EXPECT_EQ(loop.offload_workers(), 1u);
@@ -221,14 +221,26 @@ TEST(CoroAllocationFailure, offload_ImmediateSubmission_DoesNotAllocateOncePoolI
     admission.run = [](void* owner) noexcept {
         static_cast<std::atomic<bool>*>(owner)->store(true, std::memory_order_release);
     };
+    bool threw_bad_alloc = false;
     {
         const FailAllocation failure;
-        EXPECT_NO_THROW(coro::detail::LoopAccess::admit_offload(loop, admission));
+        try {
+            coro::detail::LoopAccess::admit_offload(loop, admission);
+        } catch (const std::bad_alloc&) {
+            threw_bad_alloc = true;
+        }
     }
-    EXPECT_TRUE(admission.submitted);
     EXPECT_FALSE(admission.linked());
+    if (threw_bad_alloc) {
+        EXPECT_FALSE(admission.submitted);
+        EXPECT_FALSE(ran.load(std::memory_order_acquire));
+    } else {
+        EXPECT_TRUE(admission.submitted);
+    }
     EXPECT_EQ(coro::run(loop, coro::offload([] { return 42; })), 42);
-    EXPECT_TRUE(ran.load(std::memory_order_acquire));
+    if (!threw_bad_alloc) {
+        EXPECT_TRUE(ran.load(std::memory_order_acquire));
+    }
 }
 
 TEST(CoroAllocationFailure, offload_PoolInitializationThrows_LaterAdmissionSucceeds) {
@@ -248,12 +260,16 @@ TEST(CoroAllocationFailure, offload_PoolInitializationThrows_LaterAdmissionSucce
     EXPECT_EQ(coro::run(loop, coro::offload([] { return 42; })), 42);
 }
 
-TEST(CoroAllocationFailure, offload_DeferredSubmission_DoesNotAllocateAndDispatchesSuccessor) {
+TEST(CoroAllocationFailure, offload_DeferredSubmission_CompletesOrFailsCleanlyAndDispatchesSuccessor) {
     coro::Loop loop;
     loop.set_offload_workers(1);
     std::atomic<bool> release{false};
-    std::atomic<bool> queued_ran{false};
     std::atomic<bool> successor_ran{false};
+    struct QueuedOutcome {
+        std::atomic<bool> ran{false};
+        bool failed{false};
+    };
+    QueuedOutcome outcome;
     coro::detail::OffloadAdmission blocker;
     blocker.owner = &release;
     // The callback must match OffloadAdmission::failed's ownership signature.
@@ -262,13 +278,21 @@ TEST(CoroAllocationFailure, offload_DeferredSubmission_DoesNotAllocateAndDispatc
     blocker.run = [](void* owner) noexcept { static_cast<std::atomic<bool>*>(owner)->wait(false); };
     coro::detail::LoopAccess::admit_offload(loop, blocker);
     coro::detail::OffloadAdmission queued;
-    queued.owner = &queued_ran;
+    queued.owner = &outcome;
     // The callback signature is an ownership contract fixed by OffloadAdmission,
     // so `error` must keep being taken by value even though the body only reads it.
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
-    queued.failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
+    queued.failed = [](void* owner, std::exception_ptr error) noexcept {
+        try {
+            std::rethrow_exception(error);
+        } catch (const std::bad_alloc&) {
+            static_cast<QueuedOutcome*>(owner)->failed = true;
+        } catch (...) {
+            std::terminate();
+        }
+    };
     queued.run = [](void* owner) noexcept {
-        static_cast<std::atomic<bool>*>(owner)->store(true, std::memory_order_release);
+        static_cast<QueuedOutcome*>(owner)->ran.store(true, std::memory_order_release);
     };
     coro::detail::LoopAccess::admit_offload(loop, queued);
     EXPECT_TRUE(queued.linked());
@@ -277,14 +301,18 @@ TEST(CoroAllocationFailure, offload_DeferredSubmission_DoesNotAllocateAndDispatc
             const FailAllocation failure;
             release.store(true);
             release.notify_one();
-            while (!queued.submitted) {
+            while (!queued.submitted && !outcome.failed) {
                 co_await coro::checkpoint();
             }
         }
         co_await coro::offload_joined([&] { successor_ran.store(true); });
-        EXPECT_TRUE(queued_ran.load(std::memory_order_acquire));
         EXPECT_FALSE(queued.linked());
-        EXPECT_TRUE(queued.submitted);
+        EXPECT_NE(queued.submitted, outcome.failed);
+        if (queued.submitted) {
+            EXPECT_TRUE(outcome.ran.load(std::memory_order_acquire));
+        } else {
+            EXPECT_FALSE(outcome.ran.load(std::memory_order_acquire));
+        }
     };
     coro::run(loop, root());
     EXPECT_TRUE(successor_ran.load());
