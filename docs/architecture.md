@@ -1,15 +1,6 @@
 # Architecture Notes
 
-This is a maintainer-oriented overview. It records the boundaries a change has
-to respect, at the level of layers and mechanisms; the code itself remains the
-record of how any one module is built. The document deliberately describes
-coupling, not implementation: symbol names, module inventories and other
-details that move with refactors are intentionally omitted — read the code for
-those. Companion documents: [runtime-flow.md](runtime-flow.md) for the
-business update cycle, [concurrency.md](concurrency.md) for the thread and
-I/O model, [coroutine.md](coroutine.md) for the coroutine runtime contracts,
-[plugin-abi.md](plugin-abi.md) for the driver ABI contract, and
-[custom-drivers.md](custom-drivers.md) for the driver guide.
+This is a maintainer-oriented overview. It records the boundaries a change has to respect, at the level of layers and mechanisms; the code itself remains the record of how any one module is built. The document deliberately describes coupling, not implementation: symbol names, module inventories and other details that move with refactors are intentionally omitted — read the code for those. Companion documents: [runtime-flow.md](runtime-flow.md) for the business update cycle, [concurrency.md](concurrency.md) for the thread and I/O model, [coroutine.md](coroutine.md) for the coroutine runtime contracts, [plugin-abi.md](plugin-abi.md) for the driver ABI contract, and [custom-drivers.md](custom-drivers.md) for the driver guide.
 
 ## Layers
 
@@ -17,54 +8,23 @@ The dependency direction is
 
 `domain` ← `application` ← `infrastructure` ← `composition` ← daemon / one-shot diagnostics ← executable
 
-with the coroutine runtime and the domain as independent bases that depend on
-nothing above them. The direction is enforced by the CMake target graph and
-the `architecture_guard` ctest; the guard's concrete check list lives with
-its script and is not restated here.
+with the coroutine runtime and the domain as independent bases that depend on nothing above them. The direction is enforced by the CMake target graph and the `architecture_guard` ctest; the guard's concrete check list lives with its script and is not restated here.
 
-- `src/domain/`: business rules and value types. Values in, values out; no
-  infrastructure, no third-party libraries, no clock reading.
-- `src/application/`: the use cases, and the ports through which they reach
-  external capabilities. Each capability has a contract header under `ports/`;
-  port headers carry contracts and value types, not formatting or call-site
-  conveniences. Application code names domain types, the public coroutine API
-  and the injected ports — concrete implementations, third-party libraries
-  and the dynamic loader are reached only from the layers below.
-- `src/coro/`: the coroutine runtime, a base module beside the domain. See
-  [concurrency.md](concurrency.md) and [coroutine.md](coroutine.md).
-- `src/infrastructure/`: the implementations of external capabilities —
-  network, HTTP, DNS, IP sources, the plugin host, configuration, logging —
-  each behind the port it serves. A lower module offers its capability upward
-  through injection and never includes a concrete sibling; adapters bind
-  ports to implementations.
-- `src/cli/`: argument parsing and output presentation. It normalizes argv into
-  semantic application requests (choosing between the daemon request and the
-  diagnostic request union) without entering composition or daemon modules.
-  User-facing output is presentation, not logging. Presenters consume
-  structured views and do not parse configuration or reach infrastructure;
-  composition owns those translations.
-- `src/composition/shared/`: dependency-assembly recipes and process resources
-  shared by daemon and one-shot diagnostics, with no command-line or
-  process-mode dependency.
-- `src/composition/diagnostics/`: one-shot diagnostic execution. The runner
-  exposes one entry point over the semantic diagnostic request union and owns
-  logging, presentation error boundaries and internal dispatch to grouped
-  handlers.
-- `src/daemon/`: the long-running process mode. It consumes the semantic daemon
-  request and owns stop signals, the update loop and their lifetimes without
-  depending on the CLI or the one-shot diagnostic execution path.
-- `src/main.cpp`: the executable entry and process-mode selector. It routes the
-  parsed top-level mode to either the daemon entry or the one-shot diagnostic
-  runner.
-- `src/support/` and `include/yaddnsc/`: shared utilities and the public
-  surface (the plugin SDK). Utilities have a single implementation site;
-  plugins reach them only through SDK re-exports.
+- `src/domain/`: business rules and value types. Values in, values out; no infrastructure, no third-party libraries, no clock reading.
+- `src/application/`: the use cases, and the ports through which they reach external capabilities. Each capability has a contract header under `ports/`; port headers carry contracts and value types, not formatting or call-site conveniences. Application code names domain types, the public coroutine API and the injected ports — concrete implementations, third-party libraries and the dynamic loader are reached only from the layers below.
+- `src/coro/`: the coroutine runtime, a base module beside the domain. See [concurrency.md](concurrency.md) and [coroutine.md](coroutine.md).
+- `src/infrastructure/`: the implementations of external capabilities —network, HTTP, DNS, IP sources, the plugin host, configuration, logging —each behind the port it serves. A lower module offers its capability upward through injection and never includes a concrete sibling; adapters bind ports to implementations.
+- `src/cli/`: argument parsing and output presentation. It normalizes argv into semantic application requests (choosing between the daemon request and the diagnostic request union) without entering composition or daemon modules. User-facing output is presentation, not logging. Presenters consume structured views and do not parse configuration or reach infrastructure; composition owns those translations.
+- `src/composition/shared/`: dependency-assembly recipes and process resources shared by daemon and one-shot diagnostics, with no command-line or process-mode dependency.
+- `src/composition/diagnostics/`: one-shot diagnostic execution. The runner exposes one entry point over the semantic diagnostic request union and owns logging, presentation error boundaries and internal dispatch to grouped handlers.
+- `src/daemon/`: the long-running process mode. It consumes the semantic daemon request and owns stop signals, the update loop and their lifetimes without depending on the CLI or the one-shot diagnostic execution path.
+- `src/main.cpp`: the executable entry and process-mode selector. It routes the parsed top-level mode to either the daemon entry or the one-shot diagnostic runner.
+- `src/support/` and `include/yaddnsc/`: shared utilities and the public surface (the plugin SDK). Utilities have a single implementation site; plugins reach them only through SDK re-exports.
 - `driver/`: bundled provider plugins, built against the public SDK only.
 
 ### Logging entry points
 
-Each layer has exactly one designated diagnostic entry point. The requirement
-behind this table is in [Quality & Process](../rules/04-quality-and-process.md#logging).
+Each layer has exactly one designated diagnostic entry point. The requirement behind this table is in [Quality & Process](../rules/04-quality-and-process.md#logging).
 
 | Layer | Entry point |
 |-------|-------------|
@@ -75,62 +35,27 @@ behind this table is in [Quality & Process](../rules/04-quality-and-process.md#l
 | SDK / plugins | the Host Services log callback; C++ helpers use the SDK log macros |
 | CLI / composition / daemon | the same backend for host diagnostics; user-facing output is presentation |
 
-The Host Services adapter translates C ABI log records into the internal
-contract, so changing the internal logging contract touches the host
-adapters, never the C ABI.
+The Host Services adapter translates C ABI log records into the internal contract, so changing the internal logging contract touches the host adapters, never the C ABI.
 
 ## Manual boundary review
 
-The architecture guard enforces the boundaries above textually — includes,
-layering, thread facilities, and the rule that `rules/` stays fact-free. What
-it cannot judge is reviewed by hand, on every change that touches the
-corresponding area:
+The architecture guard enforces the boundaries above textually — includes, layering, thread facilities, and the rule that `rules/` stays fact-free. What it cannot judge is reviewed by hand, on every change that touches the corresponding area:
 
-- **No blocking work on the loop thread**, including lazy loaders hidden in
-  system or third-party libraries (trust stores, entropy sources). Blocking
-  or CPU-bound work leaves the loop through the offload primitive — see the
-  [blocking-operation inventory](concurrency.md#blocking-operation-inventory).
-- **Clock domains do not cross as absolute timestamps.** Only remaining
-  durations are translated between a worker clock and the loop clock.
-- **Simplifications preserve cancellation.** Empty buffers, invalid streams
-  and other fast paths must still observe an already-cancelled scope.
-- **Textual checks have limits.** Macros, generated code, templates, forward
-  declarations and other non-ordinary constructs can evade the guard; review
-  those forms by hand rather than trusting the check.
+- **No blocking work on the loop thread**, including lazy loaders hidden in system or third-party libraries (trust stores, entropy sources). Blocking or CPU-bound work leaves the loop through the offload primitive — see the [blocking-operation inventory](concurrency.md#blocking-operation-inventory).
+- **Clock domains do not cross as absolute timestamps.** Only remaining durations are translated between a worker clock and the loop clock.
+- **Simplifications preserve cancellation.** Empty buffers, invalid streams and other fast paths must still observe an already-cancelled scope.
+- **Textual checks have limits.** Macros, generated code, templates, forward declarations and other non-ordinary constructs can evade the guard; review those forms by hand rather than trusting the check.
 
 ## Plugin boundary (v1)
 
-Drivers are runtime-loaded shared libraries talking to the host exclusively
-through the **v1 C ABI** plus an optional C++ helper layer. What crosses the
-`.so` boundary is C-representable: fixed-width integers, length-delimited
-borrowed buffers, and plain structs with explicit sizes. The ABI contract —
-versioning, verification, struct layout, validation, capability, cancellation
-and lifetime rules — lives in [plugin-abi.md](plugin-abi.md); the
-driver-authoring guide is [custom-drivers.md](custom-drivers.md).
+Drivers are runtime-loaded shared libraries talking to the host exclusively through the **v1 C ABI** plus an optional C++ helper layer. What crosses the `.so` boundary is C-representable: fixed-width integers, length-delimited borrowed buffers, and plain structs with explicit sizes. The ABI contract —versioning, verification, struct layout, validation, capability, cancellation and lifetime rules — lives in [plugin-abi.md](plugin-abi.md); the driver-authoring guide is [custom-drivers.md](custom-drivers.md).
 
 Host-side wiring:
 
-- The loader validates one execution group and produces an immutable driver
-  package. The package owns the loaded image, its descriptor and the canonical
-  record capabilities; raw ABI bits and loading state do not escape it. The
-  catalog is only a package registry, while package creation and registration
-  are coordinated by composition.
-- The gateway checks capabilities and asks the package for a protocol session;
-  it does not branch on the execution mode. Synchronous sessions occupy an
-  offload worker for the ABI cycle. Asynchronous sessions are driven as
-  loop-side steps whose HTTP waits occupy no worker.
-- One cycle runner owns cancellation, result publication, defect observation
-  and subscriber release for every protocol. Each session drains its real
-  worker/HTTP resources before publication. Async HTTP has its own actor:
-  protocol steps submit commands and consume immutable completion events
-  instead of sharing mutable operation state with HTTP tasks.
-- Host Services contexts track a cycle's phase and are destroyed with it;
-  HTTP is accepted only during an update. The host owns the HTTP client and
-  log sink, and calls every plugin entry through an exception firewall.
-- Each update runs on a fresh driver instance. Package leases keep the loaded
-  image alive until every instance and callback has retired; instances of one
-  package may update concurrently, each serving one update at a time.
+- The loader validates one execution group and produces an immutable driver package. The package owns the loaded image, its descriptor and the canonical record capabilities; raw ABI bits and loading state do not escape it. The catalog is only a package registry, while package creation and registration are coordinated by composition.
+- The gateway checks capabilities and asks the package for a protocol session; it does not branch on the execution mode. Synchronous sessions occupy an offload worker for the ABI cycle. Asynchronous sessions are driven as loop-side steps whose HTTP waits occupy no worker.
+- One cycle runner owns cancellation, result publication, defect observation and subscriber release for every protocol. Each session drains its real worker/HTTP resources before publication. Async HTTP has its own actor: protocol steps submit commands and consume immutable completion events instead of sharing mutable operation state with HTTP tasks.
+- Host Services contexts track a cycle's phase and are destroyed with it; HTTP is accepted only during an update. The host owns the HTTP client and log sink, and calls every plugin entry through an exception firewall.
+- Each update runs on a fresh driver instance. Package leases keep the loaded image alive until every instance and callback has retired; instances of one package may update concurrently, each serving one update at a time.
 
-See [plugin-abi.md](plugin-abi.md) before changing the interface, and
-[custom-drivers.md](custom-drivers.md) before building a module outside the
-project build.
+See [plugin-abi.md](plugin-abi.md) before changing the interface, and [custom-drivers.md](custom-drivers.md) before building a module outside the project build.

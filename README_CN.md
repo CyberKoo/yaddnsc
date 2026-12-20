@@ -7,20 +7,9 @@
 ![Linux](https://img.shields.io/badge/Linux-glibc%20%7C%20musl-FCC624?logo=linux&logoColor=black)
 ![macOS](https://img.shields.io/badge/macOS-arm64-000000?logo=apple)
 
-> **发布状态：** 稳定版，最新版本见 [GitHub Releases](https://github.com/CyberKoo/yaddnsc/releases)。
-> `master` 分支对应已发布版本，`dev` 分支汇集面向下一版本的变更，`v0.x` 分支继续支持
-> 旧工具链。驱动插件 ABI 为 v1，当前版本 1.1；1.0 的类型布局**自 1.0.0 正式版起保持稳定**：
-> 基于 ABI 1.0 构建的插件可在任何实现 ABI 1.x 的宿主上加载运行。1.0 的类型冻结于 1.0.0-alpha.5，
-> 基于 alpha.1–alpha.4 构建的插件早于冻结点，必须重新编译。1.1 新增了异步执行组和可选的日志级别查询，
-> 两者都只是追加，不移动任何既有偏移。**新驱动请基于异步执行组编写**；同步执行组在整个 ABI 1.x
-> 周期内保持完整支持，只是不再作为新代码的推荐路径（见[自定义驱动](docs/custom-drivers.md#entry-points)）。
-> major 相同且插件 minor 不高于宿主 minor 时可以加载；major 不同
-> 表示插件面向另一代 ABI 构建，插件要求更高的 minor 时请升级 yaddnsc。
+> **发布状态：** 稳定版，最新版本见 [GitHub Releases](https://github.com/CyberKoo/yaddnsc/releases)。`master` 分支对应已发布版本，`dev` 分支汇集面向下一版本的变更，`v0.x` 分支继续支持旧工具链。驱动插件 ABI 为 v1，当前版本 1.1；1.0 的类型布局**自 1.0.0 正式版起保持稳定**：基于 ABI 1.0 构建的插件可在任何实现 ABI 1.x 的宿主上加载运行。1.0 的类型冻结于 1.0.0-alpha.5，基于 alpha.1–alpha.4 构建的插件早于冻结点，必须重新编译。1.1 新增了异步执行组和可选的日志级别查询，两者都只是追加，不移动任何既有偏移。**新驱动请基于异步执行组编写**；同步执行组在整个 ABI 1.x 周期内保持完整支持，只是不再作为新代码的推荐路径（见[自定义驱动](docs/custom-drivers.md#entry-points)）。major 相同且插件 minor 不高于宿主 minor 时可以加载；major 不同表示插件面向另一代 ABI 构建，插件要求更高的 minor 时请升级 yaddnsc。
 
-yaddnsc 是一个动态 DNS 客户端。它按配置周期性地获取每条记录的 IP 地址——来源可以
-是本地网络接口、HTTP(S) 端点或组播 DNS——并与 DNS 中当前发布的地址进行比对；两者
-不一致时，通过对应服务商的驱动提交更新。全部域名由一份 JSON 配置文件管理，每条记录
-可以独立设置记录类型、地址来源与更新间隔。
+yaddnsc 是一个动态 DNS 客户端。它按配置周期性地获取每条记录的 IP 地址——来源可以是本地网络接口、HTTP(S) 端点或组播 DNS——并与 DNS 中当前发布的地址进行比对；两者不一致时，通过对应服务商的驱动提交更新。全部域名由一份 JSON 配置文件管理，每条记录可以独立设置记录类型、地址来源与更新间隔。
 
 ## 目录
 
@@ -40,15 +29,11 @@ yaddnsc 是一个动态 DNS 客户端。它按配置周期性地获取每条记�
 ## 功能特性
 
 - 通过一份 JSON 配置管理多个域名与多条记录。
-- 每条记录可独立设置记录类型（A/AAAA）、地址来源与更新间隔；每个域名还可配置
-  周期性的强制更新。
+- 每条记录可独立设置记录类型（A/AAAA）、地址来源与更新间隔；每个域名还可配置周期性的强制更新。
 - 地址来源包括本地网络接口、HTTP(S) 端点与 mDNS。
-- 随附十二个以可加载模块形式提供的服务商驱动；亦可基于随安装的 SDK 开发第三方
-  驱动。
-- DNS 解析支持 UDP/TCP、DNS-over-HTTPS 与 DNS-over-TLS，并提供并发、回退、随机
-  三种查询策略。
-- 更新循环启动前校验配置、驱动是否已加载以及所引用的网络接口是否存在；此外
-  `config test` 还会通过插件 ABI 校验每条记录的 `driver_params`。
+- 随附十二个以可加载模块形式提供的服务商驱动；亦可基于随安装的 SDK 开发第三方驱动。
+- DNS 解析支持 UDP/TCP、DNS-over-HTTPS 与 DNS-over-TLS，并提供并发、回退、随机三种查询策略。
+- 更新循环启动前校验配置、驱动是否已加载以及所引用的网络接口是否存在；此外 `config test` 还会通过插件 ABI 校验每条记录的 `driver_params`。
 - 收到 SIGINT/SIGTERM 后执行有序退出，并取消进行中的网络请求。
 - 支持 Linux（glibc 与 musl）及 macOS（arm64）。
 
@@ -56,9 +41,7 @@ yaddnsc 是一个动态 DNS 客户端。它按配置周期性地获取每条记�
 
 ## 安装
 
-预编译软件包可在 [GitHub Releases](https://github.com/CyberKoo/yaddnsc/releases) 获取，
-包括持续更新的 [Nightly 预发布版本](https://github.com/CyberKoo/yaddnsc/releases/tag/nightly)。
-也可以从源码构建、生成 Debian、RPM 或 Alpine 软件包，或构建容器镜像。
+预编译软件包可在 [GitHub Releases](https://github.com/CyberKoo/yaddnsc/releases) 获取，包括持续更新的 [Nightly 预发布版本](https://github.com/CyberKoo/yaddnsc/releases/tag/nightly)。也可以从源码构建、生成 Debian、RPM 或 Alpine 软件包，或构建容器镜像。
 
 ### 从源码构建
 
@@ -84,8 +67,7 @@ macOS：
 brew install cmake pkg-config openssl@3
 ```
 
-配置、构建并安装。在 Ubuntu 24.04 上，请在配置命令前添加
-`CC=gcc-14 CXX=g++-14`，显式选择受支持的编译器：
+配置、构建并安装。在 Ubuntu 24.04 上，请在配置命令前添加 `CC=gcc-14 CXX=g++-14`，显式选择受支持的编译器：
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -93,11 +75,7 @@ cmake --build build --parallel
 sudo cmake --install build
 ```
 
-未指定 `CMAKE_BUILD_TYPE` 时默认采用 Debug 构建，生产环境应显式指定 `Release`。
-安装布局为：可执行文件位于前缀的 `bin` 目录，驱动模块位于前缀的库目录（默认
-安装时为 `<prefix>/lib/yaddnsc/drivers`），示例配置位于
-`<sysconfdir>/yaddnsc/config.json`。可通过 `-DCMAKE_INSTALL_PREFIX=...` 更改
-安装前缀。
+未指定 `CMAKE_BUILD_TYPE` 时默认采用 Debug 构建，生产环境应显式指定 `Release`。安装布局为：可执行文件位于前缀的 `bin` 目录，驱动模块位于前缀的库目录（默认安装时为 `<prefix>/lib/yaddnsc/drivers`），示例配置位于 `<sysconfdir>/yaddnsc/config.json`。可通过 `-DCMAKE_INSTALL_PREFIX=...` 更改安装前缀。
 
 ### Debian 软件包
 
@@ -110,30 +88,21 @@ cmake --build build --parallel
 cpack --config build/CPackConfig.cmake -G DEB
 ```
 
-将前缀设为 `/usr` 可让 GNUInstallDirs 为打包文件选用发行版的 multiarch 库目录
-（Debian/Ubuntu 上为 `lib/x86_64-linux-gnu`）；无论前缀如何，编译进二进制的默认
-驱动目录都与软件包内的实际位置一致。
+将前缀设为 `/usr` 可让 GNUInstallDirs 为打包文件选用发行版的 multiarch 库目录（Debian/Ubuntu 上为 `lib/x86_64-linux-gnu`）；无论前缀如何，编译进二进制的默认驱动目录都与软件包内的实际位置一致。
 
-也可以使用 `docker/build-deb.sh` 在 Debian 或 Ubuntu 容器内完成构建（默认 Ubuntu
-24.04），产物输出至 `deb-out/`；可用选项请参阅脚本头部注释。
+也可以使用 `docker/build-deb.sh` 在 Debian 或 Ubuntu 容器内完成构建（默认 Ubuntu 24.04），产物输出至 `deb-out/`；可用选项请参阅脚本头部注释。
 
 ### RPM 软件包
 
-Fedora 和 openSUSE 的 RPM 构建提供用于客户端及内置驱动的 `yaddnsc`，以及用于
-插件开发的 `yaddnsc-devel`。运行时软件包在升级时会保留已修改的 `config.json`，
-并包含 systemd 集成。软件包构建方法见 [RPM 软件包构建](docs/development.md#rpm-package-build)。
+Fedora 和 openSUSE 的 RPM 构建提供用于客户端及内置驱动的 `yaddnsc`，以及用于插件开发的 `yaddnsc-devel`。运行时软件包在升级时会保留已修改的 `config.json`，并包含 systemd 集成。软件包构建方法见 [RPM 软件包构建](docs/development.md#rpm-package-build)。
 
 ### Alpine 软件包
 
-Alpine 构建提供用于客户端及驱动的 `yaddnsc`、用于插件开发的 `yaddnsc-dev`，
-以及可选的 `yaddnsc-openrc` 服务软件包。升级时会保留已修改的配置。构建方法见
-[APK 软件包构建](docs/development.md#apk-package-build)。
+Alpine 构建提供用于客户端及驱动的 `yaddnsc`、用于插件开发的 `yaddnsc-dev`，以及可选的 `yaddnsc-openrc` 服务软件包。升级时会保留已修改的配置。构建方法见 [APK 软件包构建](docs/development.md#apk-package-build)。
 
 ### 容器镜像
 
-[Docker Hub](https://hub.docker.com/r/cyberkoo/yaddnsc) 提供基于 Alpine 的
-`linux/amd64` 和 `linux/arm64` 预构建镜像。`latest` 跟踪最新稳定版，版本标签与
-GitHub Release 的标签一致，`nightly` 跟踪最新 nightly 构建：
+[Docker Hub](https://hub.docker.com/r/cyberkoo/yaddnsc) 提供基于 Alpine 的 `linux/amd64` 和 `linux/arm64` 预构建镜像。`latest` 跟踪最新稳定版，版本标签与 GitHub Release 的标签一致，`nightly` 跟踪最新 nightly 构建：
 
 ```bash
 docker pull cyberkoo/yaddnsc:latest
@@ -142,8 +111,7 @@ docker run -d --name yaddnsc \
   cyberkoo/yaddnsc:latest
 ```
 
-开发版可使用 `docker pull cyberkoo/yaddnsc:nightly`。也可以通过仓库根目录的
-Dockerfile 在本地构建镜像：`docker build -t yaddnsc .`。
+开发版可使用 `docker pull cyberkoo/yaddnsc:nightly`。也可以通过仓库根目录的 Dockerfile 在本地构建镜像：`docker build -t yaddnsc .`。
 
 镜像的入口为 `yaddnsc` 可执行文件，默认命令为 `run -c /etc/yaddnsc/config.json`。
 
@@ -184,9 +152,7 @@ yaddnsc run
 }
 ```
 
-除 Route 53 外，所有随附驱动仅更新已存在的记录。请先在服务商处创建记录，再将其
-分配的标识（如 `zone_id`、`record_id`）填入 `driver_params`。各驱动的参数说明见
-[DRIVERS_CN.md](DRIVERS_CN.md)。
+除 Route 53 外，所有随附驱动仅更新已存在的记录。请先在服务商处创建记录，再将其分配的标识（如 `zone_id`、`record_id`）填入 `driver_params`。各驱动的参数说明见 [DRIVERS_CN.md](DRIVERS_CN.md)。
 
 ## 命令行用法
 
@@ -220,15 +186,11 @@ yaddnsc info
 yaddnsc --version
 ```
 
-`-c/--config` 选项定义在具体命令上（`run`、`config test`、`config show`、
-`driver list`、`driver info`、`dns resolve`、`dns resolver`），因此须置于命令名
-之后。`interface` 子命令与 `info` 不读取配置文件。
+`-c/--config` 选项定义在具体命令上（`run`、`config test`、`config show`、`driver list`、`driver info`、`dns resolve`、`dns resolver`），因此须置于命令名之后。`interface` 子命令与 `info` 不读取配置文件。
 
-命令执行失败时以非零状态退出。`dns resolve` 例外：查询失败仅在输出中报告，退出
-状态仍为 0；仅用法错误返回非零状态。
+命令执行失败时以非零状态退出。`dns resolve` 例外：查询失败仅在输出中报告，退出状态仍为 0；仅用法错误返回非零状态。
 
-安装软件包或执行 `cmake --install` 时会一并安装 bash、zsh 与 fish 的补全文件。
-若补全未生效，请重新启动 shell 会话。
+安装软件包或执行 `cmake --install` 时会一并安装 bash、zsh 与 fish 的补全文件。若补全未生效，请重新启动 shell 会话。
 
 ## 配置文件
 
@@ -239,8 +201,7 @@ yaddnsc run -c /etc/yaddnsc/config.json
 yaddnsc config test -c /etc/yaddnsc/config.json -q
 ```
 
-由于 `-c` 属于叶子命令，`yaddnsc config -c ... test` 不是合法用法；`config` 仅为
-命令分组。
+由于 `-c` 属于叶子命令，`yaddnsc config -c ... test` 不是合法用法；`config` 仅为命令分组。
 
 ### 配置结构
 
@@ -282,9 +243,7 @@ yaddnsc config test -c /etc/yaddnsc/config.json -q
 }
 ```
 
-配置格式在 1.0.0 alpha 系列中发生过不兼容变更，迁移方式见
-[CHANGELOG.md](CHANGELOG.md)。迁移后先执行
-`yaddnsc config test -c /etc/yaddnsc/config.json` 校验配置，再启动客户端。
+配置格式在 1.0.0 alpha 系列中发生过不兼容变更，迁移方式见 [CHANGELOG.md](CHANGELOG.md)。迁移后先执行 `yaddnsc config test -c /etc/yaddnsc/config.json` 校验配置，再启动客户端。
 
 ### 字段说明
 
@@ -314,54 +273,37 @@ yaddnsc config test -c /etc/yaddnsc/config.json -q
 
 ### 更新比对
 
-除强制更新外，只有查到配置类型的记录，且所有地址都与本地地址一致时，才跳过更新。
-查询失败或没有记录时，仍会尝试更新。若 DNS 返回多个不同地址，即使目标记录已正确，
-也可能每个周期向服务商发起更新。
+除强制更新外，只有查到配置类型的记录，且所有地址都与本地地址一致时，才跳过更新。查询失败或没有记录时，仍会尝试更新。若 DNS 返回多个不同地址，即使目标记录已正确，也可能每个周期向服务商发起更新。
 
 ### 凭据保护
 
-`driver_params` 通常包含 API 令牌或密钥。请勿将配置文件纳入版本控制，应限制其访问
-权限，并且仅为每个令牌授予完成更新所需的最小权限：
+`driver_params` 通常包含 API 令牌或密钥。请勿将配置文件纳入版本控制，应限制其访问权限，并且仅为每个令牌授予完成更新所需的最小权限：
 
 ```bash
 chmod 600 /etc/yaddnsc/config.json
 ```
 
-作为防止意外泄露的措施，`config show` 会将 `driver_params` 中键名包含 `token`、
-`password`、`secret` 或 `key`（不区分大小写）的值显示为 `"***"`，并抹除解析器
-服务器地址与 `ip_source_param` 中 URL 内嵌的凭据（`scheme://user:pass@host`
-显示为 `scheme://***@host`）；磁盘上的配置文件仍保存真实值。
+作为防止意外泄露的措施，`config show` 会将 `driver_params` 中键名包含 `token`、`password`、`secret` 或 `key`（不区分大小写）的值显示为 `"***"`，并抹除解析器服务器地址与 `ip_source_param` 中 URL 内嵌的凭据（`scheme://user:pass@host` 显示为 `scheme://***@host`）；磁盘上的配置文件仍保存真实值。
 
 ## IP 地址来源
 
 ### `interface`
 
-读取 `interface` 字段指定的本地网络接口的地址，该字段对此来源为必填。A 记录取
-IPv4 地址，AAAA 记录取 IPv6 地址。除非设置 `allow_ula` 或 `allow_local_link`，
-IPv6 唯一本地地址与链路本地地址不参与选取。
+读取 `interface` 字段指定的本地网络接口的地址，该字段对此来源为必填。A 记录取 IPv4 地址，AAAA 记录取 IPv6 地址。除非设置 `allow_ula` 或 `allow_local_link`，IPv6 唯一本地地址与链路本地地址不参与选取。
 
 ### `http`
 
-向 `ip_source_param` 指定的 URL 发起请求，并将响应正文按纯文本 IP 地址解析。建议
-使用 HTTPS 端点。URL 采用严格解析：空白与控制字符会在校验阶段被拒绝。可选的
-`interface` 字段将出站请求绑定到指定接口，实际效果受系统路由与权限约束。
+向 `ip_source_param` 指定的 URL 发起请求，并将响应正文按纯文本 IP 地址解析。建议使用 HTTPS 端点。URL 采用严格解析：空白与控制字符会在校验阶段被拒绝。可选的 `interface` 字段将出站请求绑定到指定接口，实际效果受系统路由与权限约束。
 
 ### `mdns`
 
-通过组播 DNS 解析 `ip_source_param` 指定的主机名，该名称须以 `.local` 结尾；仅
-支持 `a` 与 `aaaa` 记录。此来源面向局域网设备，依赖组播流量，因此在容器、VPN
-隧道及云网络中通常不可用。可选的 `interface` 字段指定查询所用接口，IPv6 场景下
-可能需要显式指定。
+通过组播 DNS 解析 `ip_source_param` 指定的主机名，该名称须以 `.local` 结尾；仅支持 `a` 与 `aaaa` 记录。此来源面向局域网设备，依赖组播流量，因此在容器、VPN 隧道及云网络中通常不可用。可选的 `interface` 字段指定查询所用接口，IPv6 场景下可能需要显式指定。
 
 ## DNS 解析器
 
-未配置自定义服务器时，解析器使用单个内置服务器，默认为 `1.1.1.1:53`，可在构建时
-通过 `-DYADDNSC_DEFAULT_DNS_SERVER=...` 与 `-DYADDNSC_DEFAULT_DNS_PORT=...` 修改。
+未配置自定义服务器时，解析器使用单个内置服务器，默认为 `1.1.1.1:53`，可在构建时通过 `-DYADDNSC_DEFAULT_DNS_SERVER=...` 与 `-DYADDNSC_DEFAULT_DNS_PORT=...` 修改。
 
-将 `use_custom_servers` 设为 `true` 即以配置的服务器列表取代内置服务器。此时须通过
-`servers` 数组提供至少一个服务器；自定义服务器为空属于非法配置，
-`run`、`config test` 与 `dns resolve` 均会校验失败。
-`use_custom_servers` 为 `false` 时，配置的服务器列表被忽略。
+将 `use_custom_servers` 设为 `true` 即以配置的服务器列表取代内置服务器。此时须通过 `servers` 数组提供至少一个服务器；自定义服务器为空属于非法配置，`run`、`config test` 与 `dns resolve` 均会校验失败。`use_custom_servers` 为 `false` 时，配置的服务器列表被忽略。
 
 服务器条目的 `address` 形式决定所用协议：
 
@@ -371,11 +313,7 @@ IPv6 唯一本地地址与链路本地地址不参与选取。
 | `https://host/path` | DNS-over-HTTPS | 取自 URI，默认 443 |
 | `tls://host[:port]` | DNS-over-TLS | 取自 URI，默认 853 |
 
-采用 URI 形式时，条目中的 `port` 字段被忽略；显式写 `:0` 端口会被拒绝。IPv6
-字面量可裸写（`2606:4700:4700::1111`）或加方括号（`[2606:4700:4700::1111]`）。
-纯形式只接受 IP 字面量——主机名、内嵌端口、路径或查询串都会被校验拒绝，因为
-classic 解析器只拨号该字面量与条目中的非零 `port`。DoT 地址不能包含路径、查询串
-或 fragment。所有形式均严格解析：地址中的空白与控制字符会在校验阶段被拒绝。
+采用 URI 形式时，条目中的 `port` 字段被忽略；显式写 `:0` 端口会被拒绝。IPv6 字面量可裸写（`2606:4700:4700::1111`）或加方括号（`[2606:4700:4700::1111]`）。纯形式只接受 IP 字面量——主机名、内嵌端口、路径或查询串都会被校验拒绝，因为 classic 解析器只拨号该字面量与条目中的非零 `port`。DoT 地址不能包含路径、查询串或 fragment。所有形式均严格解析：地址中的空白与控制字符会在校验阶段被拒绝。
 
 配置多个服务器时，`strategy` 决定查询顺序：
 
@@ -389,21 +327,11 @@ classic 解析器只拨号该字面量与条目中的非零 `port`。DoT 地址�
 
 ### 主机名解析（bootstrap DNS）
 
-yaddnsc 从不调用 `getaddrinfo`：不查询系统解析器、`/etc/hosts` 与 NSS。IP 字面量
-直接连接；所有主机名形式的出站端点（以主机名给出的 DoH/DoT 服务器、`http` IP 源的
-URL、驱动使用的服务商 API 主机）一律通过内置 classic DNS 解析器经 bootstrap 服务器
-解析——优先使用配置的 `bootstrap_dns`，否则使用 `/etc/resolv.conf` 的 `nameserver`
-条目。两者皆无时，主机名端点会在连接时立即失败并给出可操作的错误提示；IP 字面量
-端点不受影响。因此 `/etc/hosts` 中的主机名不会生效——请改为配置对应的 IP 字面量。
+yaddnsc 从不调用 `getaddrinfo`：不查询系统解析器、`/etc/hosts` 与 NSS。IP 字面量直接连接；所有主机名形式的出站端点（以主机名给出的 DoH/DoT 服务器、`http` IP 源的 URL、驱动使用的服务商 API 主机）一律通过内置 classic DNS 解析器经 bootstrap 服务器解析——优先使用配置的 `bootstrap_dns`，否则使用 `/etc/resolv.conf` 的 `nameserver` 条目。两者皆无时，主机名端点会在连接时立即失败并给出可操作的错误提示；IP 字面量端点不受影响。因此 `/etc/hosts` 中的主机名不会生效——请改为配置对应的 IP 字面量。
 
 ## TLS 与 CA 证书
 
-服务器证书校验始终启用。CA 证书包按以下顺序确定：`SSL_CERT_FILE` 环境变量、
-OpenSSL 默认位置、若干平台相关的系统路径。若未找到任何证书包文件，已设置
-`SSL_CERT_DIR` 时加载其中以冒号分隔的目录，否则加载 OpenSSL 默认证书目录。
-显式目录无效时直接失败，不会回退到其他信任源；没有可用目录时 TLS 连接失败。
-证书校验在任何情况下都不会关闭。如需附加
-证书，请将其合并为单一 PEM 证书包，并通过 `SSL_CERT_FILE` 指定：
+服务器证书校验始终启用。CA 证书包按以下顺序确定：`SSL_CERT_FILE` 环境变量、OpenSSL 默认位置、若干平台相关的系统路径。若未找到任何证书包文件，已设置 `SSL_CERT_DIR` 时加载其中以冒号分隔的目录，否则加载 OpenSSL 默认证书目录。显式目录无效时直接失败，不会回退到其他信任源；没有可用目录时 TLS 连接失败。证书校验在任何情况下都不会关闭。如需附加证书，请将其合并为单一 PEM 证书包，并通过 `SSL_CERT_FILE` 指定：
 
 ```bash
 export SSL_CERT_FILE=/etc/ssl/private/company-ca-bundle.pem
@@ -412,9 +340,7 @@ yaddnsc run
 
 ## 以服务方式运行
 
-若在 CMake 配置阶段检测到 systemd 开发文件，则会安装相应的 systemd 单元；Debian 和
-RPM 软件包始终包含该单元。单元在启动前校验配置，失败时自动重启，日志输出至 journal，并以
-动态分配的用户在受限权限下运行。
+若在 CMake 配置阶段检测到 systemd 开发文件，则会安装相应的 systemd 单元；Debian 和 RPM 软件包始终包含该单元。单元在启动前校验配置，失败时自动重启，日志输出至 journal，并以动态分配的用户在受限权限下运行。
 
 ```bash
 yaddnsc config test -c /etc/yaddnsc/config.json
@@ -424,14 +350,11 @@ sudo systemctl status yaddnsc
 journalctl -u yaddnsc
 ```
 
-单元默认读取 `/etc/yaddnsc/config.json`。如需使用其他路径，可在可选环境文件
-`/etc/yaddnsc/default/yaddnsc` 中设置 `YADDNSC_CONFIG`。由于服务以动态用户运行，
-配置文件须对服务可读，同时仍应拒绝无关账户访问。
+单元默认读取 `/etc/yaddnsc/config.json`。如需使用其他路径，可在可选环境文件 `/etc/yaddnsc/default/yaddnsc` 中设置 `YADDNSC_CONFIG`。由于服务以动态用户运行，配置文件须对服务可读，同时仍应拒绝无关账户访问。
 
 ### Alpine 上的 OpenRC
 
-可选的 `yaddnsc-openrc` 软件包会安装 OpenRC 服务，配置文件路径由
-`/etc/conf.d/yaddnsc` 指定。
+可选的 `yaddnsc-openrc` 软件包会安装 OpenRC 服务，配置文件路径由 `/etc/conf.d/yaddnsc` 指定。
 
 ```bash
 sudo rc-update add yaddnsc default

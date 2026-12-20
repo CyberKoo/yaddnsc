@@ -13,12 +13,7 @@ These rules apply to first-party C++ code. C ABI declarations and adapters **mus
 | Infrastructure / adapters | System and third-party APIs adapted to internal contracts; platform-specific code isolated here. |
 | Public SDK / plugins | Only public SDK/util headers; no host-internal dependencies or C++ objects, STL containers, or exceptions crossing the plugin C ABI. |
 
-Application code **may** use a coroutine runtime's public task, group, waiting,
-time-value and cancellation APIs. It **must not** reach implicit runtime
-context, loop or clock implementation objects, coroutine frames or wait
-registrations; runtime internals stay runtime-internal. Composition owns loop
-creation and the run entry point. The boundary, and the headers it admits, are
-described in [Architecture](../docs/coroutine.md#coroutine-api-boundary).
+Application code **may** use a coroutine runtime's public task, group, waiting, time-value and cancellation APIs. It **must not** reach implicit runtime context, loop or clock implementation objects, coroutine frames or wait registrations; runtime internals stay runtime-internal. Composition owns loop creation and the run entry point. The boundary, and the headers it admits, are described in [Architecture](../docs/coroutine.md#coroutine-api-boundary).
 
 The include-level parts of these boundaries are checked by the `architecture_guard` test, registered with CTest and run in CI. It is a textual include/pattern check, not a full analysis: passing it is necessary, not sufficient, for the boundaries above.
 
