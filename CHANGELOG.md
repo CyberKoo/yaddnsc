@@ -7,7 +7,7 @@ than repeat it. The plugin C ABI stability promise is defined in that same
 document. Release bodies on GitHub Releases are copied from the matching
 section here.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-20
 
 ### Changed
 
@@ -22,6 +22,9 @@ section here.
   installation checks.
 - DEB container builds for Debian as well as Ubuntu.
 - Alpine APK packages with optional OpenRC integration and upgrade checks.
+- Pre-built Alpine-based `linux/amd64` and `linux/arm64` container images
+  published to Docker Hub (`cyberkoo/yaddnsc`) under version tags, `latest`,
+  and `nightly`.
 - A continuously updated `nightly` pre-release with x86_64 and AArch64 packages.
 - Stable GitHub releases now include DEB, RPM, and APK packages for x86_64 and
   AArch64, together with SHA-256 checksums.
@@ -30,6 +33,13 @@ section here.
 
 - Development binaries built from detached checkouts without branch or tag refs
   now embed the commit hash instead of an empty version suffix.
+- Plugin loading now contains exceptions thrown by `get_descriptor` and reports
+  them as contract violations instead of letting them escape the loader.
+- Driver library paths containing embedded NUL bytes are now rejected during
+  loading.
+- Asynchronous plugin destruction that finishes without a completion result is
+  now treated as a fatal cleanup failure, preventing premature release of plugin
+  resources.
 
 ## [1.1.0] - 2026-11-21
 
