@@ -17,7 +17,7 @@ Supported current toolchains are CMake 3.28+, a 64-bit target, C++23-capable GCC
 
 ### Build options
 
-The cache variables below are defined in `cmake/ProjectSetup.cmake` and the packaging modules; `YADDNSC_BUILD_DOCS` and `YADDNSC_IWYU` are defined beside the features they gate (see [Documentation](#documentation) and [Include hygiene](ci.md#include-hygiene)).
+The cache variables below are defined in `cmake/ProjectSetup.cmake` and the packaging modules; `YADDNSC_BUILD_DOCS` is defined beside the feature it gates (see [Documentation](#documentation)).
 
 - `YADDNSC_BUILD_TESTS` (default `OFF`) adds `test/` and enables CTest;
 - `YADDNSC_DEVELOPMENT` (default `ON`) embeds `git describe` version info in the binary, falling back to the commit hash when no branch or tag ref is available; `OFF` forces `RELEASE`;
@@ -64,7 +64,7 @@ The root `CMakeLists.txt` orchestrates the build. Edit the module under `cmake/`
 
 1. `ProjectSetup.cmake` — C++ compilation environment, feature detection, user options, version information, sanitizers, and `GNUInstallDirs`. C++ module scanning is disabled because no project target uses modules; feature checks therefore do not require standard-library module metadata.
 2. `Dependencies.cmake` — third-party dependencies and wrapper targets. When tests are enabled, `test/Dependencies.cmake` then loads GoogleTest and Google Benchmark before first-party build configuration.
-3. `BuildOptions.cmake` — fmt, warnings, build_options, and internal_headers interface targets, the production-module helper, and first-party clang-tidy/IWYU activation after all third-party targets have been created.
+3. `BuildOptions.cmake` — fmt, warnings, build_options, and internal_headers interface targets, the production-module helper, and first-party clang-tidy activation after all third-party targets have been created.
 4. `ProductionTargets.cmake` — all production modules, explicit source lists, and their dependency graph, using the shared interfaces and helper.
 5. `Executable.cmake` — main executable linking, sanitizer application, Release stripping, and IPO.
 6. `PluginSdk.cmake` — SDK/XML/crypto handling and C ABI checks, which are built regardless of `YADDNSC_BUILD_TESTS`.

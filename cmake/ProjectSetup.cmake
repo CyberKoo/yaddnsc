@@ -14,7 +14,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 
 include(ClangTidy)
-include(IWYU)
 
 # Default to Debug for developer experience (debug symbols, sanitizers).
 # Use -DCMAKE_BUILD_TYPE=Release for optimized production builds.

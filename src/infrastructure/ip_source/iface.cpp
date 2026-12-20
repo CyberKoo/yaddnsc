@@ -11,8 +11,6 @@
 #include <utility>
 #include <vector>  // IWYU pragma: keep — std::erase_if overload for std::vector lives here; clangd sees no spelled use
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
-
 #include <expected>
 
 #include "coro/cancelled.h"
@@ -22,7 +20,6 @@
 #include "domain/network/inet_address.h"
 #include "infrastructure/ip_source/iface_util.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace ipsource {
 

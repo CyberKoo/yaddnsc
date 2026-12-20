@@ -3,7 +3,6 @@
 #include <cstdlib>
 #include <exception>
 #include <expected>
-#include <functional>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <memory>
 #include <optional>
 #include <span>
@@ -23,18 +22,14 @@
 #include "coro/run.hpp"
 #include "coro/stop_signals.h"
 #include "coro/task.hpp"
-#include "domain/config/dns_config.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "domain/config/runtime_config.h"
-#include "domain/error/error.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "infrastructure/config/config_exception.h"
 #include "infrastructure/dns/resolver_adapter.h"
-#include "infrastructure/http/types.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "infrastructure/ip_source/adapter.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/logging/async_logging.h"
 #include "infrastructure/logging/level_mapping.h"
 #include "infrastructure/logging/spdlog_logger.h"
-#include "infrastructure/plugin/driver_catalog.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "infrastructure/plugin/driver_gateway.h"
 #include "support/exception.h"
 

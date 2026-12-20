@@ -4,7 +4,6 @@
 
 #include "transport.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <expected>
 #include <optional>
 #include <string>
@@ -19,8 +18,6 @@
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
 #include "support/fmt.hpp"
-
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace http {
 namespace {

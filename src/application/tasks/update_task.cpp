@@ -5,7 +5,6 @@
 #include "update_task.h"
 
 #include <chrono>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <exception>  // IWYU pragma: keep — std::exception is caught below
 #include <expected>
 #include <new>
@@ -32,7 +31,6 @@
 #include "domain/update/update_decision.h"
 #include "domain/update/update_task.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace app {
 

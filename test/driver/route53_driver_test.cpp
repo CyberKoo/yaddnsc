@@ -22,9 +22,6 @@
 #include <string_view>
 #include <vector>
 
-// C++ TUs use <cstdint>; IWYU suggests the C twin for UINT16_C.
-// IWYU pragma: no_include <stdint.h>
-
 #include <glaze/glaze.hpp>
 #include <glaze/json/generic_fwd.hpp>
 #include <gtest/gtest.h>

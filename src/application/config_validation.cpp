@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <expected>
 #include <set>
 #include <string>
@@ -20,7 +19,6 @@
 #include "domain/error/error.h"
 #include "domain/fqdn.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace app {
 

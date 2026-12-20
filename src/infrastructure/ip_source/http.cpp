@@ -4,7 +4,6 @@
 
 #include "http.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <expected>
 #include <optional>
 #include <string>
@@ -21,7 +20,6 @@
 #include "infrastructure/http/client.h"
 #include "infrastructure/http/error.h"
 #include "infrastructure/network/transport/options.h"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace ipsource {
 

@@ -37,16 +37,13 @@ if (YADDNSC_USE_SYSTEM_SPDLOG AND fmt_VERSION VERSION_LESS 10)
 endif ()
 
 # ---------------------------------------------------------------------------
-# Static analysis (cmake/ClangTidy.cmake and cmake/IWYU.cmake). Enabled only
-# after every bundled dependency target, including test-only dependencies, has
-# been created. First-party targets created below inherit both checks;
-# third-party translation units never do.
+# Static analysis (cmake/ClangTidy.cmake). Enabled only after every bundled
+# dependency target, including test-only dependencies, has been created.
+# First-party targets created below inherit the check; third-party translation
+# units never do.
 # ---------------------------------------------------------------------------
 if (YADDNSC_CLANG_TIDY_COMMAND)
   set(CMAKE_CXX_CLANG_TIDY ${YADDNSC_CLANG_TIDY_COMMAND})
-endif ()
-if (YADDNSC_IWYU_COMMAND)
-  set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE ${YADDNSC_IWYU_COMMAND})
 endif ()
 
 # ---------------------------------------------------------------------------

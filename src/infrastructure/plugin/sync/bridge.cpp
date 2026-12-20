@@ -7,7 +7,6 @@
 #include <atomic>
 #include <chrono>
 #include <compare>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <exception>
 #include <expected>
 #include <functional>
@@ -15,13 +14,11 @@
 #include <ratio>
 #include <string>
 #include <string_view>
-#include <type_traits>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <utility>
 #include <vector>
 
 #include <spdlog/spdlog.h>
 #include <yaddnsc/sdk/driver_abi.h>
-#include <yaddnsc/util/format.hpp>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 #include "coro/cancel_scope.h"
 #include "coro/cancelled.h"

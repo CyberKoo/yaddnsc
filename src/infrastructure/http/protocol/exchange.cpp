@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -30,7 +29,6 @@
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace http::protocol {
 

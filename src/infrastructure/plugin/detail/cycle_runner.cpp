@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <cassert>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <exception>
 #include <memory>
 #include <optional>

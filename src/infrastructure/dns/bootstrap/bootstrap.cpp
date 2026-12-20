@@ -5,7 +5,6 @@
 #include "bootstrap.h"
 
 #include <algorithm>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -13,7 +12,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <utility>
 #include <vector>
 
@@ -38,7 +36,6 @@
 #include "support/fmt.hpp"
 #include "support/redact.hpp"
 #include "support/util/random.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace dns {
 

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <compare>  // IWYU pragma: keep — sort comparator's operator< is attributed to <compare> by IWYU; clangd does not
 #include <expected>
 #include <optional>
 #include <random>

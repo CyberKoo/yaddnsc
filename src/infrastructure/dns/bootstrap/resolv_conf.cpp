@@ -5,7 +5,6 @@
 #include "resolv_conf.h"
 
 #include <fstream>
-#include <optional>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <sstream>
 #include <string>
 #include <string_view>

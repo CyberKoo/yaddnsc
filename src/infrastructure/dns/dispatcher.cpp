@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -14,7 +13,6 @@
 #include <map>
 #include <new>
 #include <optional>
-#include <ratio>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -29,7 +27,6 @@
 #include "coro/cancelled.h"
 #include "coro/nursery.hpp"
 #include "coro/scope.hpp"
-#include "coro/scope_outcome.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "coro/sleep.hpp"
 #include "coro/with_nursery.hpp"
 #include "domain/error/dns_error.h"
@@ -42,7 +39,6 @@
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
 #include "support/util/random_engine.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace domain {
 enum class RecordKind;

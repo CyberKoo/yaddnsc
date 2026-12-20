@@ -9,7 +9,6 @@
 #include <cerrno>
 #include <chrono>
 #include <climits>
-#include <compare>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <coroutine>
 #include <cstring>  // IWYU pragma: keep — clang resolves std::strerror transitively, GCC does not
 #include <ctime>    // timespec / nanosleep (POSIX names, provided in the global namespace)

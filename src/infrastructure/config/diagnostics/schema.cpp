@@ -3,7 +3,6 @@
 #include <glaze/glaze.hpp>
 #include <glaze/json/generic_fwd.hpp>
 #include <algorithm>
-#include <ranges>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <string>
 #include <string_view>
 #include <utility>

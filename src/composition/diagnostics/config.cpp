@@ -1,6 +1,5 @@
 #include "config.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <exception>
 #include <memory>
 #include <optional>
@@ -13,16 +12,13 @@
 #include "coro/run.hpp"
 #include "coro/task.hpp"
 #include "coro/with_nursery.hpp"
-#include "domain/config/dns_config.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "domain/config/runtime_config.h"
-#include "domain/error/error.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/config_exception.h"
 #include "infrastructure/config/redaction.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/logging/spdlog_logger.h"
 #include "infrastructure/plugin/driver_catalog.h"
-#include "infrastructure/plugin/driver_gateway.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "support/exception.h"
 
 namespace coro {

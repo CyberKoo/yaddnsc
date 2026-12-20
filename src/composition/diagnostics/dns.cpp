@@ -1,7 +1,6 @@
 #include "dns.h"
 
 #include <chrono>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <string>
 #include <vector>
 

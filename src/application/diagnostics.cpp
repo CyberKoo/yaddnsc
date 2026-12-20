@@ -1,7 +1,6 @@
 #include "diagnostics.h"
 
 #include <chrono>
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <expected>
 #include <string>
 #include <utility>
@@ -13,7 +12,6 @@
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace app {
 

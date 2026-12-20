@@ -5,7 +5,6 @@
 
 #include "adapter.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <exception>  // IWYU pragma: keep — std::exception is caught below
 #include <expected>
 #include <new>

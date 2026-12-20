@@ -4,7 +4,6 @@
 
 #include "stream.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <csignal>
 #include <expected>
 #include <limits>

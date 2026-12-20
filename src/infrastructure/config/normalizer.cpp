@@ -3,7 +3,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <string_view>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <vector>
 
 #include <glaze/glaze.hpp>

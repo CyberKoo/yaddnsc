@@ -397,7 +397,7 @@ jobs:
           key: cpm-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake', 'test/Dependencies.cmake') }}
           restore-keys: cpm-${{ runner.os }}-
       - name: Install dependencies
-        run: sudo apt update && sudo apt install -y clang clang-tidy iwyu lld libc++-dev libc++abi-dev ninja-build libssl-dev zlib1g-dev pkg-config
+        run: sudo apt update && sudo apt install -y clang clang-tidy lld libc++-dev libc++abi-dev ninja-build libssl-dev zlib1g-dev pkg-config
       - name: Configure
         run: >-
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DYADDNSC_BUILD_TESTS=ON

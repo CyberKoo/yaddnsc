@@ -14,7 +14,6 @@
 #include <spdlog/spdlog.h>
 
 #include "coro/loop.h"
-#include "domain/config/dns_config.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "domain/error/error.h"
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/config_exception.h"
@@ -22,7 +21,6 @@
 #include "infrastructure/config/static_validator.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
-#include "infrastructure/dns/dispatcher.h"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include "infrastructure/dns/factory.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"

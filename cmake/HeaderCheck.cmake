@@ -34,9 +34,6 @@ foreach(header IN LISTS YADDNSC_HEADER_CHECK_FILES)
 endforeach()
 
 add_library(yaddnsc_header_checks OBJECT ${YADDNSC_HEADER_CHECK_SOURCES})
-# The generated TUs are intentionally include-only; IWYU would flag the sole
-# include as unused. Self-containment is this target's only job.
-set_target_properties(yaddnsc_header_checks PROPERTIES CXX_INCLUDE_WHAT_YOU_USE "")
 target_link_libraries(yaddnsc_header_checks PRIVATE
     yaddnsc_warnings
     yaddnsc_build_options

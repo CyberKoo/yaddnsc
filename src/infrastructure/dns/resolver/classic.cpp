@@ -4,7 +4,6 @@
 
 #include "classic.h"
 
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <expected>
 #include <new>
 #include <span>
@@ -22,7 +21,6 @@
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
 #include "support/util/random.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 namespace dns {
 

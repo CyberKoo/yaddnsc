@@ -6,12 +6,9 @@
 
 #include <algorithm>
 #include <chrono>
-#include <compare>    // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
-#include <coroutine>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 #include <exception>
 #include <expected>
 #include <optional>
-#include <string>  // IWYU pragma: keep — IWYU attributes coroutine lowering here; clangd does not
 
 #include "application/log_macros.h"
 #include "application/services.h"
