@@ -247,7 +247,7 @@ public:
         if (!handle_) {
             throw std::logic_error("await requires a valid task");
         }
-        assert(parent.promise().exec != nullptr && "task must be awaited inside coro::run");
+        static_cast<void>(require_execution(parent.promise()));
         TaskAccess::start_inline(*this, parent.promise());
     }
 

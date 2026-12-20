@@ -190,7 +190,7 @@ private:
     void admit_offload(detail::OffloadAdmission& admission);
     void cancel_offload(detail::OffloadAdmission& admission) noexcept;
     void dispatch_offloads() noexcept;
-    void submit_offload(std::function<void()> job);
+    void submit_offload(void (*fn)(void*) noexcept, void* owner);
 
     /// Arm `timer` to fire `action(context)` at `deadline`. Allocates (heap
     /// growth), so it may throw std::bad_alloc; in that case the timer is not
@@ -321,8 +321,7 @@ private:
     /// and drain paths can never observe torn flag/counter state.
     /// dispatch_offloads() and all queue links below run on the loop thread.
     std::atomic<std::size_t> offload_pending_{0};
-    detail::OffloadAdmission* offload_head_ = nullptr;
-    detail::OffloadAdmission* offload_tail_ = nullptr;
+    detail::IntrusiveList<detail::OffloadAdmission> offload_queue_;
 
     TraceSink trace_sink_ = nullptr;
     void* trace_context_ = nullptr;

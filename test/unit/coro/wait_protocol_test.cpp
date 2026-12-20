@@ -354,21 +354,32 @@ TEST(CoroWaitProtocol, JoinedCancellation_WaitsForWorkerAndCallableDestruction) 
 
 TEST(CoroWaitProtocol, AdmitOffload_ImmediateSubmissionClearsAdmissionJobAndBreaksSelfLease) {
     coro::Loop loop;
-    auto state = std::make_shared<coro::detail::OffloadSlot>();
-    const std::weak_ptr<coro::detail::OffloadSlot> weak = state;
+    struct LeaseSlot : coro::detail::OffloadSlot {
+        std::atomic<bool>* ran = nullptr;
+    };
+    auto state = std::make_shared<LeaseSlot>();
+    const std::weak_ptr<LeaseSlot> weak = state;
     std::atomic<bool> ran{false};
+    state->ran = &ran;
+    state->admission_lease = state;
+    state->admission.owner = state.get();
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
     state->admission.failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
-    state->admission.job = [shared = state, &ran]() noexcept {
-        if (shared != nullptr) {
-            ran.store(true, std::memory_order_release);
+    state->admission.run = [](void* owner) noexcept {
+        auto* slot = static_cast<LeaseSlot*>(owner);
+        auto lease = std::move(slot->admission_lease);
+        if (lease != nullptr) {
+            slot->ran->store(true, std::memory_order_release);
         }
+    };
+    state->admission.release = [](void* owner) noexcept {
+        auto* slot = static_cast<LeaseSlot*>(owner);
+        slot->admission_lease.reset();
     };
     coro::detail::LoopAccess::admit_offload(loop, state->admission);
     EXPECT_TRUE(state->admission.submitted);
-    // Must not rely on std::function moved-from state: libc++ SBO move can keep
-    // a target clone alive unless admission.job is explicitly cleared.
-    EXPECT_FALSE(static_cast<bool>(state->admission.job));
+    EXPECT_EQ(state->admission.run, nullptr);
+    EXPECT_EQ(state->admission.release, nullptr);
     state.reset();
     coro::run(loop, []() -> coro::Task<void> { co_return; }());
     EXPECT_TRUE(ran.load(std::memory_order_acquire));

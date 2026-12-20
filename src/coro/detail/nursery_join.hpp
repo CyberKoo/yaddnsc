@@ -50,27 +50,26 @@ public:
     /// never consumes the result and never cancels the producer.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& waiter = handle.promise();
-        assert(waiter.exec != nullptr && "Handle must be awaited inside coro::run");
-        scope_ = waiter.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        scope_ = record.scope();
         if (scope_ != nullptr) {
             scope_->throw_if_cancelled();
         }
         if (entry_ == nullptr || entry_->owner == nullptr || !entry_->available()) {
             throw std::logic_error("Handle requires an unclaimed child result");
         }
-        entry_->owner->validate_consumer(*waiter.exec);
-        if (!entry_->result()->reserve()) {
+        entry_->owner->validate_consumer(record);
+        if (!entry_->owner->reserve_entry(*entry_)) {
             throw std::logic_error("Handle result is already reserved");
         }
         reserved_ = true;
         // A reservation change may release a next<T>() waiter that is looking for
         // this very child.
-        entry_->owner->wake_next(entry_->type_tag);
+        entry_->owner->wake_next(entry_->channel);
         if (entry_->result()->ready()) {
             return false;
         }
-        wait_.begin(*waiter.exec);
+        wait_.begin(record);
         entry_->join_waiter = &wait_;
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &JoinAwaiter<T>::on_cancel);
@@ -87,16 +86,22 @@ public:
         if (entry_->join_waiter == &wait_) {
             entry_->join_waiter = nullptr;
         }
-        entry_->result()->release_reservation();
+        if (entry_->owner != nullptr) {
+            entry_->owner->release_entry_reservation(*entry_);
+        } else {
+            entry_->result()->release_reservation();
+        }
         reserved_ = false;
         if (entry_->owner != nullptr) {
-            entry_->owner->wake_next(entry_->type_tag);
+            entry_->owner->wake_next(entry_->channel);
         }
     }
 
     T await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         if (scope_ != nullptr && scope_->cancelled()) {
             release();
             scope_->throw_if_cancelled();

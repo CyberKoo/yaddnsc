@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <coroutine>
+#include <exception>
 #include <stdexcept>
 #include <system_error>
 
@@ -46,18 +47,20 @@ public:
     /// it may throw before the frame is parked.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "fd readiness must be awaited inside coro::run");
-        loop_ = promise.exec->loop();
-        scope_ = promise.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        loop_ = record.loop();
+        scope_ = record.scope();
         assert(loop_ != nullptr && "wait_readable()/wait_writable() must be awaited inside coro::run");
+        if (loop_ == nullptr) {
+            std::terminate();
+        }
         if (fd_ < 0) {
             throw std::invalid_argument("fd wait requires an open descriptor");
         }
         if (scope_ != nullptr && scope_->cancelled()) {
             return false;
         }
-        wait_.begin(*promise.exec);
+        wait_.begin(record);
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &FdAwaiter::on_cancel);
         }
@@ -84,8 +87,10 @@ public:
     /// std::errc::bad_file_descriptor, so every failure of this wait arrives
     /// through the same error_code channel.
     [[nodiscard]] std::error_code await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         LoopAccess::remove_fd(*loop_, entry_);
         if (scope_ != nullptr) {
             scope_->throw_if_cancelled();

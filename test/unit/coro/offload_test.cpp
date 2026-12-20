@@ -618,17 +618,26 @@ TEST(Offload, Admission_FifoSurvivesRunningCancellationAndHoldsCapacityUntilActu
                 while (!started.load()) {
                     co_await coro::checkpoint();
                 }
+                struct QueuedWork {
+                    std::atomic<bool>* release = nullptr;
+                    std::vector<int>* order = nullptr;
+                    int index = 0;
+                };
+                std::array<QueuedWork, 3> work{};
                 std::array<coro::detail::OffloadAdmission, 3> queued;
                 for (std::size_t i = 0; i < queued.size(); ++i) {
+                    work[i] = QueuedWork{&release, &order, static_cast<int>(i)};
+                    queued[i].owner = &work[i];
                     // Fixed callback signature; failure is fatal in this test.
                     // NOLINTNEXTLINE(performance-unnecessary-value-param)
                     queued[i].failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
-                    queued[i].job = [&, i] {
-                        EXPECT_TRUE(release.load());
-                        order.push_back(static_cast<int>(i));
+                    queued[i].run = [](void* owner) noexcept {
+                        auto& item = *static_cast<QueuedWork*>(owner);
+                        EXPECT_TRUE(item.release->load());
+                        item.order->push_back(item.index);
                     };
                     coro::detail::LoopAccess::admit_offload(loop, queued[i]);
-                    EXPECT_TRUE(queued[i].linked);
+                    EXPECT_TRUE(queued[i].linked());
                     EXPECT_FALSE(queued[i].submitted);
                 }
                 running_scope->cancel();
@@ -639,7 +648,7 @@ TEST(Offload, Admission_FifoSurvivesRunningCancellationAndHoldsCapacityUntilActu
                 }
                 EXPECT_EQ(caller_finished, !joined);
                 for (const auto& admission : queued) {
-                    EXPECT_TRUE(admission.linked);
+                    EXPECT_TRUE(admission.linked());
                     EXPECT_FALSE(admission.submitted);
                 }
                 release.store(true);

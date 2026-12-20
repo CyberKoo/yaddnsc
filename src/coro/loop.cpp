@@ -149,7 +149,10 @@ public:
     /// Fire-and-forget: the job reports back through its embedded completion
     /// node and the wrapper's accounting flag, so the pool never holds a
     /// result slot and never refuses work.
-    void submit(std::function<void()> job) { pool_.detach_task(std::move(job)); }
+    template<typename F>
+    void submit(F&& job) {
+        pool_.detach_task(std::forward<F>(job));
+    }
 
     [[nodiscard]] unsigned workers() const { return static_cast<unsigned>(pool_.get_thread_count()); }
 
@@ -173,8 +176,8 @@ Loop::~Loop() noexcept {
     if (running_ || reaping_) {
         std::terminate();
     }
-    assert(offload_head_ == nullptr && offload_tail_ == nullptr && "destroying loop with live admission waiters");
-    if (offload_head_ != nullptr || offload_tail_ != nullptr) {
+    assert(offload_queue_.empty() && "destroying loop with live admission waiters");
+    if (!offload_queue_.empty()) {
         std::terminate();
     }
     // A started frame may only be destroyed by the reap transaction, and the
@@ -316,8 +319,7 @@ std::size_t Loop::drain_ready() {
 
 bool Loop::session_complete() const noexcept {
     return execution_registry_.empty() && execution_ready_.empty() && reap_candidates_.empty() &&
-           offload_head_ == nullptr && offload_tail_ == nullptr &&
-           offload_pending_.load(std::memory_order_acquire) == 0 &&
+           offload_queue_.empty() && offload_pending_.load(std::memory_order_acquire) == 0 &&
            inbox_head_.load(std::memory_order_acquire) == nullptr;
 }
 
@@ -370,45 +372,33 @@ void Loop::drain_inbox() {
 }
 
 void Loop::cancel_offload(detail::OffloadAdmission& admission) noexcept {
-    if (admission.linked) {
-        if (admission.prev != nullptr) {
-            admission.prev->next = admission.next;
-        } else {
-            offload_head_ = admission.next;
-        }
-        if (admission.next != nullptr) {
-            admission.next->prev = admission.prev;
-        } else {
-            offload_tail_ = admission.prev;
-        }
-        admission.linked = false;
-        admission.next = nullptr;
-        admission.prev = nullptr;
+    admission.hook.unlink();
+    admission.run = nullptr;
+    if (auto release = std::exchange(admission.release, nullptr); release != nullptr) {
+        release(admission.owner);
     }
-    admission.job = {};
 }
 
 void Loop::admit_offload(detail::OffloadAdmission& admission) {
-    if (!admission.job || admission.failed == nullptr) {
+    if (admission.run == nullptr || admission.failed == nullptr) {
         throw std::logic_error("offload admission requires a job and failure completion");
     }
     const unsigned capacity = offload_workers();
-    if (offload_pending_ < capacity && offload_head_ == nullptr) {
-        // Explicitly clear the moved-from std::function: libc++ SBO moves may
-        // clone the target and leave a self-owning shared_ptr lease behind.
-        auto job = std::exchange(admission.job, {});
-        submit_offload(std::move(job));
+    if (offload_pending_ < capacity && offload_queue_.empty()) {
+        auto fn = std::exchange(admission.run, nullptr);
+        auto release = std::exchange(admission.release, nullptr);
+        try {
+            submit_offload(fn, admission.owner);
+        } catch (...) {
+            if (release != nullptr) {
+                release(admission.owner);
+            }
+            throw;
+        }
         admission.submitted = true;
         return;
     }
-    admission.prev = offload_tail_;
-    if (offload_tail_ != nullptr) {
-        offload_tail_->next = &admission;
-    } else {
-        offload_head_ = &admission;
-    }
-    offload_tail_ = &admission;
-    admission.linked = true;
+    offload_queue_.push_back(admission.hook);
 }
 
 void Loop::dispatch_offloads() noexcept {
@@ -416,21 +406,24 @@ void Loop::dispatch_offloads() noexcept {
     if (!pool_) {
         std::terminate();
     }
-    while (offload_head_ != nullptr && offload_pending_ < pool_->workers()) {
-        auto& admission = *offload_head_;
-        auto job = std::exchange(admission.job, {});
-        cancel_offload(admission);
+    while (!offload_queue_.empty() && offload_pending_ < pool_->workers()) {
+        auto& admission = *offload_queue_.pop_front();
+        auto fn = std::exchange(admission.run, nullptr);
+        auto release = std::exchange(admission.release, nullptr);
         try {
-            submit_offload(std::move(job));
+            submit_offload(fn, admission.owner);
             admission.submitted = true;
         } catch (...) {
+            if (release != nullptr) {
+                release(admission.owner);
+            }
             // The awaiter still owns admission; failures complete it on the loop.
             admission.failed(admission.owner, std::current_exception());
         }
     }
 }
 
-void Loop::submit_offload(std::function<void()> job) {
+void Loop::submit_offload(void (*fn)(void*) noexcept, void* owner) {
     if (!pool_) {
         pool_ = std::make_unique<Pool>(pool_workers_);
         CORO_TRACE("Created offload pool with {} worker(s)", pool_workers_);
@@ -441,9 +434,8 @@ void Loop::submit_offload(std::function<void()> job) {
         // The countdown is the only cross-thread completion state: the loop
         // re-evaluates queued admissions every iteration, so no flag or store
         // ordering between two atomics can strand a dispatch.
-        pool_->submit([this, job = std::move(job)]() mutable {
-            job();
-            job = {};  // release user/shared captures promptly after the run
+        pool_->submit([this, fn, owner]() noexcept {
+            fn(owner);
             offload_pending_.fetch_sub(1, std::memory_order_release);
             wake();
         });
@@ -502,7 +494,7 @@ void Loop::run() {
         // Worker completions free slots without any flag or callback: queued
         // admissions are re-dispatched every iteration, ahead of the ready
         // queue. An empty queue makes this a single pointer test.
-        if (offload_head_ != nullptr) {
+        if (!offload_queue_.empty()) {
             dispatch_offloads();
         }
         // An empty timer heap has no deadline to observe. When timers exist,

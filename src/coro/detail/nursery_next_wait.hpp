@@ -13,7 +13,6 @@
 
 #include "coro/cancel_scope.h"
 #include "coro/detail/execution_record.h"
-#include "coro/detail/nursery_claims.hpp"
 #include "coro/detail/nursery_state.hpp"
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_state.hpp"
@@ -40,8 +39,8 @@ public:
     NextAwaitable& operator=(NextAwaitable&&) = delete;
 
     ~NextAwaitable() noexcept {
-        assert(!linked && !wait_.subscribed() && "destroying an active next<T>() wait");
-        if (linked || wait_.subscribed()) {
+        assert(!hook.linked() && !wait_.subscribed() && "destroying an active next<T>() wait");
+        if (hook.linked() || wait_.subscribed()) {
             std::terminate();  // the nursery would keep a waiter pointer into freed storage
         }
     }
@@ -52,14 +51,9 @@ public:
 
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& waiter = handle.promise();
-        ExecutionRecord* record = waiter.exec;
-        assert(record != nullptr && "next<T>() requires a started caller");
-        if (record == nullptr) {
-            std::terminate();
-        }
-        state_->validate_consumer(*record);
-        scope_ = record->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        state_->validate_consumer(record);
+        scope_ = record.scope();
         if (scope_ != nullptr) {
             scope_->throw_if_cancelled();
         }
@@ -69,7 +63,7 @@ public:
         if (try_claim_or_exhaust()) {
             return false;
         }
-        wait_.begin(*record);
+        wait_.begin(record);
         state_->add_next_waiter(*this);
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &NextAwaitable::on_cancel);
@@ -79,8 +73,10 @@ public:
     }
 
     std::optional<Result<T>> await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         state_->remove_next_waiter(*this);
         if (scope_ != nullptr && scope_->cancelled()) {
             release_claim();

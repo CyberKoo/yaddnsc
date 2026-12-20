@@ -45,9 +45,8 @@ public:
     /// already-cancelled scope wins over a retained notification.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "notification wait must be awaited inside coro::run");
-        scope_ = promise.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        scope_ = record.scope();
         if (scope_ != nullptr && scope_->cancelled()) {
             return false;
         }
@@ -55,7 +54,7 @@ public:
             state_->pending = false;
             return false;
         }
-        wait_.begin(*promise.exec);
+        wait_.begin(record);
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &NotificationWaiter::on_cancel);
         }
@@ -68,8 +67,10 @@ public:
     /// notification — a cancelled wait leaves the pending notification for the
     /// next round — and only a completed round consumes it.
     void await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         state_->waiter = nullptr;
         if (scope_ != nullptr) {
             scope_->throw_if_cancelled();

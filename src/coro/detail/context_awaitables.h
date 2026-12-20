@@ -25,9 +25,8 @@ public:
 
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) noexcept {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "current_time() must be awaited inside coro::run");
-        now_ = promise.exec->loop()->now();
+        ExecutionRecord& record = require_execution(handle.promise());
+        now_ = record.loop()->now();
         return false;  // never actually suspends
     }
 
@@ -49,8 +48,8 @@ public:
     template<typename Promise>
     void await_suspend(std::coroutine_handle<Promise> handle) {
         PromiseBase& frame = handle.promise();
-        assert(frame.exec != nullptr && "checkpoint() must be awaited inside coro::run");
-        scope_ = frame.exec->scope();
+        ExecutionRecord& record = require_execution(frame);
+        scope_ = record.scope();
         if (scope_ != nullptr) {
             scope_->throw_if_cancelled();
         }
@@ -106,14 +105,16 @@ public:
 
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) noexcept {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "current_scope() must be awaited inside coro::run");
-        scope_ = promise.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        scope_ = record.scope();
         return false;  // never actually suspends
     }
 
     [[nodiscard]] CancelScope& await_resume() const noexcept {
         assert(scope_ != nullptr && "current_scope() must be awaited inside coro::run");
+        if (scope_ == nullptr) {
+            std::terminate();
+        }
         return *scope_;
     }
 

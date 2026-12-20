@@ -103,11 +103,8 @@ private:
     // Borrowed intrusive tree links; scopes remain owned by their frames.
     // Appending children preserves registration order during cancellation.
     CancelScope* parent_ = nullptr;
-    CancelScope* children_head_ = nullptr;
-    CancelScope* children_tail_ = nullptr;
-    // Neighbours may be const observer scopes; membership is bookkeeping.
-    mutable CancelScope* next_sibling_ = nullptr;
-    mutable CancelScope* prev_sibling_ = nullptr;
+    detail::IntrusiveList<CancelScope> children_;
+    detail::IntrusiveHook<CancelScope> sibling_hook_;
     // Cancellation subscriptions, owned by their subscribers. Popped one at a
     // time during cancellation: a callback may legally disarm others, so no
     // cursor may survive across it.

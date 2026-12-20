@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <coroutine>
+#include <exception>
 
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"
@@ -41,18 +42,20 @@ public:
     /// it may throw before the frame is parked.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "sleep must be awaited inside coro::run");
-        loop_ = promise.exec->loop();
-        scope_ = promise.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        loop_ = record.loop();
+        scope_ = record.scope();
         assert(loop_ != nullptr && "sleep_for()/sleep_until() must be awaited inside coro::run");
+        if (loop_ == nullptr) {
+            std::terminate();
+        }
         const TimePoint deadline = relative_ ? saturated_deadline(loop_->now(), delay_) : deadline_;
         if (scope_ != nullptr && scope_->cancelled()) {
             return false;
         }
         // A due sleep still yields to the loop: it queues the resume and parks,
         // rather than continuing inline.
-        wait_.begin(*promise.exec);
+        wait_.begin(record);
         if (deadline <= loop_->now()) {
             wait_.event_ready();
             wait_.commit_suspend();
@@ -76,8 +79,10 @@ public:
     /// Returns nothing on a completed sleep, `coro::Cancelled` when the
     /// scope cancelled the wait. Cancellation throws `Cancelled`.
     void await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         if (armed_) {
             LoopAccess::remove_timer(*loop_, timer_);
             armed_ = false;

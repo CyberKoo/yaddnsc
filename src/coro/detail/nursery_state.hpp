@@ -1,9 +1,7 @@
 // Coroutine runtime — scope-owned child entries and the nursery's bookkeeping.
 //
-// Two concerns that used to live here now have their own detail headers, both
-// above this one because they are NurseryState members or need it complete:
-// the by-type completion registry behind next<T>() in detail/nursery_claims.hpp
-// and the Handle reservation awaitable in detail/nursery_join.hpp.
+// The Handle reservation awaitable lives in detail/nursery_join.hpp, and the
+// next<T>() consumer awaitable lives in detail/nursery_next_wait.hpp.
 #ifndef YADDNSC_CORO_DETAIL_NURSERY_STATE_HPP
 #define YADDNSC_CORO_DETAIL_NURSERY_STATE_HPP
 
@@ -13,12 +11,14 @@
 #include <exception>
 #include <memory>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"
 #include "coro/detail/execution_record.h"
+#include "coro/detail/intrusive_list.hpp"
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_state.hpp"
 #include "coro/detail/wait_operation.h"
@@ -34,6 +34,7 @@ struct TypeTag {
 struct NurseryState;
 struct ChildEntryBase;
 struct NextWaiter;
+struct TypeChannel;
 
 /// One nursery child: its execution record and its result slot share a single
 /// allocation, so the frame's owner and its outcome live and die together.
@@ -43,7 +44,7 @@ struct NextWaiter;
 /// entry, so a Handle and the nursery's completion queue always agree on who owns
 /// the outcome.
 struct ChildEntryBase {
-    ChildEntryBase() = default;
+    ChildEntryBase() noexcept { completed_hook.bind(*this); }
 
     ChildEntryBase(const ChildEntryBase&) = delete;
     ChildEntryBase& operator=(const ChildEntryBase&) = delete;
@@ -56,16 +57,15 @@ struct ChildEntryBase {
     NurseryState* owner = nullptr;
     void (*clear_payload)(ChildEntryBase&) noexcept = nullptr;
     std::size_t index = 0;
-    /// Type identity for next<T>(); null for a discarded child.
-    const void* type_tag = nullptr;
+    /// Per-type channel in NurseryState::channels; null for a discarded child.
+    TypeChannel* channel = nullptr;
     /// The wait parked on this child's result, if any. Owned by the awaiting
     /// frame; the entry only borrows it between reservation and resume.
     WaitOperation* join_waiter = nullptr;
     /// Completion-queue membership, in retirement order.
-    ChildEntryBase* completed_next = nullptr;
-    ChildEntryBase* completed_prev = nullptr;
-    bool in_completed = false;
-    bool discard = false;
+    IntrusiveHook<ChildEntryBase> completed_hook;
+
+    [[nodiscard]] bool is_discard() const noexcept { return channel == nullptr; }
 
     [[nodiscard]] ResultStateBase* result() const noexcept { return record.result(); }
 
@@ -97,22 +97,36 @@ struct ChildEntry final : ChildEntryBase {
 /// One parked next<T>() waiter. The typed awaitable derives from this base so
 /// the nursery can satisfy a mixed-type waiter list without templates.
 struct NextWaiter {
-    NextWaiter() = default;
+    NextWaiter() noexcept { hook.bind(*this); }
 
     NextWaiter(const NextWaiter&) = delete;
     NextWaiter& operator=(const NextWaiter&) = delete;
     NextWaiter(NextWaiter&&) = delete;
     NextWaiter& operator=(NextWaiter&&) = delete;
 
-    NextWaiter* next = nullptr;
-    NextWaiter* prev = nullptr;
-    bool linked = false;
+    IntrusiveHook<NextWaiter> hook;
     const void* type_tag = nullptr;
     /// Claims a matching result or reports exhaustion. False means no claimable
     /// matching result remains but one may still become claimable — a live producer
     /// will publish, or a reserved result can be handed back — so without another
     /// event, later waiters of the same type cannot be satisfied either.
     bool (*try_satisfy)(NextWaiter&) noexcept = nullptr;
+};
+
+/// Per-type completion queue, waiter list, and O(1) availability counters.
+/// Stored in a node-based map so channel addresses remain stable across spawns.
+struct TypeChannel {
+    TypeChannel() noexcept = default;
+    TypeChannel(const TypeChannel&) = delete;
+    TypeChannel& operator=(const TypeChannel&) = delete;
+    TypeChannel(TypeChannel&&) = delete;
+    TypeChannel& operator=(TypeChannel&&) = delete;
+
+    IntrusiveList<ChildEntryBase> completed_list;
+    IntrusiveList<NextWaiter> next_waiters;
+    std::size_t unretired_available = 0;
+    std::size_t retired_available = 0;
+    std::size_t retired_reserved = 0;
 };
 
 /// Loop-thread lifetime token. A posted infrastructure callback must check this
@@ -154,21 +168,27 @@ struct NurseryState {
 
     /// Revoke every result before destroying any payload, which may reenter.
     void clear_results() noexcept {
-        assert(all_done() && next_head == nullptr && done_waiter == nullptr);
+        assert(all_done() && done_waiter == nullptr);
         close();
+        for (auto& [tag, ch] : channels) {
+            static_cast<void>(tag);
+            assert(ch.next_waiters.empty());
+            while (ch.completed_list.pop_front() != nullptr) {
+            }
+            ch.unretired_available = 0;
+            ch.retired_available = 0;
+            ch.retired_reserved = 0;
+        }
         for (auto& entry : children) {
             entry->result()->expire();
             entry->owner = nullptr;
-            entry->in_completed = false;
-            entry->completed_next = nullptr;
-            entry->completed_prev = nullptr;
+            entry->channel = nullptr;
         }
-        completed_head = nullptr;
-        completed_tail = nullptr;
         for (auto& entry : children) {
             entry->clear_payload(*entry);
         }
         children.clear();
+        channels.clear();
         retired_entry.reset();
     }
 
@@ -197,9 +217,7 @@ struct NurseryState {
     /// One slot is enough: the reaper retires one record at a time.
     std::shared_ptr<ChildEntryBase> retired_entry;
     std::shared_ptr<NurseryLifetime> lifetime = std::make_shared<NurseryLifetime>();
-    ChildEntryBase* completed_head = nullptr;
-    ChildEntryBase* completed_tail = nullptr;
-    NextWaiter* next_head = nullptr;
+    std::unordered_map<const void*, TypeChannel> channels;
     /// The single drain waiter: it resumes when the last child retires.
     WaitCore* done_waiter = nullptr;
     std::exception_ptr first_error;
@@ -212,12 +230,19 @@ struct NurseryState {
     template<typename T>
     std::shared_ptr<ChildEntry<T>> prepare_child(const void* tag) {
         auto entry = std::make_shared<ChildEntry<T>>();
+        TypeChannel* channel = nullptr;
+        if (tag != nullptr) {
+            channel = &channels[tag];
+        }
         entry->owner = this;
         entry->index = children.size();
-        entry->type_tag = tag;
+        entry->channel = channel;
         // push_back's geometric growth is still preparation: failure leaves no
         // activated child, while reserving size()+1 here would reallocate per spawn.
         children.push_back(std::move(entry));
+        if (channel != nullptr) {
+            ++channel->unretired_available;
+        }
         ++active_count;
         return std::static_pointer_cast<ChildEntry<T>>(children.back());
     }
@@ -232,96 +257,146 @@ struct NurseryState {
     /// waiters move only now, because only now may anyone consume the result.
     void child_retired(ChildEntryBase& entry) noexcept;
 
-    void wake_next(const void* tag) noexcept;
+    void wake_next(TypeChannel* ch) noexcept;
 
-    void unlink_completed(ChildEntryBase& entry) noexcept {
-        if (!entry.in_completed) {
-            return;
+    [[nodiscard]] TypeChannel* find_channel(const void* tag) noexcept {
+        if (tag == nullptr) {
+            return nullptr;
         }
-        if (entry.completed_prev != nullptr) {
-            entry.completed_prev->completed_next = entry.completed_next;
-        } else {
-            completed_head = entry.completed_next;
-        }
-        if (entry.completed_next != nullptr) {
-            entry.completed_next->completed_prev = entry.completed_prev;
-        } else {
-            completed_tail = entry.completed_prev;
-        }
-        entry.completed_next = nullptr;
-        entry.completed_prev = nullptr;
-        entry.in_completed = false;
+        auto it = channels.find(tag);
+        return it == channels.end() ? nullptr : &it->second;
     }
 
-    /// Append an entry to the completion queue in retirement order.
-    void link_completed(ChildEntryBase& entry) noexcept {
-        entry.completed_prev = completed_tail;
-        entry.in_completed = true;
-        if (completed_tail != nullptr) {
-            completed_tail->completed_next = &entry;
-        } else {
-            completed_head = &entry;
+    [[nodiscard]] const TypeChannel* find_channel(const void* tag) const noexcept {
+        if (tag == nullptr) {
+            return nullptr;
         }
-        completed_tail = &entry;
+        auto it = channels.find(tag);
+        return it == channels.end() ? nullptr : &it->second;
+    }
+
+    void unlink_completed(ChildEntryBase& entry) noexcept { entry.completed_hook.unlink(); }
+
+    /// Append a non-cancelled typed entry to its channel's completion queue.
+    void link_completed(ChildEntryBase& entry) noexcept {
+        if (entry.channel != nullptr && entry.result()->content() != ResultContent::CANCELLED) {
+            entry.channel->completed_list.push_back(entry.completed_hook);
+        }
+    }
+
+    /// Reserve an entry's result and keep its channel counters in sync.
+    [[nodiscard]] bool reserve_entry(ChildEntryBase& entry) noexcept {
+        if (!entry.result()->reserve()) {
+            return false;
+        }
+        if (entry.channel != nullptr) {
+            if (entry.record.phase() == ExecutionPhase::RETIRED) {
+                if (entry.result()->content() != ResultContent::CANCELLED) {
+                    assert(entry.channel->retired_available > 0);
+                    --entry.channel->retired_available;
+                    ++entry.channel->retired_reserved;
+                }
+            } else {
+                assert(entry.channel->unretired_available > 0);
+                --entry.channel->unretired_available;
+            }
+        }
+        return true;
+    }
+
+    /// Release an entry's reservation and keep its channel counters in sync.
+    void release_entry_reservation(ChildEntryBase& entry) noexcept {
+        entry.result()->release_reservation();
+        if (entry.channel != nullptr) {
+            if (entry.record.phase() == ExecutionPhase::RETIRED) {
+                if (entry.result()->content() != ResultContent::CANCELLED) {
+                    assert(entry.channel->retired_reserved > 0);
+                    --entry.channel->retired_reserved;
+                    ++entry.channel->retired_available;
+                }
+            } else {
+                ++entry.channel->unretired_available;
+            }
+        }
     }
 
     /// Claim the oldest completed child of type `tag`, in retirement order, and
     /// reserve its result for this consumer without changing its queue position.
-    /// A cancelled child has no value for next<T>(): it is unlinked but left
-    /// available for a Handle. Defined in detail/nursery_claims.hpp.
-    ChildEntryBase* claim_completed(const void* tag) noexcept;
+    /// Amortized O(1): checks the channel's retired_available count first and
+    /// only touches entries of type `tag`.
+    ChildEntryBase* claim_completed(const void* tag) noexcept {
+        TypeChannel* ch = find_channel(tag);
+        if (ch == nullptr || ch->retired_available == 0) {
+            return nullptr;
+        }
+        ChildEntryBase* entry = ch->completed_list.front();
+        while (entry != nullptr) {
+            ChildEntryBase* const next = entry->completed_hook.next();
+            if (entry->available() && reserve_entry(*entry)) {
+                return entry;
+            }
+            entry = next;
+        }
+        return nullptr;
+    }
 
     /// True while some matching result may still become claimable by a parked
     /// waiter, so that waiter stays parked instead of being told it is exhausted.
-    ///
-    /// Two things qualify: a live producer (its retirement wakes this list), and a
-    /// published result that another consumer currently *reserves* — a reservation
-    /// is handed back on cancellation and consumed otherwise, and both paths wake
-    /// this list again. Without the second case a waiter behind a claim would be
-    /// told `nullopt` while the very value it waited for was still in the
-    /// completion queue, and the release that followed could no longer reach it.
-    ///
-    /// A still-running child whose pending outcome a Handle already reserved stays
-    /// out of scope: it publishes nothing a next<T>() consumer could take, so it
-    /// must not keep a waiter parked on someone else's reservation. A retired
-    /// non-cancelled result reserved by a Handle is tracked here, because that
-    /// reservation can come back into the queue the same way; a retired cancelled
-    /// result is skipped by next<T>() even if released, so it never keeps a waiter
-    /// parked.
-    /// Defined in detail/nursery_claims.hpp.
-    [[nodiscard]] bool has_pending(const void* tag) const noexcept;
+    /// Strict O(1) via per-type channel counters.
+    [[nodiscard]] bool has_pending(const void* tag) const noexcept {
+        const TypeChannel* ch = find_channel(tag);
+        return ch != nullptr && (ch->unretired_available > 0 || ch->retired_reserved > 0);
+    }
 
     /// Return a reservation without changing the original publication order.
     /// Claimed entries stay linked until consumption, so no reinsertion is needed.
     /// Handing the reservation back makes the result claimable again, so the
     /// waiters that were told to keep waiting for it are woken here.
-    /// Defined in detail/nursery_claims.hpp.
-    void release_claim(ChildEntryBase& entry) noexcept;
+    void release_claim(ChildEntryBase& entry) noexcept {
+        if (entry.owner == nullptr) {
+            return;
+        }
+        if (entry.result()->consumption() == ResultConsumption::RESERVED) {
+            release_entry_reservation(entry);
+            wake_next(entry.channel);
+        }
+    }
 
-    /// Link a parked next<T>() waiter into the wait list, newest first.
-    /// Defined in detail/nursery_claims.hpp.
-    void add_next_waiter(NextWaiter& waiter) noexcept;
+    /// Link a parked next<T>() waiter into its type channel's wait list.
+    void add_next_waiter(NextWaiter& waiter) noexcept {
+        TypeChannel* ch = find_channel(waiter.type_tag);
+        assert(ch != nullptr && "parking next<T>() waiter requires an existing type channel");
+        if (ch == nullptr) {
+            std::terminate();
+        }
+        ch->next_waiters.push_front(waiter.hook);
+    }
 
     /// Unlink a waiter; idempotent, because a woken waiter leaves the list once
-    /// and its own cancellation leaves it again. Defined in detail/nursery_claims.hpp.
-    void remove_next_waiter(NextWaiter& waiter) noexcept;
+    /// and its own cancellation leaves it again.
+    void remove_next_waiter(NextWaiter& waiter) noexcept { waiter.hook.unlink(); }
 
     /// Drop a consumed entry from the nursery. The frame is already gone — the
     /// reap transaction destroyed it — so this only releases bookkeeping and the
     /// last handle on the entry's storage.
     void retire(ChildEntryBase& entry) noexcept {
         assert(entry.owner == this && "retiring an entry that is not owned here");
-        const void* const type_tag = entry.type_tag;
+        TypeChannel* const ch = entry.channel;
+        if (ch != nullptr && entry.result()->content() != ResultContent::CANCELLED) {
+            assert(ch->retired_reserved > 0);
+            --ch->retired_reserved;
+        }
         // The registry owns this entry through payload cleanup; erase_entry()
         // takes its index before dropping that owner and never touches it after.
         unlink_completed(entry);
         entry.owner = nullptr;
+        entry.channel = nullptr;
         entry.clear_payload(entry);
         erase_entry(entry);
         // The result a parked next<T>() waiter was waiting for is gone for good:
         // a consumed reservation can have been the last one, so its exhaustion
         // answer has to be delivered here instead of being waited on.
-        wake_next(type_tag);
+        wake_next(ch);
     }
 
     /// A discarded child has no consumer. Keep its storage alive through the
@@ -367,14 +442,14 @@ struct ConsumedEntry {
     }
 };
 
-inline void NurseryState::wake_next(const void* tag) noexcept {
-    if (tag == nullptr) {
+inline void NurseryState::wake_next(TypeChannel* ch) noexcept {
+    if (ch == nullptr) {
         return;
     }
-    NextWaiter* waiter = next_head;
+    NextWaiter* waiter = ch->next_waiters.front();
     while (waiter != nullptr) {
-        NextWaiter* const next = waiter->next;
-        if (waiter->type_tag == tag && waiter->try_satisfy != nullptr) {
+        NextWaiter* const next = waiter->hook.next();
+        if (waiter->try_satisfy != nullptr) {
             if (!waiter->try_satisfy(*waiter)) {
                 // No matching result is available, but a producer remains.
                 // No result became available: later waiters of this type fail too.
@@ -400,11 +475,24 @@ inline void NurseryState::child_retired(ChildEntryBase& entry) noexcept {
     // retirement, so this is the first safe point to drop it.
     retired_entry.reset();
     --active_count;
+    TypeChannel* const ch = entry.channel;
+    if (ch != nullptr) {
+        const auto consumption = entry.result()->consumption();
+        if (consumption == ResultConsumption::AVAILABLE) {
+            assert(ch->unretired_available > 0);
+            --ch->unretired_available;
+            if (entry.result()->content() != ResultContent::CANCELLED) {
+                ++ch->retired_available;
+            }
+        } else if (consumption == ResultConsumption::RESERVED &&
+                   entry.result()->content() != ResultContent::CANCELLED) {
+            ++ch->retired_reserved;
+        }
+    }
     if (WaitOperation* waiter = std::exchange(entry.join_waiter, nullptr); waiter != nullptr) {
         waiter->event_ready();
     }
-    const void* const type_tag = entry.type_tag;
-    if (entry.discard && !entry.failed()) {
+    if (entry.is_discard() && !entry.failed()) {
         // A discarded outcome nobody may claim: release its bookkeeping, but
         // keep the entry alive until the retirement callback has returned.
         retire_discard(entry);
@@ -412,7 +500,7 @@ inline void NurseryState::child_retired(ChildEntryBase& entry) noexcept {
         link_completed(entry);
         // A cancelled result still counts as retirement: typed waiters must
         // re-check and either claim the next result or report exhaustion.
-        wake_next(type_tag);
+        wake_next(ch);
     }
     if (done_waiter != nullptr && all_done()) {
         std::exchange(done_waiter, nullptr)->event_ready();
@@ -459,8 +547,10 @@ struct AllDoneAwaitable {
     }
 
     void await_resume() noexcept {
-        wait.begin_resume();
-        wait.finish();
+        if (wait.started()) {
+            wait.begin_resume();
+            wait.finish();
+        }
     }
 };
 

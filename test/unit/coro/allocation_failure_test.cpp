@@ -208,24 +208,27 @@ TEST(CoroAllocationFailure, ScopeCancellation_TraversesBranchesWithoutAllocating
     EXPECT_EQ(notifications, 4);
 }
 
-TEST(CoroAllocationFailure, offload_SubmissionAllocationThrows_RollsBackRealCapacity) {
+TEST(CoroAllocationFailure, offload_ImmediateSubmission_DoesNotAllocateOncePoolInitialized) {
     coro::Loop loop;
     loop.set_offload_workers(1);
     EXPECT_EQ(loop.offload_workers(), 1u);
     std::atomic<bool> ran{false};
     coro::detail::OffloadAdmission admission;
+    admission.owner = &ran;
     // The callback must match OffloadAdmission::failed's ownership signature.
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
-    admission.failed = [](void*, std::exception_ptr) noexcept {};
-    admission.job = [&] { ran.store(true); };
+    admission.failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
+    admission.run = [](void* owner) noexcept {
+        static_cast<std::atomic<bool>*>(owner)->store(true, std::memory_order_release);
+    };
     {
         const FailAllocation failure;
-        EXPECT_THROW(coro::detail::LoopAccess::admit_offload(loop, admission), std::bad_alloc);
+        EXPECT_NO_THROW(coro::detail::LoopAccess::admit_offload(loop, admission));
     }
-    EXPECT_FALSE(admission.submitted);
-    EXPECT_FALSE(admission.linked);
-    EXPECT_FALSE(ran.load());
+    EXPECT_TRUE(admission.submitted);
+    EXPECT_FALSE(admission.linked());
     EXPECT_EQ(coro::run(loop, coro::offload([] { return 42; })), 42);
+    EXPECT_TRUE(ran.load(std::memory_order_acquire));
 }
 
 TEST(CoroAllocationFailure, offload_PoolInitializationThrows_LaterAdmissionSucceeds) {
@@ -235,63 +238,53 @@ TEST(CoroAllocationFailure, offload_PoolInitializationThrows_LaterAdmissionSucce
     // The callback must match OffloadAdmission::failed's ownership signature.
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
     admission.failed = [](void*, std::exception_ptr) noexcept {};
-    admission.job = [] {};
+    admission.run = [](void*) noexcept {};
     {
         const FailAllocation failure;
         EXPECT_THROW(coro::detail::LoopAccess::admit_offload(loop, admission), std::bad_alloc);
     }
     EXPECT_FALSE(admission.submitted);
-    EXPECT_FALSE(admission.linked);
+    EXPECT_FALSE(admission.linked());
     EXPECT_EQ(coro::run(loop, coro::offload([] { return 42; })), 42);
 }
 
-TEST(CoroAllocationFailure, offload_DeferredSubmissionFailure_CompletesAndDispatchesSuccessor) {
+TEST(CoroAllocationFailure, offload_DeferredSubmission_DoesNotAllocateAndDispatchesSuccessor) {
     coro::Loop loop;
     loop.set_offload_workers(1);
     std::atomic<bool> release{false};
+    std::atomic<bool> queued_ran{false};
     std::atomic<bool> successor_ran{false};
-    bool failed = false;
     coro::detail::OffloadAdmission blocker;
+    blocker.owner = &release;
     // The callback must match OffloadAdmission::failed's ownership signature.
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
     blocker.failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
-    blocker.job = [&] { release.wait(false); };
+    blocker.run = [](void* owner) noexcept { static_cast<std::atomic<bool>*>(owner)->wait(false); };
     coro::detail::LoopAccess::admit_offload(loop, blocker);
     coro::detail::OffloadAdmission queued;
-    queued.owner = &failed;
+    queued.owner = &queued_ran;
     // The callback signature is an ownership contract fixed by OffloadAdmission,
     // so `error` must keep being taken by value even though the body only reads it.
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
-    queued.failed = [](void* owner, std::exception_ptr error) noexcept {
-        try {
-            std::rethrow_exception(error);
-        } catch (const std::bad_alloc&) {
-            *static_cast<bool*>(owner) = true;
-        } catch (...) {
-            std::terminate();
-        }
+    queued.failed = [](void*, std::exception_ptr) noexcept { std::terminate(); };
+    queued.run = [](void* owner) noexcept {
+        static_cast<std::atomic<bool>*>(owner)->store(true, std::memory_order_release);
     };
-    queued.job = [] { ADD_FAILURE() << "failed submission must not execute"; };
     coro::detail::LoopAccess::admit_offload(loop, queued);
-    EXPECT_TRUE(queued.linked);
+    EXPECT_TRUE(queued.linked());
     auto root = [&]() -> coro::Task<void> {
-        // Only fail the pool wrapper's std::function allocation, not inbox or
-        // coroutine allocations needed to deliver its failure completion.
-        struct PoolCapture {
-            coro::Loop* loop;
-            std::function<void()> job;
-        };
-        const FailAllocation failure;
-        failure_size = sizeof(PoolCapture);
-        release.store(true);
-        release.notify_one();
-        while (!failed) {
-            co_await coro::checkpoint();
+        {
+            const FailAllocation failure;
+            release.store(true);
+            release.notify_one();
+            while (!queued.submitted) {
+                co_await coro::checkpoint();
+            }
         }
         co_await coro::offload_joined([&] { successor_ran.store(true); });
-        EXPECT_TRUE(failed);
-        EXPECT_FALSE(queued.linked);
-        EXPECT_FALSE(queued.submitted);
+        EXPECT_TRUE(queued_ran.load(std::memory_order_acquire));
+        EXPECT_FALSE(queued.linked());
+        EXPECT_TRUE(queued.submitted);
     };
     coro::run(loop, root());
     EXPECT_TRUE(successor_ran.load());

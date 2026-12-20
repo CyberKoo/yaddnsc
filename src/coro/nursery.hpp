@@ -88,7 +88,6 @@ public:
     void spawn_discard(Task<void> task) {
         check_admission(task.valid());
         auto entry = state_->prepare_child<void>(nullptr);
-        entry->discard = true;
         start_nursery_child(task, *entry);
     }
 

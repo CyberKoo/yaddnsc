@@ -13,14 +13,9 @@
 namespace coro {
 
 CancelScope::CancelScope(CancelScope* parent, bool shielded) noexcept : parent_(parent), shielded_(shielded) {
+    sibling_hook_.bind(*this);
     if (parent_ != nullptr) {
-        prev_sibling_ = parent_->children_tail_;
-        if (prev_sibling_ != nullptr) {
-            prev_sibling_->next_sibling_ = this;
-        } else {
-            parent_->children_head_ = this;
-        }
-        parent_->children_tail_ = this;
+        parent_->children_.push_back(sibling_hook_);
     }
 }
 
@@ -32,22 +27,12 @@ CancelScope::~CancelScope() noexcept {
     if (orphaned) {
         std::terminate();
     }
-    assert(children_head_ == nullptr && "cancel scope destroyed before its children");
-    if (children_head_ != nullptr) {
+    const bool has_children = !children_.empty();
+    assert(!has_children && "cancel scope destroyed before its children");
+    if (has_children) {
         std::terminate();  // live nodes would retain dangling tree/subscription links
     }
-    if (parent_ != nullptr) {
-        if (prev_sibling_ != nullptr) {
-            prev_sibling_->next_sibling_ = next_sibling_;
-        } else {
-            parent_->children_head_ = next_sibling_;
-        }
-        if (next_sibling_ != nullptr) {
-            next_sibling_->prev_sibling_ = prev_sibling_;
-        } else {
-            parent_->children_tail_ = prev_sibling_;
-        }
-    }
+    sibling_hook_.unlink();
 }
 
 bool CancelScope::cancelled() const noexcept {
@@ -115,9 +100,9 @@ void CancelScope::wake_subtree() noexcept {
     CancelScope* scope = this;
     for (;;) {
         scope->wake_subscriptions();
-        CancelScope* child = scope->children_head_;
+        CancelScope* child = scope->children_.front();
         while (child != nullptr && child->shielded_) {
-            child = child->next_sibling_;
+            child = child->sibling_hook_.next();
         }
         if (child != nullptr) {
             scope = child;
@@ -126,9 +111,9 @@ void CancelScope::wake_subtree() noexcept {
         // Walk back up without a recursion stack, skipping shielded siblings
         // and never crossing the initiating scope's subtree boundary.
         while (scope != this) {
-            CancelScope* sibling = scope->next_sibling_;
+            CancelScope* sibling = scope->sibling_hook_.next();
             while (sibling != nullptr && sibling->shielded_) {
-                sibling = sibling->next_sibling_;
+                sibling = sibling->sibling_hook_.next();
             }
             if (sibling != nullptr) {
                 scope = sibling;

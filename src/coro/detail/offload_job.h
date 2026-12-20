@@ -48,6 +48,10 @@ struct OffloadSlot {
     WaitOperation* attached_waiter = nullptr;
     Loop* loop = nullptr;
     OffloadAdmission admission{};
+    /// Self-lease keeping this state alive while queued for admission or
+    /// running on a pool worker. Transferred to completion_lease when posting
+    /// the completion node, or released on cancellation/failed submission.
+    std::shared_ptr<OffloadSlot> admission_lease;
     /// Embedded inbox node for the completion path: the worker posts it with
     /// zero allocation, so a completed job's wakeup can never be lost.
     InboxNode completion_node{};
@@ -123,19 +127,21 @@ public:
     /// Allocates (queue/wrapper storage), so it may throw.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "offload must be awaited inside coro::run");
-        Loop* loop = promise.exec->loop();
-        CancelScope* scope = promise.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        Loop* loop = record.loop();
+        CancelScope* scope = record.scope();
         state_->loop = loop;
         scope_ = scope;
         state_->join_on_cancel = Joined;
         assert(loop != nullptr && "offload must be awaited inside coro::run");
+        if (loop == nullptr) {
+            std::terminate();
+        }
         if (scope != nullptr && scope->cancelled()) {
             state_->work.reset();
             return false;
         }
-        wait_.begin(*promise.exec);
+        wait_.begin(record);
         if (scope != nullptr) {
             wait_.subscribe_cancel(*scope, state_.get(), &OffloadAwaitable::on_cancel);
         }
@@ -143,45 +149,18 @@ public:
         state_->completion_node.context = static_cast<OffloadSlot*>(state_.get());
         state_->completion_node.run = &OffloadAwaitable::completion_trampoline;
         state_->completion_node.dispose = &OffloadAwaitable::dispose_completion;
-        std::shared_ptr<State> shared = state_;
         try {
-            state_->admission.job = [shared = std::move(shared), loop]() mutable {
-                if (!shared->cancelled.load(std::memory_order_acquire)) {
-                    try {
-                        auto invoke_work = [&]() -> R {
-                            if constexpr (Cooperative) {
-                                return std::invoke(*shared->work, shared->stop.get_token());
-                            } else {
-                                return std::invoke(*shared->work);
-                            }
-                        };
-                        shared->result.invoke(invoke_work);
-                    } catch (...) {
-                        shared->error = std::current_exception();
-                    }
-                }
-                // Release callable captures before publishing done:
-                // joined completion must not race callable capture destruction.
-                shared->work.reset();
-                shared->completed.store(true, std::memory_order_release);
-                // The self-lease keeps the state (and the embedded node) alive
-                // until the loop runs the trampoline, which moves the lease out.
-                // Posting is allocation-free and non-throwing: a completed job's
-                // wakeup can never be lost.
-                shared->completion_lease = shared;
-                LoopAccess::post_node(*loop, shared->completion_node);
-            };
+            state_->admission_lease = state_;
             state_->admission.owner = state_.get();
-            state_->admission.failed = [](void* owner, std::exception_ptr error) noexcept {
-                auto& failed = *static_cast<State*>(owner);
-                failed.work.reset();
-                failed.error = std::move(error);
-                failed.completed.store(true, std::memory_order_release);
-                offload_finish(failed);
-            };
+            state_->admission.run = &OffloadAwaitable::worker_trampoline;
+            state_->admission.release = &OffloadAwaitable::release_admission;
+            state_->admission.failed = &OffloadAwaitable::submission_failed;
             LoopAccess::admit_offload(*loop, state_->admission);
         } catch (...) {
-            state_->admission.job = {};
+            state_->admission.run = nullptr;
+            if (auto release = std::exchange(state_->admission.release, nullptr); release != nullptr) {
+                release(state_->admission.owner);
+            }
             state_->attached_waiter = nullptr;
             wait_.rollback();
             throw;
@@ -193,8 +172,10 @@ public:
     /// Yields the job's value, or `coro::Cancelled` when abandoned, or
     /// rethrows the defect the callable threw (possibly T's throwing move).
     R await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         // The wait is resolved: the slot must not reach this frame again, which
         // is what lets an abandoned await return while the worker still runs.
         state_->attached_waiter = nullptr;
@@ -218,6 +199,50 @@ public:
         } else {
             return state_->result.take();
         }
+    }
+
+    /// Worker entry point (pool thread): runs the callable, transfers the
+    /// self-lease to the completion node, and posts it back to the loop.
+    static void worker_trampoline(void* owner) noexcept {
+        auto* state = static_cast<State*>(owner);
+        auto shared = std::move(state->admission_lease);
+        assert(shared != nullptr && "offload worker ran without its admission lease");
+        if (!state->cancelled.load(std::memory_order_acquire)) {
+            try {
+                auto invoke_work = [&]() -> R {
+                    if constexpr (Cooperative) {
+                        return std::invoke(*state->work, state->stop.get_token());
+                    } else {
+                        return std::invoke(*state->work);
+                    }
+                };
+                state->result.invoke(invoke_work);
+            } catch (...) {
+                state->error = std::current_exception();
+            }
+        }
+        // Release callable captures before publishing done:
+        // joined completion must not race callable capture destruction.
+        state->work.reset();
+        state->completed.store(true, std::memory_order_release);
+        // Transfer the self-lease so the state (and embedded node) stays alive
+        // until the loop runs the trampoline. Posting is allocation-free.
+        state->completion_lease = std::move(shared);
+        LoopAccess::post_node(*state->loop, state->completion_node);
+    }
+
+    static void release_admission(void* owner) noexcept {
+        auto& state = *static_cast<OffloadSlot*>(owner);
+        auto lease [[maybe_unused]] = std::move(state.admission_lease);
+    }
+
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
+    static void submission_failed(void* owner, std::exception_ptr error) noexcept {
+        auto& failed = *static_cast<State*>(owner);
+        failed.work.reset();
+        failed.error = std::move(error);
+        failed.completed.store(true, std::memory_order_release);
+        offload_finish(failed);
     }
 
     /// Inbox completion entry (loop thread): wake the awaiter unless the wait

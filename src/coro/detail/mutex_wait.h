@@ -39,9 +39,8 @@ public:
     /// allocating.
     template<typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> handle) {
-        PromiseBase& promise = handle.promise();
-        assert(promise.exec != nullptr && "mutex lock must be awaited inside coro::run");
-        scope_ = promise.exec->scope();
+        ExecutionRecord& record = require_execution(handle.promise());
+        scope_ = record.scope();
         if (scope_ != nullptr && scope_->cancelled()) {
             cancelled_ = true;
             return false;
@@ -50,7 +49,7 @@ public:
             return false;
         }
         queued_.operation = &wait_;
-        wait_.begin(*promise.exec);
+        wait_.begin(record);
         if (scope_ != nullptr) {
             wait_.subscribe_cancel(*scope_, this, &AsyncMutexLockAwaiter::on_cancel);
         }
@@ -63,8 +62,10 @@ public:
     /// that already transferred to this waiter must be given to the guard, which
     /// returns it while the cancellation unwinds.
     [[nodiscard]] MutexGuard await_resume() {
-        wait_.begin_resume();
-        wait_.finish();
+        if (wait_.started()) {
+            wait_.begin_resume();
+            wait_.finish();
+        }
         const bool holds_lock = queued_.granted || !cancelled_;
         MutexGuard guard = holds_lock ? MutexGuard{*state_} : MutexGuard{};
         if (scope_ != nullptr) {

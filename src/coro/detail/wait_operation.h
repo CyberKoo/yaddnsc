@@ -195,9 +195,10 @@ public:
     }
 
     /// The resume has begun. Does not throw and does not decide the outcome —
-    /// that stays with the adapter.
+    /// that stays with the adapter. Requires a parked or queued wait: fast paths
+    /// that did not call begin() must not call begin_resume().
     void begin_resume() noexcept {
-        assert(phase_ == WaitPhase::QUEUED || phase_ == WaitPhase::PARKED || phase_ == WaitPhase::IDLE);
+        assert(phase_ == WaitPhase::QUEUED || phase_ == WaitPhase::PARKED);
         phase_ = WaitPhase::RESUMING;
     }
 
@@ -217,6 +218,10 @@ public:
         ready_ = false;
         phase_ = WaitPhase::IDLE;
     }
+
+    /// True once begin() has been called and not rolled back. Fast paths that
+    /// return false from await_suspend without calling begin() stay IDLE.
+    [[nodiscard]] bool started() const noexcept { return phase_ != WaitPhase::IDLE; }
 
     /// True once this wait has taken the resume entitlement and its waiter has
     /// not resumed yet. Adapters read this instead of a shared scheduled flag.

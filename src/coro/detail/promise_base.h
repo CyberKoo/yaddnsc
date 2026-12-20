@@ -2,9 +2,9 @@
 #ifndef YADDNSC_CORO_DETAIL_PROMISE_BASE_H
 #define YADDNSC_CORO_DETAIL_PROMISE_BASE_H
 
-#include <exception>
-
+#include <cassert>
 #include <coroutine>
+#include <exception>
 
 #include "coro/cancelled.h"
 #include "coro/fwd.h"
@@ -34,6 +34,17 @@ struct PromiseBase {
     /// complete: this header stays the minimal promise/record connection.
     void unhandled_exception() noexcept;
 };
+
+/// Require an active execution record (started inside coro::run).
+/// Debug: assert; Release: std::terminate(), keeping every awaiter's
+/// production contract check consistent instead of null-dereferencing.
+[[nodiscard]] inline ExecutionRecord& require_execution(PromiseBase& promise) noexcept {
+    assert(promise.exec != nullptr && "awaitable must be awaited inside coro::run");
+    if (promise.exec == nullptr) {
+        std::terminate();
+    }
+    return *promise.exec;
+}
 
 }  // namespace coro::detail
 
