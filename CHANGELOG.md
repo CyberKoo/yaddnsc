@@ -2,6 +2,12 @@
 
 All notable user-visible changes are recorded here, newest first; breaking changes come first within a version. Detailed migration guidance lives in [docs/custom-drivers.md](docs/custom-drivers.md) — entries link to it rather than repeat it. The plugin C ABI stability promise is defined in that same document. Release bodies on GitHub Releases are copied from the matching section here.
 
+## [Unreleased]
+
+### Changed
+
+- IPv6 interface address selection now inspects kernel address flags (Linux Netlink `RTM_GETADDR` and macOS/BSD `SIOCGIFAFLAG_IN6`), excluding tentative, DAD-failed, and deprecated addresses and preferring stable addresses over RFC 4941/8981 temporary privacy addresses.
+
 ## [1.2.0] - 2026-12-20
 
 ### Changed

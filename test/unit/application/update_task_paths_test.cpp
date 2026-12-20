@@ -46,7 +46,7 @@
 namespace {
 
 using namespace std::chrono_literals;
-using SourceResult = std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>;
+using SourceResult = std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>;
 using LookupResult = std::expected<std::vector<std::string>, domain::DnsErrorInfo>;
 
 [[nodiscard]] domain::InetAddress address(std::string_view literal) {
@@ -82,7 +82,12 @@ public:
         if (error.has_value()) {
             co_return std::unexpected(*error);
         }
-        co_return addresses;
+        std::vector<domain::AddressCandidate> candidates;
+        candidates.reserve(addresses.size());
+        for (const auto& addr : addresses) {
+            candidates.push_back(domain::AddressCandidate{.address = addr});
+        }
+        co_return candidates;
     }
 };
 

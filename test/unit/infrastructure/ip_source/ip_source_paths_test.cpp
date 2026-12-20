@@ -210,10 +210,11 @@ public:
     return kept;
 }
 
-[[nodiscard]] bool every_address_is(const std::vector<domain::InetAddress>& addresses,
+[[nodiscard]] bool every_address_is(const std::vector<domain::AddressCandidate>& candidates,
                                     const domain::AddressFamily family) {
-    return std::ranges::all_of(addresses,
-                               [family](const domain::InetAddress& address) { return address.get_family() == family; });
+    return std::ranges::all_of(candidates, [family](const domain::AddressCandidate& candidate) {
+        return candidate.address.get_family() == family;
+    });
 }
 
 /// One lookup through InterfaceIpSource on a fresh loop.
@@ -320,8 +321,8 @@ TEST(IpSourceHttp, OneAddressIsParsedOutOfTheTrimmedBody) {
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 1U);
-    EXPECT_EQ(result->front().to_string(), "203.0.113.7");
-    EXPECT_EQ(result->front().get_family(), domain::AddressFamily::IPV4);
+    EXPECT_EQ(result->front().address.to_string(), "203.0.113.7");
+    EXPECT_EQ(result->front().address.get_family(), domain::AddressFamily::IPV4);
 }
 
 TEST(IpSourceHttp, NonAddressBodyIsRejectedAsUnavailable) {
@@ -355,7 +356,7 @@ TEST(IpSourceHttp, Ipv6BodyIsAcceptedWhenTheFamilyAsksForIt) {
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 1U);
-    EXPECT_EQ(result->front().get_family(), domain::AddressFamily::IPV6);
+    EXPECT_EQ(result->front().address.get_family(), domain::AddressFamily::IPV6);
 }
 
 TEST(IpSourceHttp, TransportFailureIsReportedByTheServerRole) {
@@ -432,7 +433,7 @@ TEST(IpSourceAdapter, HttpSourceBuildsItsOwnSourceFromTheSharedPolicy) {
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 1U);
-    EXPECT_EQ(result->front().to_string(), "198.51.100.9");
+    EXPECT_EQ(result->front().address.to_string(), "198.51.100.9");
     // The A record pinned the family to IPv4 and the config interface pinned
     // the outbound device; both reached the transport.
     EXPECT_EQ(factory->tcp_calls, 1);

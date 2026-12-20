@@ -22,7 +22,7 @@ class IpSourceAdapter final : public app::IpSourcePort {
 public:
     explicit IpSourceAdapter(http::Options http_options);
 
-    [[nodiscard]] coro::Task<std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>> resolve(
+    [[nodiscard]] coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
         const domain::SubdomainConfig& config) override;
 
 private:

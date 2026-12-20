@@ -5,8 +5,8 @@
 
 #include <expected>
 
+#include "domain/address_policy.h"
 #include "domain/error/error.h"
-#include "domain/network/inet_address.h"
 #include "coro/task.hpp"
 
 namespace domain {
@@ -24,8 +24,8 @@ class IpSourcePort {
 public:
     virtual ~IpSourcePort() = default;
 
-    [[nodiscard]] virtual coro::Task<std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>> resolve(
-        const domain::SubdomainConfig& config) = 0;
+    [[nodiscard]] virtual coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>>
+    resolve(const domain::SubdomainConfig& config) = 0;
 };
 
 }  // namespace app

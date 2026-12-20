@@ -91,7 +91,7 @@ public:
     /// Called just before a successful result completes, while its parent is parked.
     std::function<void()> on_resolved;
 
-    coro::Task<std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>> resolve(
+    coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
         const domain::SubdomainConfig& config) override {
         ++calls;
         for (const auto& name : fatal_subdomains) {
@@ -105,7 +105,12 @@ public:
         if (on_resolved) {
             on_resolved();
         }
-        co_return addresses;
+        std::vector<domain::AddressCandidate> candidates;
+        candidates.reserve(addresses.size());
+        for (const auto& addr : addresses) {
+            candidates.push_back(domain::AddressCandidate{.address = addr});
+        }
+        co_return candidates;
     }
 };
 

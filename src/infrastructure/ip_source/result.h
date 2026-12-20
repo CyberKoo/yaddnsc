@@ -9,13 +9,14 @@
 
 #include <expected>
 
+#include "domain/address_policy.h"
 #include "domain/error/error.h"
-#include "domain/network/inet_address.h"
 
 namespace ipsource {
 
-/// Result of one source lookup: candidate addresses, or a structured failure.
-using Result = std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>;
+/// Result of one source lookup: candidate addresses with optional kernel flags,
+/// or a structured failure.
+using Result = std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>;
 
 }  // namespace ipsource
 

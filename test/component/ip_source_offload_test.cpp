@@ -178,8 +178,8 @@ TEST(IpSourceOffload, InterfaceSnapshot_PreservesIpv6ScopeIdAcrossWorkerBoundary
     fake_snapshot = nullptr;
     ASSERT_TRUE(result);
     ASSERT_EQ(result->size(), 1U);
-    ASSERT_NE(result->front().as_v6(), nullptr);
-    EXPECT_EQ(result->front().as_v6()->get_scope_id(), 77U);
+    ASSERT_NE(result->front().address.as_v6(), nullptr);
+    EXPECT_EQ(result->front().address.as_v6()->get_scope_id(), 77U);
 }
 
 TEST(IpSourceOffload, StopSignal_CancelsBlockedMetadataBeforeWorkerDrain) {

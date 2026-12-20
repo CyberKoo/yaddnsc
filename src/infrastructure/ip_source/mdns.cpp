@@ -187,12 +187,15 @@ coro::Task<Result> receive_mdns(net::UdpSocket& socket, const std::string& hostn
             SPDLOG_TRACE(R"(mDNS no matching records in response for "{}")", hostname);
             continue;
         }
-        for ([[maybe_unused]] const auto& address : results) {
+        std::vector<domain::AddressCandidate> candidates;
+        candidates.reserve(results.size());
+        for (const auto& address : results) {
             if (logging::level_enabled(spdlog::level::trace)) {
                 SPDLOG_TRACE(R"(mDNS resolved "{}" -> {})", hostname, address.to_string());
             }
+            candidates.push_back(domain::AddressCandidate{.address = address});
         }
-        co_return std::move(results);
+        co_return candidates;
     }
 }
 

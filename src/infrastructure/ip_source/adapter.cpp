@@ -42,7 +42,7 @@ namespace {
 
 IpSourceAdapter::IpSourceAdapter(http::Options http_options) : options_(std::move(http_options)) {}
 
-coro::Task<std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>> IpSourceAdapter::resolve(
+coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> IpSourceAdapter::resolve(
     const domain::SubdomainConfig& config) {
     try {
         const auto family = type_to_family(config.type);

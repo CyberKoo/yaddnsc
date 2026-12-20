@@ -217,7 +217,7 @@ TEST_F(MdnsReceiveTest, MixedDiscards_BackOffAndAcceptTheLaterAnswer) {
             co_return;
         EXPECT_EQ((**outcome).size(), 1U);
         if (!(**outcome).empty()) {
-            EXPECT_EQ((**outcome).front().to_string(), "192.0.2.42");
+            EXPECT_EQ((**outcome).front().address.to_string(), "192.0.2.42");
         }
         // Two bursts of 32 each back off for 1 ms; real I/O may take longer.
         EXPECT_GE(loop.now() - started, 2ms);

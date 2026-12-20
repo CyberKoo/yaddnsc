@@ -28,17 +28,19 @@ InterfaceIpSource::InterfaceIpSource(std::string interface_name, domain::Address
 
 coro::Task<Result> InterfaceIpSource::resolve() {
     try {
-        auto addresses = co_await coro::offload([name = interface_name_] { return ipsource::get_addresses(name); });
-        if (!addresses.has_value()) {
+        auto candidates =
+            co_await coro::offload([name = interface_name_] { return ipsource::get_address_candidates(name); });
+        if (!candidates.has_value()) {
             co_return std::unexpected(domain::IpSourceError{
                 domain::IpSourceError::Code::UNAVAILABLE, fmt::format(R"(interface "{}" not found)", interface_name_)});
         }
 
         if (address_family_ != domain::AddressFamily::UNSPECIFIED) {
-            std::erase_if(*addresses,
-                          [af = address_family_](const domain::InetAddress& addr) { return addr.get_family() != af; });
+            std::erase_if(*candidates, [af = address_family_](const domain::AddressCandidate& candidate) {
+                return candidate.address.get_family() != af;
+            });
         }
-        co_return std::move(*addresses);
+        co_return std::move(*candidates);
     } catch (const std::bad_alloc&) {
         throw;
     } catch (const coro::Cancelled&) {

@@ -4,6 +4,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
@@ -11,18 +12,21 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
-#include "domain/network/inet_address.h"
+#include "domain/address_policy.h"
 #include "domain/network/address_family.h"
+#include "domain/network/inet_address.h"
+#include "infrastructure/ip_source/ipv6_flags.h"
 
 // ===========================================================================
 // Internal enumeration
 // ===========================================================================
 
 namespace {
-using InterfaceMap = std::map<std::string, std::vector<domain::InetAddress>>;
+using CandidateMap = std::map<std::string, std::vector<domain::AddressCandidate>>;
 
 /// RAII deleter for the getifaddrs() linked list.
 using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
@@ -35,11 +39,12 @@ using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
     return {ifa, &freeifaddrs};
 }
 
-/// Enumerate every interface that carries an IPv4 or IPv6 address. IPv6
-/// link-local scope IDs are preserved.
-[[nodiscard]] InterfaceMap enumerate_interfaces() {
-    InterfaceMap result;
+/// Enumerate every interface that carries an IPv4 or IPv6 address, attaching
+/// kernel IPv6 address state flags via Ipv6FlagSnapshot.
+[[nodiscard]] CandidateMap enumerate_interfaces() {
+    CandidateMap result;
     auto ifaddrs = query_ifaddrs();
+    const ipsource::Ipv6FlagSnapshot ipv6_flags;
 
     for (auto* ifa = ifaddrs.get(); ifa != nullptr; ifa = ifa->ifa_next) {
         if (ifa->ifa_addr == nullptr) {
@@ -52,14 +57,18 @@ using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
             const auto bytes =
                 std::span{reinterpret_cast<const std::uint8_t*>(&in->sin_addr.s_addr), domain::Inet4Address::ADDR_LEN};
             std::ranges::copy(bytes, array.begin());
-            result[ifa->ifa_name].emplace_back(domain::Inet4Address::from_bytes(array));
+            result[ifa->ifa_name].push_back(
+                domain::AddressCandidate{.address = domain::InetAddress{domain::Inet4Address::from_bytes(array)}});
         } else if (family == AF_INET6) {
             const auto* in6 = reinterpret_cast<const sockaddr_in6*>(ifa->ifa_addr);
             domain::Inet6Address::AddrType array{};
             std::ranges::copy(in6->sin6_addr.s6_addr, array.begin());
             auto address = domain::Inet6Address::from_bytes(array);
             address.set_scope_id(in6->sin6_scope_id);
-            result[ifa->ifa_name].emplace_back(address);
+            result[ifa->ifa_name].push_back(domain::AddressCandidate{
+                .address = domain::InetAddress{address},
+                .flags = ipv6_flags.lookup(ifa->ifa_name, *in6),
+            });
         }
     }
 
@@ -82,7 +91,21 @@ std::vector<std::string> ipsource::get_interfaces() {
 std::optional<std::vector<domain::InetAddress>> ipsource::get_addresses(const std::string& interface_name) {
     auto all = enumerate_interfaces();
     if (const auto it = all.find(interface_name); it != all.end()) {
-        return it->second;
+        std::vector<domain::InetAddress> addresses;
+        addresses.reserve(it->second.size());
+        for (const auto& candidate : it->second) {
+            addresses.push_back(candidate.address);
+        }
+        return addresses;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::vector<domain::AddressCandidate>> ipsource::get_address_candidates(
+    const std::string& interface_name) {
+    auto all = enumerate_interfaces();
+    if (const auto it = all.find(interface_name); it != all.end()) {
+        return std::move(it->second);
     }
     return std::nullopt;
 }
@@ -91,7 +114,12 @@ std::vector<ipsource::InterfaceAddresses> ipsource::get_all() {
     auto interface_map = enumerate_interfaces();
     std::vector<InterfaceAddresses> all;
     all.reserve(interface_map.size());
-    for (auto& [name, addresses] : interface_map) {
+    for (auto& [name, candidates] : interface_map) {
+        std::vector<domain::InetAddress> addresses;
+        addresses.reserve(candidates.size());
+        for (const auto& candidate : candidates) {
+            addresses.push_back(candidate.address);
+        }
         all.push_back(InterfaceAddresses{.name = name, .addresses = std::move(addresses)});
     }
     return all;

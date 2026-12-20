@@ -48,7 +48,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         const auto source_result = co_await coro::with_timeout(
             services.policy.ip_source_budget,
             [&services,
-             &subdomain]() -> coro::Task<std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>> {
+             &subdomain]() -> coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> {
                 co_return co_await services.ip_source.resolve(subdomain);
             });
         if (source_result.timed_out) {

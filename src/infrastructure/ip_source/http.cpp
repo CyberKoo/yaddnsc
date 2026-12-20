@@ -59,7 +59,7 @@ coro::Task<Result> HttpIpSource::resolve() {
         co_return std::unexpected(domain::IpSourceError{
             domain::IpSourceError::Code::UNAVAILABLE, "the IP source server returned an address of the wrong family"});
     }
-    co_return std::vector<domain::InetAddress>{*address};
+    co_return std::vector<domain::AddressCandidate>{domain::AddressCandidate{.address = *address}};
 }
 
 }  // namespace ipsource

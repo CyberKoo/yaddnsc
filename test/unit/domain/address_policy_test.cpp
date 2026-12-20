@@ -51,8 +51,10 @@ constexpr domain::AddressPolicy ALL_ALLOWED{true, true};
 // ── Empty input → no address ─────────────────────────────────────────────────
 
 TEST(AddressPolicy, EmptyCandidates_NoAddress) {
-    EXPECT_EQ(domain::select_address({}, domain::RecordKind::A, NONE_ALLOWED), std::nullopt);
-    EXPECT_EQ(domain::select_address({}, domain::RecordKind::AAAA, ALL_ALLOWED), std::nullopt);
+    EXPECT_EQ(domain::select_address(std::vector<domain::InetAddress>{}, domain::RecordKind::A, NONE_ALLOWED),
+              std::nullopt);
+    EXPECT_EQ(domain::select_address(std::vector<domain::AddressCandidate>{}, domain::RecordKind::AAAA, ALL_ALLOWED),
+              std::nullopt);
 }
 
 // ── A records: no filtering at all ───────────────────────────────────────────
@@ -127,4 +129,64 @@ TEST(AddressPolicy, SelectAddress_MixedFamilies_SelectsMatchingRecordFamily) {
     const auto aaaa = domain::select_address({*ipv4, v6_global()}, domain::RecordKind::AAAA, ALL_ALLOWED);
     ASSERT_TRUE(aaaa.has_value());
     EXPECT_EQ(aaaa->to_string(), "2001:db8::1");
+}
+
+// ── IPv6 kernel address flags ────────────────────────────────────────────────
+
+TEST(AddressPolicy, Aaaa_ExcludesTentativeDadFailedAndDeprecatedAddresses) {
+    const auto stable = domain::InetAddress::parse("2001:db8::10");
+    const auto tentative = domain::InetAddress::parse("2001:db8::11");
+    const auto dad_failed = domain::InetAddress::parse("2001:db8::12");
+    const auto deprecated = domain::InetAddress::parse("2001:db8::13");
+    ASSERT_TRUE(stable && tentative && dad_failed && deprecated);
+
+    const std::vector<domain::AddressCandidate> candidates{
+        {.address = *tentative, .flags = {.tentative = true}},
+        {.address = *dad_failed, .flags = {.dad_failed = true}},
+        {.address = *deprecated, .flags = {.deprecated = true}},
+        {.address = *stable, .flags = {}},
+    };
+    const auto picked = domain::select_address(candidates, domain::RecordKind::AAAA, NONE_ALLOWED);
+    ASSERT_TRUE(picked.has_value());
+    EXPECT_EQ(picked->to_string(), "2001:db8::10");
+}
+
+TEST(AddressPolicy, Aaaa_AllUnusableOrDeprecated_ReturnsNoAddress) {
+    const auto tentative = domain::InetAddress::parse("2001:db8::11");
+    const auto deprecated = domain::InetAddress::parse("2001:db8::13");
+    ASSERT_TRUE(tentative && deprecated);
+
+    const std::vector<domain::AddressCandidate> candidates{
+        {.address = *tentative, .flags = {.tentative = true}},
+        {.address = *deprecated, .flags = {.deprecated = true}},
+    };
+    EXPECT_FALSE(domain::select_address(candidates, domain::RecordKind::AAAA, ALL_ALLOWED).has_value());
+}
+
+TEST(AddressPolicy, Aaaa_PrefersStableOverTemporaryPrivacyAddress) {
+    const auto temporary = domain::InetAddress::parse("2001:db8::20");
+    const auto stable = domain::InetAddress::parse("2001:db8::21");
+    ASSERT_TRUE(temporary && stable);
+
+    const std::vector<domain::AddressCandidate> candidates{
+        {.address = *temporary, .flags = {.temporary = true}},
+        {.address = *stable, .flags = {}},
+    };
+    const auto picked = domain::select_address(candidates, domain::RecordKind::AAAA, NONE_ALLOWED);
+    ASSERT_TRUE(picked.has_value());
+    EXPECT_EQ(picked->to_string(), "2001:db8::21");
+}
+
+TEST(AddressPolicy, Aaaa_FallsBackToTemporaryWhenNoStableAddressExists) {
+    const auto temporary = domain::InetAddress::parse("2001:db8::20");
+    const auto deprecated_stable = domain::InetAddress::parse("2001:db8::21");
+    ASSERT_TRUE(temporary && deprecated_stable);
+
+    const std::vector<domain::AddressCandidate> candidates{
+        {.address = *deprecated_stable, .flags = {.deprecated = true}},
+        {.address = *temporary, .flags = {.temporary = true}},
+    };
+    const auto picked = domain::select_address(candidates, domain::RecordKind::AAAA, NONE_ALLOWED);
+    ASSERT_TRUE(picked.has_value());
+    EXPECT_EQ(picked->to_string(), "2001:db8::20");
 }

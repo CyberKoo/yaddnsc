@@ -66,13 +66,18 @@ public:
     const coro::Clock* clock = nullptr;
     std::vector<coro::TimePoint> resolved_at;
 
-    [[nodiscard]] coro::Task<std::expected<std::vector<domain::InetAddress>, domain::IpSourceError>> resolve(
+    [[nodiscard]] coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
         const domain::SubdomainConfig&) override {
         ++calls;
         if (clock != nullptr) {
             resolved_at.push_back(clock->now());
         }
-        co_return addresses;
+        std::vector<domain::AddressCandidate> candidates;
+        candidates.reserve(addresses.size());
+        for (const auto& addr : addresses) {
+            candidates.push_back(domain::AddressCandidate{.address = addr});
+        }
+        co_return candidates;
     }
 };
 

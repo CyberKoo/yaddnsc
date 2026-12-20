@@ -187,6 +187,7 @@ target_link_libraries(yaddnsc_config_infrastructure
 # filter and the NetworkInterfaces port implementation.
 add_library(yaddnsc_ip_source_infrastructure STATIC
     src/infrastructure/ip_source/iface_util.cpp
+    src/infrastructure/ip_source/ipv6_flags.cpp
     src/infrastructure/ip_source/mdns_response.cpp
     src/infrastructure/ip_source/system_network_interfaces.cpp
 )
