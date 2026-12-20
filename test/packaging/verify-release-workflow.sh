@@ -44,13 +44,16 @@ require_count() {
 }
 
 require_count 1 'types: [released]'
+require_count 1 'workflow_dispatch:'
 require_count 1 'github.event.release.prerelease == false'
 require_count 1 'github.event.release.draft == false'
-require_count 1 'ref: refs/tags/${{ github.event.release.tag_name }}'
+require_count 1 "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'"
+require_count 1 "format('refs/tags/{0}', github.event.release.tag_name)"
 require_count 2 'ref: ${{ needs.prepare.outputs.sha }}'
 require_count 2 'YADDNSC_PACKAGE_VERSION=${PACKAGE_VERSION}'
 require_count 2 'CMAKE_EXTRA_ARGS=-DYADDNSC_DEVELOPMENT=OFF'
 require_count 1 'needs: [prepare, native-packages, native-packages-arm64]'
+require_count 1 "if: needs.prepare.outputs.publish == 'true'"
 require_count 1 'contents: write'
 require_count 1 'sha256sum -- * > SHA256SUMS'
 require_count 1 'gh release upload "${RELEASE_TAG}" release-artifacts/*'
@@ -83,17 +86,29 @@ chmod +x "${WORK_DIR}/bin/git"
 (
     cd "${WORK_DIR}/repo"
     PATH="${WORK_DIR}/bin:${PATH}" \
-        RELEASE_TAG="v${PROJECT_VERSION}" GITHUB_OUTPUT="${WORK_DIR}/version-output" \
+        EVENT_NAME=release RELEASE_TAG="v${PROJECT_VERSION}" GITHUB_OUTPUT="${WORK_DIR}/version-output" \
         bash "${VALIDATION_SCRIPT}"
 )
 grep -Fxq "tag=v${PROJECT_VERSION}" "${WORK_DIR}/version-output"
 grep -Fxq "version=${PROJECT_VERSION}" "${WORK_DIR}/version-output"
 grep -Fxq 'sha=0123456789abcdef0123456789abcdef01234567' "${WORK_DIR}/version-output"
+grep -Fxq 'publish=true' "${WORK_DIR}/version-output"
+
+(
+    cd "${WORK_DIR}/repo"
+    PATH="${WORK_DIR}/bin:${PATH}" \
+        EVENT_NAME=workflow_dispatch RELEASE_TAG="" GITHUB_OUTPUT="${WORK_DIR}/dry-run-output" \
+        bash "${VALIDATION_SCRIPT}"
+)
+grep -Fxq 'tag=dry-run' "${WORK_DIR}/dry-run-output"
+grep -Fxq "version=${PROJECT_VERSION}" "${WORK_DIR}/dry-run-output"
+grep -Fxq 'sha=0123456789abcdef0123456789abcdef01234567' "${WORK_DIR}/dry-run-output"
+grep -Fxq 'publish=false' "${WORK_DIR}/dry-run-output"
 
 if (
     cd "${WORK_DIR}/repo"
     PATH="${WORK_DIR}/bin:${PATH}" \
-        RELEASE_TAG=v0.0.0 GITHUB_OUTPUT="${WORK_DIR}/mismatch-output" \
+        EVENT_NAME=release RELEASE_TAG=v0.0.0 GITHUB_OUTPUT="${WORK_DIR}/mismatch-output" \
         bash "${VALIDATION_SCRIPT}"
 ) >"${WORK_DIR}/mismatch-stdout" 2>"${WORK_DIR}/mismatch-stderr"; then
     echo "Accepted a release tag that does not match the project version" >&2

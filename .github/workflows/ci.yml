@@ -7,7 +7,6 @@ on:
       - "**.md"
       - ".gitignore"
       - "LICENSE"
-      - ".github/**"
   pull_request:
     branches: [master, dev, v0.x, "v*.x"]
     paths-ignore:
@@ -138,11 +137,12 @@ jobs:
   # -Wconversion -Wsign-conversion conflict heavily with the standard library
   # and common idioms, so they are NOT enabled on every local build. They run
   # here as a dedicated job to catch narrowing bugs before merge while keeping
-  # developer velocity high. Restricted to pull_request so it does not build on
-  # every push (the fast checks above already cover push correctness).
+  # developer velocity high. Restricted to pull_request and pushes to master
+  # so it does not build on every dev push (the fast checks above already cover
+  # push correctness).
   # ----------------------------------------------------------------------
   conversion-gate:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -170,12 +170,12 @@ jobs:
         run: ctest --test-dir build --output-on-failure -j$(nproc)
 
   # ----------------------------------------------------------------------
-  # Benchmark job — run the performance benchmarks on PRs for quick feedback.
-  # Smoke run only: there is no stored baseline, comparison step, or
-  # performance-regression threshold.
+  # Benchmark job — run the performance benchmarks on PRs and master pushes
+  # for quick feedback. Smoke run only: there is no stored baseline,
+  # comparison step, or performance-regression threshold.
   # ----------------------------------------------------------------------
   benchmark:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -341,3 +341,87 @@ jobs:
           plugins: noop
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
+
+  # ----------------------------------------------------------------------
+  # Master release pre-flight gates — run on pushes to master and PRs
+  # targeting master so release-only builds, Clang static analysis, and the
+  # container image are validated before tagging a stable release.
+  # ----------------------------------------------------------------------
+  release-build:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'pull_request' && github.base_ref == 'master')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: release
+            cmake_flags: ""
+            apt_deps: ""
+          - name: system-spdlog
+            cmake_flags: "-DYADDNSC_USE_SYSTEM_SPDLOG=ON"
+            apt_deps: "libspdlog-dev"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Cache CPM dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake', 'test/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
+      - name: Install dependencies
+        run: sudo apt update && sudo apt install -y cmake git ninja-build gcc-14 g++-14 libssl-dev zlib1g-dev pkg-config ${{ matrix.config.apt_deps }}
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DYADDNSC_DEVELOPMENT=OFF -DYADDNSC_BUILD_TESTS=OFF -DCPM_SOURCE_CACHE=$HOME/.cache/CPM ${{ matrix.config.cmake_flags }}
+      - name: Build
+        run: ninja -C build -j$(nproc)
+
+  clang-lint:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'pull_request' && github.base_ref == 'master')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Cache CPM dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake', 'test/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
+      - name: Install dependencies
+        run: sudo apt update && sudo apt install -y clang clang-tidy iwyu lld libc++-dev libc++abi-dev ninja-build libssl-dev zlib1g-dev pkg-config
+      - name: Configure
+        run: >-
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DYADDNSC_BUILD_TESTS=ON
+          -DCPM_SOURCE_CACHE=$HOME/.cache/CPM
+          -DCMAKE_CXX_FLAGS="-stdlib=libc++"
+          -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -fuse-ld=lld"
+          -DCMAKE_SHARED_LINKER_FLAGS="-stdlib=libc++ -fuse-ld=lld"
+          -DCMAKE_MODULE_LINKER_FLAGS="-stdlib=libc++ -fuse-ld=lld"
+      - name: Build (compile-only lint)
+        run: ninja -C build -j$(nproc) -k 0
+
+  docker-image:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'pull_request' && github.base_ref == 'master')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build release container image (dry-run)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha

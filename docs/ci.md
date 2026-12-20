@@ -22,15 +22,21 @@ by `ci.yml` path filters.
 - `thread-sanitizer` — `ThreadSanitizer` build type + full test suite minus
   `test_stop_signals` (see "Sanitizers" for the exclusion and the platform
   rationale);
-- `conversion-gate` (PR only) — `-Wconversion -Wsign-conversion` build;
-- `benchmark` (PR only) — Google Benchmark smoke run, with no stored historical
-  baseline, comparison step, or performance-regression threshold;
+- `conversion-gate` (PRs and `master` pushes) — `-Wconversion -Wsign-conversion`
+  build;
+- `benchmark` (PRs and `master` pushes) — Google Benchmark smoke run, with no
+  stored historical baseline, comparison step, or performance-regression
+  threshold;
 - `plugin-contract` — builds the whiteboard test plugin and runs the dlopen /
   Host Services ABI contract tests explicitly; also verifies the frozen ABI 1.0
   baseline header by sha256 and runs the frozen-plugin compatibility test
   (`test_abi_freeze_compat`);
 - `sdk-package` — builds the Ubuntu DEB development package, installs it in a
-  clean container, and runs SDK consumer checks.
+  clean container, and runs SDK consumer checks;
+- `release-build`, `clang-lint`, `docker-image` (`master` pushes and PRs
+  targeting `master`) — pre-flight release checks covering Release builds with
+  `-DYADDNSC_DEVELOPMENT=OFF` (bundled and system spdlog), Clang + `clang-tidy`
+  static analysis, and a dry-run build of the root `Dockerfile`.
 
 `nightly.yml`:
 
@@ -60,17 +66,19 @@ by `ci.yml` path filters.
   (`bugprone-*`, `clang-analyzer-*`, `cert-*`), the rest are warnings.
   macOS uses AppleClang.
 
-`release-packages.yml` (stable release):
+`release-packages.yml` (stable release and `master` dry-run):
 
-- runs when a stable GitHub Release is published; drafts and prereleases are
-  skipped;
-- validates that the release tag matches the CMake project version and pins
-  every build to the resolved release commit;
+- runs when a stable GitHub Release is published (drafts and prereleases are
+  skipped), or when manually dispatched via `workflow_dispatch` on `master` as
+  a pre-release dry-run;
+- validates that the release tag matches the CMake project version on release
+  events (or uses the CMake project version directly on `master` dry-runs) and
+  pins every build to the resolved commit;
 - builds the same DEB/RPM/APK x86_64 and AArch64 matrix as Nightly with stable
   package versions and development version metadata disabled;
-- uploads all packages and a `SHA256SUMS` file to the release. Re-running the
-  workflow replaces current assets and removes stale package assets from
-  earlier runs.
+- on stable release events, uploads all packages and a `SHA256SUMS` file to the
+  release (re-running replaces current assets and removes stale package assets
+  from earlier runs); manual `workflow_dispatch` runs skip the upload job.
 
 The package workflow runs after publication. It does not replace pre-release
 CI, and a failed package build does not unpublish the release; fix the failure

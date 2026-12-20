@@ -4,49 +4,68 @@ on:
   release:
     # Stable releases only; drafts and prereleases do not trigger this workflow.
     types: [released]
+  workflow_dispatch:
+    # Manual dry-run accepted only from master; builds packages without uploading.
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-packages-${{ github.event.release.tag_name }}
+  group: release-packages-${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   prepare:
-    if: ${{ github.event.release.prerelease == false && github.event.release.draft == false }}
+    if: >-
+      (github.event_name == 'release' && github.event.release.prerelease == false && github.event.release.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
-      - name: Checkout release tag
+      - name: Checkout release ref
         uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ github.event.release.tag_name }}
+          ref: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.ref }}
       - name: Validate release version
         id: version
         env:
+          EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          if ! [[ "${RELEASE_TAG}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-              echo "Stable release tag must be vMAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH: ${RELEASE_TAG}" >&2
-              exit 1
-          fi
-          VERSION="${BASH_REMATCH[1]}"
           PROJECT_VERSION="$(sed -n 's/^project(yaddnsc VERSION \([0-9][0-9.]*\)).*/\1/p' CMakeLists.txt)"
-          if [[ "${PROJECT_VERSION}" != "${VERSION}" ]]; then
-              echo "Release tag ${RELEASE_TAG} does not match project version ${PROJECT_VERSION}" >&2
+          if ! [[ "${PROJECT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Invalid project version: ${PROJECT_VERSION}" >&2
               exit 1
           fi
           SHA="$(git rev-parse HEAD)"
+          if [[ "${EVENT_NAME}" == "release" ]]; then
+              if ! [[ "${RELEASE_TAG}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                  echo "Stable release tag must be vMAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH: ${RELEASE_TAG}" >&2
+                  exit 1
+              fi
+              VERSION="${BASH_REMATCH[1]}"
+              if [[ "${PROJECT_VERSION}" != "${VERSION}" ]]; then
+                  echo "Release tag ${RELEASE_TAG} does not match project version ${PROJECT_VERSION}" >&2
+                  exit 1
+              fi
+              TAG="${RELEASE_TAG}"
+              PUBLISH="true"
+          else
+              VERSION="${PROJECT_VERSION}"
+              TAG="dry-run"
+              PUBLISH="false"
+          fi
           {
-              echo "tag=${RELEASE_TAG}"
+              echo "tag=${TAG}"
               echo "version=${VERSION}"
               echo "sha=${SHA}"
+              echo "publish=${PUBLISH}"
           } >> "$GITHUB_OUTPUT"
 
   native-packages:
@@ -171,6 +190,7 @@ jobs:
 
   upload:
     needs: [prepare, native-packages, native-packages-arm64]
+    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
