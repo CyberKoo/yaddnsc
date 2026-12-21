@@ -1,6 +1,7 @@
 #include "locator.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -15,23 +16,11 @@ enum class ScanState { KEY, COLON, VALUE, SEPARATOR };
 enum class ContainerKind { OBJECT, ARRAY };
 
 [[nodiscard]] constexpr char closing_delimiter(const ContainerKind kind) noexcept {
-    switch (kind) {
-        case ContainerKind::OBJECT:
-            return '}';
-        case ContainerKind::ARRAY:
-            return ']';
-    }
-    return '}';
+    return kind == ContainerKind::OBJECT ? '}' : ']';
 }
 
 [[nodiscard]] constexpr JsonKind container_json_kind(const ContainerKind kind) noexcept {
-    switch (kind) {
-        case ContainerKind::OBJECT:
-            return JsonKind::OBJECT;
-        case ContainerKind::ARRAY:
-            return JsonKind::ARRAY;
-    }
-    return JsonKind::OBJECT;
+    return kind == ContainerKind::OBJECT ? JsonKind::OBJECT : JsonKind::ARRAY;
 }
 
 /// Paths live in one component stack, not in a copied string per container.
@@ -372,7 +361,8 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
 
         switch (state) {
             case ScanState::KEY: {
-                if (c == '"' && stack.back().container == ContainerKind::OBJECT) {
+                assert(!stack.empty() && stack.back().container == ContainerKind::OBJECT);
+                if (c == '"') {
                     // Unknown-key offsets may be inside the key or just after its quote.
                     // Reading its end and following colon is the only required lookahead.
                     const auto token = scan_string(buffer, i, buffer.size());
