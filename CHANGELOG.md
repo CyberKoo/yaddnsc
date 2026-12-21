@@ -17,6 +17,7 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 
 - HTTP responses delimited by connection closure no longer treat transport failures as successful completion of a potentially truncated body.
 - HTTP chunk-size metadata now observes the configured header-size limit regardless of how incoming data is split across reads.
+- Asynchronous driver cleanup no longer depends on allocating a queued stop command to cancel in-flight HTTP requests.
 - TLS streams no longer report an established connection after a terminal read or write failure or an orderly TLS shutdown.
 
 ## [1.2.0] - 2026-12-20

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -48,9 +49,8 @@ void cancel_op(AsyncOp& op) noexcept {
             op.state = OpState::CANCEL_PENDING;
             break;
         case OpState::RUNNING:
-            if (op.scope != nullptr) {
-                op.scope->cancel();
-            }
+            assert(op.scope != nullptr);
+            op.scope->cancel();
             break;
         case OpState::CANCEL_PENDING:
         case OpState::COMPLETED:
@@ -65,9 +65,6 @@ struct ApplyWait {
 };
 
 struct Command {
-    enum class Kind { APPLY, FINISH };
-
-    Kind kind{Kind::APPLY};
     AsyncStepCommands commands{};
     bool terminal{false};
     std::shared_ptr<ApplyWait> wait{};
@@ -148,13 +145,11 @@ void record_error(PumpState& state, std::exception_ptr error) noexcept {
 }
 
 void complete_http(PumpState state, const std::shared_ptr<AsyncOp>& op, AsyncHttpCompletion completion) noexcept {
-    if (op->state != OpState::COMPLETED) {
-        op->state = OpState::COMPLETED;
-        if (state->active_tasks != 0) {
-            --state->active_tasks;
-        }
-        state->ops.erase(op->id);
-    }
+    assert(op->state != OpState::COMPLETED);
+    assert(state->active_tasks > 0);
+    op->state = OpState::COMPLETED;
+    --state->active_tasks;
+    state->ops.erase(op->id);
     try {
         state->completions.push_back(std::move(completion));
     } catch (...) {
@@ -216,27 +211,23 @@ coro::Task<void> run_http(PumpState state, std::shared_ptr<AsyncOp> op) {
         if (scoped.cancelled) {
             guard.completion.packet =
                 make_error_event(op->id, YADDNSC_STATUS_CANCELLED, "the request was cancelled", 0);
-        } else if (scoped.timed_out) {
-            guard.completion.packet =
-                make_error_event(op->id, YADDNSC_STATUS_NETWORK_ERROR, "the API server did not respond in time", 0);
-        } else if (!scoped.has_value()) {
-            guard.completion.packet =
-                make_error_event(op->id, YADDNSC_STATUS_INTERNAL_ERROR, "async HTTP task produced no result", 0);
-        } else if (*scoped) {
-            guard.completion.op_id = op->id;
-            guard.completion.packet = make_http_event(op->id, **scoped);
         } else {
-            const auto& error = (*scoped).error();
-            guard.completion.packet =
-                make_error_event(op->id, YADDNSC_STATUS_NETWORK_ERROR, http::failure_reason("API server", error),
-                                 error.retry_after_seconds);
+            assert(!scoped.timed_out);
+            assert(scoped.has_value());
+            if (*scoped) {
+                guard.completion.packet = make_http_event(op->id, **scoped);
+            } else {
+                const auto& error = (*scoped).error();
+                guard.completion.packet =
+                    make_error_event(op->id, YADDNSC_STATUS_NETWORK_ERROR, http::failure_reason("API server", error),
+                                     error.retry_after_seconds);
+            }
         }
     } catch (const coro::Cancelled&) {
         guard.completion.packet = make_error_event(op->id, YADDNSC_STATUS_CANCELLED, "the request was cancelled", 0);
     } catch (...) {
         guard.completion.defect = std::current_exception();
     }
-    guard.completion.op_id = op->id;
 }
 
 void cancel_all(const PumpState& state) {
@@ -270,14 +261,20 @@ void process_apply(PumpState& state, Command& command, coro::Nursery& group) {
         }
 
         for (auto& start : command.commands.starts) {
-            if (std::find(command.commands.cancels.begin(), command.commands.cancels.end(), start.op_id) !=
-                command.commands.cancels.end()) {
+            const bool explicitly_cancelled =
+                std::find(command.commands.cancels.begin(), command.commands.cancels.end(), start.op_id) !=
+                command.commands.cancels.end();
+            if (explicitly_cancelled) {
                 wait->result.discarded.push_back(start.op_id);
                 state->completions.push_back(AsyncHttpCompletion{
                     start.op_id,
                     make_error_event(start.op_id, YADDNSC_STATUS_CANCELLED, "the request was cancelled", 0),
                     {}});
                 state->completion_changed.notify();
+                continue;
+            }
+            if (state->is_stopping() || state->cancel_requested) {
+                wait->result.discarded.push_back(start.op_id);
                 continue;
             }
 
@@ -310,23 +307,13 @@ coro::Task<void> pump_main(PumpState state) {
         co_await coro::with_nursery(
             [&state](coro::Nursery& group) -> coro::Task<void> {
                 for (;;) {
-                    if (state->cancel_requested) {
+                    if (state->cancel_requested || state->is_stopping()) {
                         cancel_all(state);
                     }
                     while (!state->commands.empty()) {
                         auto command = std::move(state->commands.front());
                         state->commands.pop_front();
-                        switch (command.kind) {
-                            case Command::Kind::APPLY:
-                                process_apply(state, command, group);
-                                break;
-                            case Command::Kind::FINISH:
-                                if (state->phase != AsyncHttpPump::State::Phase::DONE) {
-                                    state->phase = AsyncHttpPump::State::Phase::FINISHING;
-                                }
-                                cancel_all(state);
-                                break;
-                        }
+                        process_apply(state, command, group);
                     }
                     if (state->phase == AsyncHttpPump::State::Phase::FINISHING && state->active_tasks == 0) {
                         co_return;
@@ -341,13 +328,12 @@ coro::Task<void> pump_main(PumpState state) {
 
     state->phase = AsyncHttpPump::State::Phase::DONE;
     for (auto& command : state->commands) {
-        if (command.wait) {
-            command.wait->error =
-                state->error
-                    ? state->error
-                    : std::make_exception_ptr(std::logic_error("async HTTP pump stopped before applying commands"));
-            command.wait->done.notify();
-        }
+        assert(command.wait != nullptr);
+        command.wait->error =
+            state->error
+                ? state->error
+                : std::make_exception_ptr(std::logic_error("async HTTP pump stopped before applying commands"));
+        command.wait->done.notify();
     }
     state->commands.clear();
     state->changed.notify();
@@ -374,11 +360,11 @@ coro::Task<AsyncHttpPump::ApplyResult> AsyncHttpPump::apply(AsyncStepCommands co
     if (state_->error) {
         std::rethrow_exception(state_->error);
     }
-    if (state_->phase == State::Phase::DONE) {
+    if (state_->phase == State::Phase::FINISHING || state_->phase == State::Phase::DONE) {
         throw std::logic_error("async HTTP pump has stopped");
     }
     auto wait = std::make_shared<ApplyWait>();
-    state_->commands.push_back(Command{Command::Kind::APPLY, std::move(commands), terminal, wait});
+    state_->commands.push_back(Command{std::move(commands), terminal, wait});
     state_->changed.notify();
     co_await wait->done.wait();
     if (wait->error) {
@@ -394,14 +380,8 @@ void AsyncHttpPump::cancel() noexcept {
 }
 
 coro::Task<void> AsyncHttpPump::finish() {
-    if (state_->phase != State::Phase::FINISHING && state_->phase != State::Phase::DONE) {
+    if (state_->phase == State::Phase::RUNNING || state_->phase == State::Phase::STOPPING) {
         state_->phase = State::Phase::FINISHING;
-        try {
-            state_->commands.push_back(Command{Command::Kind::FINISH});
-        } catch (...) {
-            record_error(state_, std::current_exception());
-            state_->finished.notify();
-        }
         state_->changed.notify();
     }
     if (state_->phase != State::Phase::DONE) {

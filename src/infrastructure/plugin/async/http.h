@@ -39,7 +39,8 @@ struct AsyncHttpCompletion {
 
 /// Actor owning every async HTTP operation, cancellation scope and completion
 /// queue entry. ABI protocol code submits commands and consumes events; HTTP
-/// tasks only publish immutable completions back to this actor.
+/// tasks only publish immutable completions back to this actor. Every method is
+/// loop-thread only; the owning session serializes calls on that thread.
 class AsyncHttpPump : public std::enable_shared_from_this<AsyncHttpPump> {
 public:
     struct ApplyResult {
@@ -49,10 +50,18 @@ public:
 
     AsyncHttpPump(http::Options options, std::chrono::milliseconds budget);
 
+    /// Start the actor once and keep this task joined in the owning nursery for
+    /// the pump's whole lifetime. A retired run task must not be restarted.
     [[nodiscard]] coro::Task<void> run();
+    /// Queue commands in submission order. STOPPING still acknowledges cleanup
+    /// batches but discards their starts; FINISHING and DONE reject admission.
     [[nodiscard]] coro::Task<ApplyResult> apply(AsyncStepCommands commands, bool terminal);
+    /// Latch global cancellation and wake the actor and completion consumer.
     void cancel() noexcept;
+    /// Latch finishing and wait for the actor to join its HTTP nursery. Supports
+    /// sequential repeated calls, but only one finish waiter at a time.
     [[nodiscard]] coro::Task<void> finish();
+    /// Consume completions in order. Only one consumer may wait at a time.
     [[nodiscard]] coro::Task<std::optional<AsyncHttpCompletion>> next_completion();
 
     struct State;

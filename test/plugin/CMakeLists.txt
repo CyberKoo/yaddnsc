@@ -265,6 +265,12 @@ add_dependencies(test_async_abi_contract yaddnsc_fixture_async)
 set_tests_properties(test_async_abi_contract PROPERTIES
     ENVIRONMENT "${YADDNSC_TEST_ASAN_OPTIONS}")
 
+add_unit_test(async_http_pump SOURCE async_http_pump_test.cpp)
+target_link_libraries(test_async_http_pump PRIVATE yaddnsc_prod_all test_allocation_fault)
+set_tests_properties(test_async_http_pump PROPERTIES
+    ENVIRONMENT "${YADDNSC_TEST_ASAN_OPTIONS}"
+    TIMEOUT 20)
+
 # ---------------------------------------------------------------------------
 # Loader mode-selection fixtures. One source, compiled with the descriptor
 # minimum and the exported groups selected by CMake.

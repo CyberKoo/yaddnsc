@@ -162,12 +162,6 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
                     phase = UpdatePhase::DONE;
                     break;
                 }
-                if (cancellation_->cancelled()) {
-                    result = {};
-                    plugin_cancelled = true;
-                    phase = UpdatePhase::DONE;
-                    break;
-                }
                 phase = UpdatePhase::BEGIN;
                 break;
             }
