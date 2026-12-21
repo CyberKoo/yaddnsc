@@ -400,7 +400,53 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
 
-        // Write the full request payload onto the new bidirectional stream.
+#ifdef SSL_WRITE_FLAG_CONCLUDE
+        // Some QUIC servers do not dispatch a request when its FIN arrives in a
+        // separate empty STREAM frame. Write the payload and FIN together.
+        for (;;) {
+            if (!connected()) {
+                stream.reset();
+                finish_stream();
+                co_return std::unexpected(IoError::CONNECTION_FAILED);
+            }
+            std::size_t written = 0;
+            const int ok =
+                SSL_write_ex2(stream.get(), request.data(), request.size(), SSL_WRITE_FLAG_CONCLUDE, &written);
+            if (ok == 1) {
+                if (written == request.size()) {
+                    break;
+                }
+                if (logging::level_enabled(spdlog::level::debug)) {
+                    SPDLOG_DEBUG("QUIC stream write cannot conclude after a short write: {} of {} bytes", written,
+                                 request.size());
+                }
+                fail_connection();
+                stream.reset();
+                finish_stream();
+                co_return std::unexpected(IoError::CONNECTION_FAILED);
+            }
+            switch (classify_ssl_error(SSL_get_error(stream.get(), ok))) {
+                case SslIoAction::WAIT_IO:
+                    if (auto waited = co_await wait_for_io(); !waited) {
+                        fail_connection();
+                        stream.reset();
+                        finish_stream();
+                        co_return std::unexpected(waited.error());
+                    }
+                    break;
+                case SslIoAction::ZERO_RETURN:
+                case SslIoAction::FAILED:
+                    if (logging::level_enabled(spdlog::level::debug)) {
+                        SPDLOG_DEBUG("QUIC stream write failed: {}", detail::ssl_errors());
+                    }
+                    fail_connection();
+                    stream.reset();
+                    finish_stream();
+                    co_return std::unexpected(IoError::CONNECTION_FAILED);
+            }
+        }
+#else
+        // OpenSSL < 3.3 has no single-call payload-and-FIN write operation.
         auto remaining = request;
         while (!remaining.empty()) {
             if (!connected()) {
@@ -445,6 +491,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             finish_stream();
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
+#endif
         SSL_handle_events(conn_.get());
 
         // Read the complete response stream until the peer sends FIN.
