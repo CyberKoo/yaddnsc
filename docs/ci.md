@@ -44,7 +44,19 @@ Nightly versions derive from the source, not workflow run numbers. The first-par
 
 ## Local CI simulation
 
-`test/ci-sim/` builds and runs the project inside Ubuntu 24.04 containers —Alpine/musl only under `--musl` — and is a **local** tool for reproducing the CI environment; it is not invoked by any workflow.
+`CMakePresets.json` defines the host-side configure, build, test, and workflow presets shared by the command line and IDEs: `dev` (host compiler, Debug with ASan/UBSan), `clang-libcxx` (Linux Clang 19+ with libc++ and lld), `tsan` (ThreadSanitizer, using `CC`/`CXX` or the host default compiler), and `clang-tidy` (Clang + libc++ + lld with the full clang-tidy build, compile-only workflow). Every non-tidy preset disables clang-tidy through an empty `CLANG_TIDY_EXE` cache entry. A local `CMakeUserPresets.json` can override compiler paths or platform settings such as `OPENSSL_ROOT_DIR` and is ignored by git.
+
+`test/ci-sim/precheck.sh` is a thin wrapper around those presets. Its default `auto` target runs `clang-libcxx` on Linux when a Clang 19+ / libc++ / lld compile-and-link probe succeeds; otherwise it records `SKIP clang-libcxx` and runs `dev`, or fails without falling back under `--strict`. On macOS, where AppleClang with libc++ is the default toolchain, `auto` runs `dev` directly. `all` runs `auto`, then `tsan`, then `musl`. `tsan` runs only on Linux, prefers `gcc-14`/`g++-14` when `CC`/`CXX` are not set, compiles and runs a small ThreadSanitizer probe, and otherwise skips. `musl` runs `test/ci-sim/run.sh --musl` when a Docker daemon is available and otherwise skips. Any skip is a failure with `--strict`. The script prints a `PASS`, `SKIP`, or `FAIL` summary when it exits. `all` is fail-fast: the first failing step stops the run and the summary lists only executed steps. Extra arguments are accepted only after the `musl` target and are forwarded to `run.sh --musl`; other targets reject them. A missing prerequisite such as `cmake` exits non-zero without printing a summary. Switching compilers or generators requires removing the corresponding `build-<preset>` directory because CMake caches the toolchain and generator there.
+
+```bash
+./test/ci-sim/precheck.sh                 # auto: clang-libcxx on Linux, dev on macOS
+./test/ci-sim/precheck.sh --strict all    # verify every available environment, no skips
+./test/ci-sim/precheck.sh tsan
+./test/ci-sim/precheck.sh clang-tidy
+./test/ci-sim/precheck.sh musl
+```
+
+The full container simulations remain available:
 
 ```bash
 ./test/ci-sim/run.sh          # linux-amd64
@@ -52,6 +64,17 @@ Nightly versions derive from the source, not workflow run numbers. The first-par
 ./test/ci-sim/run.sh --all    # both
 ```
 
+The TSan test preset uses the same 300-second per-test timeout, excludes `^test_stop_signals$`, and sets the CI `TSAN_OPTIONS`; the clang-tidy workflow contains only configure and build, matching the compile-only `clang-lint` job. The local presets may use different tool versions than the CI `ubuntu-26.04` image; they approximate the `macos-arm64`, `clang-lint`, and `conversion-gate` classes but do not replace the CI jobs for Darwin SDK/AppleClang, GCC 14 `-Wconversion`, or the full Ubuntu clang-tidy run.
+
+The optional pre-push hook is not enabled by a checkout:
+
+```bash
+git config core.hooksPath .githooks
+# run only if the executable bit was not preserved:
+chmod +x .githooks/pre-push
+```
+
+`.githooks/pre-push` blocks direct pushes to `master` and otherwise runs `precheck.sh auto`; it maintains no stamp or path-routing state. Bypass it with `git push --no-verify`.
 
 ## Formatting and static analysis
 
