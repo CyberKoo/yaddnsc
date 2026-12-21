@@ -12,10 +12,31 @@
 namespace Config::Diagnostic {
 namespace {
 enum class ScanState { KEY, COLON, VALUE, SEPARATOR };
+enum class ContainerKind { OBJECT, ARRAY };
+
+[[nodiscard]] constexpr char closing_delimiter(const ContainerKind kind) noexcept {
+    switch (kind) {
+        case ContainerKind::OBJECT:
+            return '}';
+        case ContainerKind::ARRAY:
+            return ']';
+    }
+    return '}';
+}
+
+[[nodiscard]] constexpr JsonKind container_json_kind(const ContainerKind kind) noexcept {
+    switch (kind) {
+        case ContainerKind::OBJECT:
+            return JsonKind::OBJECT;
+        case ContainerKind::ARRAY:
+            return JsonKind::ARRAY;
+    }
+    return JsonKind::OBJECT;
+}
 
 /// Paths live in one component stack, not in a copied string per container.
 struct Frame {
-    char container{};
+    ContainerKind container{ContainerKind::OBJECT};
     std::size_t path_size{};
     std::size_t index{};
     ScanState state{ScanState::VALUE};
@@ -213,7 +234,7 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
         if (!stack.empty()) {
             auto& parent = stack.back();
             path.resize(parent.path_size);
-            if (parent.container == '[') {
+            if (parent.container == ContainerKind::ARRAY) {
                 path.push_back(PathComponent{.key = {}, .index = parent.index++, .is_index = true});
             } else {
                 path.push_back({.key = parent.key});
@@ -231,10 +252,10 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
             return;
         }
         const auto& frame = stack.back();
-        site.missing_value.container = frame.container == '[' ? JsonKind::ARRAY : JsonKind::OBJECT;
+        site.missing_value.container = container_json_kind(frame.container);
         site.missing_value.path = path;
         site.missing_value.path.resize(frame.path_size);
-        if (frame.container == '{' && !frame.key.empty()) {
+        if (frame.container == ContainerKind::OBJECT && !frame.key.empty()) {
             site.missing_value.path.push_back({.key = frame.key});
         }
         site.missing_value.found = buffer[at];
@@ -247,9 +268,9 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
             const auto& frame = stack.back();
             const auto token = next_token(buffer, limit);
             const auto boundary = token.offset == NO_OFFSET ? buffer.size() : token.offset;
-            const char close = frame.container == '[' ? ']' : '}';
+            const char close = closing_delimiter(frame.container);
             if (boundary == buffer.size() || (buffer[boundary] != ',' && buffer[boundary] != close)) {
-                site.after_value.kind = frame.container == '[' ? JsonKind::ARRAY : JsonKind::OBJECT;
+                site.after_value.kind = container_json_kind(frame.container);
                 site.after_value.path = path;
                 site.after_value.path.resize(frame.path_size);
                 const auto [line, column] = line_column(buffer, boundary);
@@ -257,8 +278,9 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
                 site.after_value.column = column;
             }
         }
-        if (!stack.empty() && (stack.back().state == ScanState::COLON ||
-                               (stack.back().container == '{' && stack.back().state == ScanState::VALUE))) {
+        if (!stack.empty() &&
+            (stack.back().state == ScanState::COLON ||
+             (stack.back().container == ContainerKind::OBJECT && stack.back().state == ScanState::VALUE))) {
             const auto& frame = stack.back();
             site.path = path;
             site.path.resize(frame.path_size);
@@ -292,8 +314,51 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
         }
     };
 
+    const auto consume_comma = [&](std::size_t at) {
+        if (stack.empty()) {
+            return;
+        }
+        // A comma while awaiting a value (after ':' or a separator) is
+        // stray, not an element boundary; some readers report past it.
+        if (stack.back().state == ScanState::VALUE) {
+            note_missing_value(at);
+        }
+        auto& frame = stack.back();
+        path.resize(frame.path_size);
+        frame.state = frame.container == ContainerKind::OBJECT ? ScanState::KEY : ScanState::VALUE;
+        frame.key.clear();
+        frame.value_complete = false;
+        frame.separator_seen = true;
+        value_open = NO_OFFSET;
+    };
+    const auto consume_close = [&](char c, std::size_t at) {
+        if (stack.empty()) {
+            return;
+        }
+        const auto& frame = stack.back();
+        // A close while awaiting a value is premature; only '[' + ']' with
+        // nothing consumed yet is the legal empty array.
+        if (frame.state == ScanState::VALUE &&
+            !(frame.container == ContainerKind::ARRAY && c == ']' && frame.index == 0 && !frame.separator_seen)) {
+            note_missing_value(at);
+        }
+        const bool complete =
+            c == closing_delimiter(frame.container) &&
+            ((frame.state == ScanState::SEPARATOR && frame.value_complete) ||
+             (frame.container == ContainerKind::ARRAY && frame.state == ScanState::VALUE && frame.index == 0 &&
+              !frame.separator_seen) ||
+             (frame.container == ContainerKind::OBJECT && frame.state == ScanState::KEY && frame.key.empty()));
+        stack.pop_back();
+        if (!stack.empty()) {
+            stack.back().value_complete = complete;
+        }
+        // Some typed readers report after closing the enclosing containers.
+        // Retain the last leaf until the next key/value or separator starts.
+    };
+
     std::size_t i = 0;
-    while (i < buffer.size()) {
+    bool stop = false;
+    while (i < buffer.size() && !stop) {
         if (is_space(buffer[i])) {
             if (i >= limit) {
                 break;
@@ -302,123 +367,142 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
             continue;
         }
         const char c = buffer[i];
-        const bool wants_key = !stack.empty() && stack.back().container == '{' && stack.back().state == ScanState::KEY;
-        const bool wants_value = stack.empty() ? value_open == NO_OFFSET : stack.back().state == ScanState::VALUE;
+        const ScanState state =
+            stack.empty() ? (value_open == NO_OFFSET ? ScanState::VALUE : ScanState::SEPARATOR) : stack.back().state;
 
-        if (c == '"' && wants_key) {
-            // Unknown-key offsets may be inside the key or just after its quote.
-            // Reading its end and following colon is the only required lookahead.
-            const auto token = scan_string(buffer, i, buffer.size());
-            auto& frame = stack.back();
-            frame.key_open = i;
-            const auto text = buffer.substr(i, token.end - i + (token.end < buffer.size() ? 1U : 0U));
-            if (token.malformed || glz::read_json(frame.key, text)) {
-                frame.key.assign(buffer.substr(i + 1, token.end - i - 1));
-            }
-            frame.state = ScanState::COLON;
-            value_open = NO_OFFSET;
-            if (limit <= token.end || (policy.key_offset_after_quote && limit <= token.end + 1)) {
-                capture();
-                site.key_without_colon = token.end >= buffer.size() || !colon_follows(buffer, token.end);
-                site.malformed_string = token.malformed;
-                const auto [line, column] = line_column(buffer, report);
-                site.line = line;
-                site.column = column;
-                return site;
-            }
-            i = token.end < buffer.size() ? token.end + 1 : token.end;
-            continue;
-        }
-
-        // A stray separator starts no value; the separator branch below consumes it.
-        if (wants_value && c != ']' && c != '}' && c != ',') {
-            begin_value(i);
-            if (i >= limit && !(c == '"' && policy.inspect_complete_string)) {
-                break;
-            }
-            if (c == '{' || c == '[') {
-                stack.push_back(Frame{.container = c,
-                                      .path_size = path.size(),
-                                      .index = 0,
-                                      .state = c == '{' ? ScanState::KEY : ScanState::VALUE,
-                                      .key = {},
-                                      .key_open = 0});
-                value_open = NO_OFFSET;
-                ++i;
-                continue;
-            }
-            if (c == '"') {
-                // Enum readers may reject a truncated/escaped string as an enum;
-                // inspect only that token, never the rest of the document.
-                const auto token = scan_string(buffer, i, policy.inspect_complete_string ? buffer.size() : limit);
-                site.malformed_string = token.malformed;
-                if (limit <= token.end) {
+        switch (state) {
+            case ScanState::KEY: {
+                if (c == '"' && stack.back().container == ContainerKind::OBJECT) {
+                    // Unknown-key offsets may be inside the key or just after its quote.
+                    // Reading its end and following colon is the only required lookahead.
+                    const auto token = scan_string(buffer, i, buffer.size());
+                    auto& frame = stack.back();
+                    frame.key_open = i;
+                    const auto text = buffer.substr(i, token.end - i + (token.end < buffer.size() ? 1U : 0U));
+                    if (token.malformed || glz::read_json(frame.key, text)) {
+                        frame.key.assign(buffer.substr(i + 1, token.end - i - 1));
+                    }
+                    frame.state = ScanState::COLON;
+                    value_open = NO_OFFSET;
+                    if (limit <= token.end || (policy.key_offset_after_quote && limit <= token.end + 1)) {
+                        capture();
+                        site.key_without_colon = token.end >= buffer.size() || !colon_follows(buffer, token.end);
+                        site.malformed_string = token.malformed;
+                        const auto [line, column] = line_column(buffer, report);
+                        site.line = line;
+                        site.column = column;
+                        return site;
+                    }
+                    i = token.end < buffer.size() ? token.end + 1 : token.end;
                     break;
                 }
-                if (!stack.empty()) {
-                    stack.back().value_complete = !token.malformed;
+                if (i >= limit) {
+                    stop = true;
+                    break;
                 }
-                i = token.end + 1;
-                continue;
-            }
-            const auto start = i;
-            ++i;
-            while (i < buffer.size() && i < limit && !is_space(buffer[i]) && buffer[i] != ',' && buffer[i] != ']' &&
-                   buffer[i] != '}') {
+                if (c == ',') {
+                    consume_comma(i);
+                } else if (c == '}' || c == ']') {
+                    consume_close(c, i);
+                }
                 ++i;
+                break;
             }
-            if (!stack.empty()) {
-                const bool at_boundary = i == buffer.size() || is_space(buffer[i]) || buffer[i] == ',' ||
-                                         buffer[i] == ']' || buffer[i] == '}';
-                stack.back().value_complete = at_boundary && value_kind(buffer, start) != JsonKind::UNEXPECTED;
+            case ScanState::COLON: {
+                if (i >= limit) {
+                    stop = true;
+                    break;
+                }
+                if (c == ':') {
+                    stack.back().state = ScanState::VALUE;
+                } else if (c == ',') {
+                    consume_comma(i);
+                } else if (c == '}' || c == ']') {
+                    consume_close(c, i);
+                }
+                ++i;
+                break;
             }
-            continue;
+            case ScanState::VALUE: {
+                // A stray separator starts no value; handle it below.
+                if (c == ']' || c == '}' || c == ',') {
+                    if (i >= limit) {
+                        stop = true;
+                        break;
+                    }
+                    if (c == ',') {
+                        consume_comma(i);
+                    } else {
+                        consume_close(c, i);
+                    }
+                    ++i;
+                    break;
+                }
+                begin_value(i);
+                if (i >= limit && !(c == '"' && policy.inspect_complete_string)) {
+                    stop = true;
+                    break;
+                }
+                if (c == '{' || c == '[') {
+                    const ContainerKind kind = c == '{' ? ContainerKind::OBJECT : ContainerKind::ARRAY;
+                    stack.push_back(Frame{.container = kind,
+                                          .path_size = path.size(),
+                                          .index = 0,
+                                          .state = kind == ContainerKind::OBJECT ? ScanState::KEY : ScanState::VALUE,
+                                          .key = {},
+                                          .key_open = 0});
+                    value_open = NO_OFFSET;
+                    ++i;
+                    break;
+                }
+                if (c == '"') {
+                    // Enum readers may reject a truncated/escaped string as an enum;
+                    // inspect only that token, never the rest of the document.
+                    const auto token = scan_string(buffer, i, policy.inspect_complete_string ? buffer.size() : limit);
+                    site.malformed_string = token.malformed;
+                    if (limit <= token.end) {
+                        stop = true;
+                        break;
+                    }
+                    if (!stack.empty()) {
+                        stack.back().value_complete = !token.malformed;
+                    }
+                    i = token.end + 1;
+                    break;
+                }
+                const auto start = i;
+                ++i;
+                while (i < buffer.size() && i < limit && !is_space(buffer[i]) && buffer[i] != ',' && buffer[i] != ']' &&
+                       buffer[i] != '}') {
+                    ++i;
+                }
+                if (!stack.empty()) {
+                    const bool at_boundary = i == buffer.size() || is_space(buffer[i]) || buffer[i] == ',' ||
+                                             buffer[i] == ']' || buffer[i] == '}';
+                    stack.back().value_complete = at_boundary && value_kind(buffer, start) != JsonKind::UNEXPECTED;
+                }
+                break;
+            }
+            case ScanState::SEPARATOR: {
+                if (i >= limit) {
+                    stop = true;
+                    break;
+                }
+                if (c == ',') {
+                    consume_comma(i);
+                } else if (c == '}' || c == ']') {
+                    consume_close(c, i);
+                }
+                ++i;
+                break;
+            }
         }
-        if (i >= limit) {
-            break;
-        }
-        if (c == ':' && !stack.empty() && stack.back().state == ScanState::COLON) {
-            stack.back().state = ScanState::VALUE;
-        } else if (c == ',' && !stack.empty()) {
-            // A comma while awaiting a value (after ':' or a separator) is
-            // stray, not an element boundary; some readers report past it.
-            if (stack.back().state == ScanState::VALUE) {
-                note_missing_value(i);
-            }
-            auto& frame = stack.back();
-            path.resize(frame.path_size);
-            frame.state = frame.container == '{' ? ScanState::KEY : ScanState::VALUE;
-            frame.key.clear();
-            frame.value_complete = false;
-            frame.separator_seen = true;
-            value_open = NO_OFFSET;
-        } else if ((c == '}' || c == ']') && !stack.empty()) {
-            const auto& frame = stack.back();
-            // A close while awaiting a value is premature; only '[' + ']' with
-            // nothing consumed yet is the legal empty array.
-            if (frame.state == ScanState::VALUE &&
-                !(frame.container == '[' && c == ']' && frame.index == 0 && !frame.separator_seen)) {
-                note_missing_value(i);
-            }
-            const bool complete = c == (frame.container == '[' ? ']' : '}') &&
-                                  ((frame.state == ScanState::SEPARATOR && frame.value_complete) ||
-                                   (frame.container == '[' && frame.state == ScanState::VALUE && frame.index == 0 &&
-                                    !frame.separator_seen) ||
-                                   (frame.container == '{' && frame.state == ScanState::KEY && frame.key.empty()));
-            stack.pop_back();
-            if (!stack.empty()) {
-                stack.back().value_complete = complete;
-            }
-            // Some typed readers report after closing the enclosing containers.
-            // Retain the last leaf until the next key/value or separator starts.
-        }
-        ++i;
     }
     // Awaiting an array element when the scan stops: a separator here, or a
     // close after a consumed separator, is unconditional syntax damage (a
     // leading, double, or trailing comma). An offset on whitespace before a
     // real element still names that element; a cleanly closed empty array is fine.
-    if (!stack.empty() && stack.back().container == '[' && stack.back().state == ScanState::VALUE) {
+    if (!stack.empty() && stack.back().container == ContainerKind::ARRAY && stack.back().state == ScanState::VALUE) {
         const auto token = next_token(buffer, i);
         if (token.offset != NO_OFFSET) {
             const char found = buffer[token.offset];

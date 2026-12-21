@@ -4,6 +4,7 @@
 
 #include "stream.h"
 
+#include <cassert>
 #include <csignal>
 #include <expected>
 #include <limits>
@@ -35,10 +36,23 @@ namespace {
     return size > LIMIT ? std::numeric_limits<int>::max() : static_cast<int>(size);
 }
 
+enum class SslWaitAction { WAIT_READ, WAIT_WRITE, FAILED };
+
+[[nodiscard]] SslWaitAction classify_ssl_error(const int ssl_error) noexcept {
+    switch (ssl_error) {
+        case SSL_ERROR_WANT_READ:
+            return SslWaitAction::WAIT_READ;
+        case SSL_ERROR_WANT_WRITE:
+            return SslWaitAction::WAIT_WRITE;
+        default:
+            return SslWaitAction::FAILED;
+    }
+}
+
 /// The direction the last failed SSL call asked for: WANT_WRITE stays POLLOUT,
-/// every other retryable WANT_* this layer handles is POLLIN.
-[[nodiscard]] auto direction_wait(const int fd, const int ssl_error) noexcept {
-    return ssl_error == SSL_ERROR_WANT_WRITE ? coro::wait_writable(fd) : coro::wait_readable(fd);
+/// WANT_READ is POLLIN.
+[[nodiscard]] auto direction_wait(const int fd, const SslWaitAction action) noexcept {
+    return action == SslWaitAction::WAIT_WRITE ? coro::wait_writable(fd) : coro::wait_readable(fd);
 }
 
 }  // namespace
@@ -115,13 +129,13 @@ TlsStream::~TlsStream() {
 
 coro::Task<std::expected<void, IoError>> TlsStream::ensure_connected() {
     co_await coro::checkpoint();
-    if (tcp_.connected() && ssl_ != nullptr) {
+    if (connected()) {
         co_return {};
     }
     close();
 
-    if (auto connected = co_await tcp_.ensure_connected(); !connected) {
-        co_return std::unexpected(connected.error());
+    if (auto tcp_connected = co_await tcp_.ensure_connected(); !tcp_connected) {
+        co_return std::unexpected(tcp_connected.error());
     }
     if (auto prepared = prepare_session(); !prepared) {
         close();
@@ -136,6 +150,7 @@ coro::Task<std::expected<void, IoError>> TlsStream::ensure_connected() {
         close();
         throw;
     }
+    state_ = ConnectionState::ESTABLISHED;
     if (logging::level_enabled(spdlog::level::debug)) {
         // peer_label() allocates twice — build it only for a record that is written.
         SPDLOG_DEBUG(R"(TLS session established with "{}" ({}))", peer_label(), SSL_get_version(ssl_.get()));
@@ -173,6 +188,7 @@ std::expected<void, IoError> TlsStream::prepare_session() {
     }
 
     ssl_ = std::move(ssl);
+    state_ = ConnectionState::HANDSHAKING;
     return {};
 }
 
@@ -183,16 +199,20 @@ coro::Task<std::expected<void, IoError>> TlsStream::handshake() {
         if (result == 1) {
             co_return {};
         }
-        const int error = SSL_get_error(ssl_.get(), result);
-        if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-            // A verification or handshake failure is worth an ERROR with the
-            // peer's identity.
-            SPDLOG_ERROR(R"(TLS handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
-            co_return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
-        }
-        if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), error)) {
-            SPDLOG_DEBUG("TLS handshake wait failed: {}", wait.message());
-            co_return std::unexpected(IoError::CONNECTION_FAILED);
+        const auto action = classify_ssl_error(SSL_get_error(ssl_.get(), result));
+        switch (action) {
+            case SslWaitAction::WAIT_READ:
+            case SslWaitAction::WAIT_WRITE:
+                if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
+                    SPDLOG_DEBUG("TLS handshake wait failed: {}", wait.message());
+                    co_return std::unexpected(IoError::CONNECTION_FAILED);
+                }
+                break;
+            case SslWaitAction::FAILED:
+                // A verification or handshake failure is worth an ERROR with the
+                // peer's identity.
+                SPDLOG_ERROR(R"(TLS handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
+                co_return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
         }
     }
 }
@@ -202,27 +222,31 @@ coro::Task<std::expected<std::size_t, IoError>> TlsStream::read_some(std::span<s
     if (buf.empty()) {
         co_return 0;
     }
-    if (ssl_ == nullptr) {
+    if (state_ != ConnectionState::ESTABLISHED) {
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
+    assert(ssl_ != nullptr);
     for (;;) {
         const int received =
             without_sigpipe([&] { return SSL_read(ssl_.get(), buf.data(), openssl_length(buf.size())); });
         if (received > 0) {
             co_return static_cast<std::size_t>(received);
         }
-        const int error = SSL_get_error(ssl_.get(), received);
-        if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE) {
-            if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), error)) {
-                SPDLOG_DEBUG("TLS fd wait failed: {}", wait.message());
-                co_return std::unexpected(IoError::CONNECTION_FAILED);
-            }
-            continue;
+        const auto action = classify_ssl_error(SSL_get_error(ssl_.get(), received));
+        switch (action) {
+            case SslWaitAction::WAIT_READ:
+            case SslWaitAction::WAIT_WRITE:
+                if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
+                    SPDLOG_DEBUG("TLS fd wait failed: {}", wait.message());
+                    co_return std::unexpected(IoError::CONNECTION_FAILED);
+                }
+                break;
+            case SslWaitAction::FAILED:
+                if (logging::level_enabled(spdlog::level::debug)) {
+                    SPDLOG_DEBUG("TLS read failed: {}", detail::ssl_errors());
+                }
+                co_return std::unexpected(IoError::CONNECTION_FAILED);  // includes a clean shutdown
         }
-        if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG("TLS read failed: {}", detail::ssl_errors());
-        }
-        co_return std::unexpected(IoError::CONNECTION_FAILED);  // includes a clean shutdown
     }
 }
 
@@ -244,9 +268,10 @@ coro::Task<std::expected<void, IoError>> TlsStream::send_all(std::span<const std
     if (data.empty()) {
         co_return {};
     }
-    if (ssl_ == nullptr) {
+    if (state_ != ConnectionState::ESTABLISHED) {
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
+    assert(ssl_ != nullptr);
     auto remaining = data;
     while (!remaining.empty()) {
         const int sent =
@@ -255,30 +280,35 @@ coro::Task<std::expected<void, IoError>> TlsStream::send_all(std::span<const std
             remaining = remaining.subspan(static_cast<std::size_t>(sent));
             continue;
         }
-        const int error = SSL_get_error(ssl_.get(), sent);
-        if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE) {
-            if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), error)) {
-                SPDLOG_DEBUG("TLS fd wait failed: {}", wait.message());
+        const auto action = classify_ssl_error(SSL_get_error(ssl_.get(), sent));
+        switch (action) {
+            case SslWaitAction::WAIT_READ:
+            case SslWaitAction::WAIT_WRITE:
+                if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
+                    SPDLOG_DEBUG("TLS fd wait failed: {}", wait.message());
+                    co_return std::unexpected(IoError::CONNECTION_FAILED);
+                }
+                break;
+            case SslWaitAction::FAILED:
+                if (logging::level_enabled(spdlog::level::debug)) {
+                    SPDLOG_DEBUG("TLS write failed: {}", detail::ssl_errors());
+                }
                 co_return std::unexpected(IoError::CONNECTION_FAILED);
-            }
-            continue;
         }
-        if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG("TLS write failed: {}", detail::ssl_errors());
-        }
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
     co_return {};
 }
 
 void TlsStream::close() noexcept {
+    state_ = ConnectionState::CLOSED;
     // SSL_free before the socket it borrows is closed.
     ssl_.reset();
     tcp_.close();
 }
 
 bool TlsStream::connected() const noexcept {
-    return ssl_ != nullptr && tcp_.connected();
+    assert(state_ != ConnectionState::ESTABLISHED || ssl_ != nullptr);
+    return state_ == ConnectionState::ESTABLISHED && tcp_.connected();
 }
 
 }  // namespace net

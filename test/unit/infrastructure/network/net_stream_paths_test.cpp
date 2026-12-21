@@ -767,7 +767,7 @@ TEST(TlsStreamPaths, ensure_connected_StalledHandshake_CancellationClosesAndLeav
                     // observe the hello after that handshake wait is parked.
                     EXPECT_EQ(peer.hellos(), attempt);
                     EXPECT_FALSE(returned);
-                    EXPECT_TRUE(stream.connected());  // TCP is live; TLS has not completed.
+                    EXPECT_FALSE(stream.connected());  // TCP is live, but TLS has not completed.
                     scope.cancel();
                 });
             });

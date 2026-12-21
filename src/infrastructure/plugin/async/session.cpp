@@ -147,76 +147,111 @@ detail::AsyncStepOutcome AsyncDriverSession::destroy_step() {
 }
 
 coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
+    enum class UpdatePhase { CREATE, BEGIN, AWAIT_EVENT, CANCEL, DONE };
+
     DriverSessionResult result;
     bool plugin_cancelled = false;
     const std::string_view fqdn = command_->fqdn;
+    UpdatePhase phase = UpdatePhase::CREATE;
 
-    const auto create = co_await detail::run_async_step([this] { return create_step(); });
-    if (!finish_step(create, "async create", result, plugin_cancelled, fqdn)) {
-        co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
-    }
-    if (cancellation_->cancelled()) {
-        co_return DriverSessionOutcome{{}, true};
-    }
-
-    const auto begin = co_await detail::run_async_step([this] { return begin_step(); });
-    if (begin.status != YADDNSC_STATUS_PENDING) {
-        co_await apply_commands(true);
-        [[maybe_unused]] const bool begin_finished = finish_step(begin, "async begin", result, plugin_cancelled, fqdn);
-        co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
-    }
-
-    if (co_await apply_commands(false)) {
-        result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async begin"));
-        co_return DriverSessionOutcome{std::move(result), false};
-    }
-
-    for (;;) {
-        if (cancellation_->cancelled()) {
-            auto cancel_event = make_cancel_event();
-            const auto cancelled =
-                co_await detail::run_async_step([this, cancel_event] { return resume_step(cancel_event); });
-            if (cancelled.status == YADDNSC_STATUS_PENDING) {
-                result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async cancel"));
-            } else {
-                [[maybe_unused]] const bool cancel_finished =
-                    finish_step(cancelled, "async cancel", result, plugin_cancelled, fqdn);
+    while (phase != UpdatePhase::DONE) {
+        switch (phase) {
+            case UpdatePhase::CREATE: {
+                const auto create = co_await detail::run_async_step([this] { return create_step(); });
+                if (!finish_step(create, "async create", result, plugin_cancelled, fqdn)) {
+                    phase = UpdatePhase::DONE;
+                    break;
+                }
+                if (cancellation_->cancelled()) {
+                    result = {};
+                    plugin_cancelled = true;
+                    phase = UpdatePhase::DONE;
+                    break;
+                }
+                phase = UpdatePhase::BEGIN;
+                break;
             }
-            co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
-        }
-
-        auto completion = co_await pump_->next_completion();
-        if (cancellation_->cancelled()) {
-            continue;
-        }
-        if (!completion.has_value()) {
-            throw std::logic_error("async HTTP pump stopped without a completion");
-        }
-        if (completion->defect) {
-            std::rethrow_exception(completion->defect);
-        }
-
-        auto event = std::move(completion->packet);
-        if (event->event.kind == YADDNSC_EVENT_HTTP_FINISHED) {
-            services_.mark_delivered(event->event.op_id);
-        }
-        const auto resumed = co_await detail::run_async_step([this, event] { return resume_step(event); });
-        if (resumed.status == YADDNSC_STATUS_PENDING) {
-            if (cancellation_->cancelled()) {
-                continue;
+            case UpdatePhase::BEGIN: {
+                const auto begin = co_await detail::run_async_step([this] { return begin_step(); });
+                if (begin.status != YADDNSC_STATUS_PENDING) {
+                    co_await apply_commands(true);
+                    [[maybe_unused]] const bool begin_finished =
+                        finish_step(begin, "async begin", result, plugin_cancelled, fqdn);
+                    phase = UpdatePhase::DONE;
+                    break;
+                }
+                if (co_await apply_commands(false)) {
+                    result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async begin"));
+                    plugin_cancelled = false;
+                    phase = UpdatePhase::DONE;
+                    break;
+                }
+                phase = cancellation_->cancelled() ? UpdatePhase::CANCEL : UpdatePhase::AWAIT_EVENT;
+                break;
             }
-            if (co_await apply_commands(false)) {
-                result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async resume"));
-                co_return DriverSessionOutcome{std::move(result), false};
-            }
-            continue;
-        }
+            case UpdatePhase::AWAIT_EVENT: {
+                if (cancellation_->cancelled()) {
+                    phase = UpdatePhase::CANCEL;
+                    break;
+                }
 
-        co_await apply_commands(true);
-        [[maybe_unused]] const bool resume_finished =
-            finish_step(resumed, "async resume", result, plugin_cancelled, fqdn);
-        co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
+                auto completion = co_await pump_->next_completion();
+                if (cancellation_->cancelled()) {
+                    phase = UpdatePhase::CANCEL;
+                    break;
+                }
+                if (!completion.has_value()) {
+                    throw std::logic_error("async HTTP pump stopped without a completion");
+                }
+                if (completion->defect) {
+                    std::rethrow_exception(completion->defect);
+                }
+
+                auto event = std::move(completion->packet);
+                if (event->event.kind == YADDNSC_EVENT_HTTP_FINISHED) {
+                    services_.mark_delivered(event->event.op_id);
+                }
+                const auto resumed = co_await detail::run_async_step([this, event] { return resume_step(event); });
+                if (resumed.status == YADDNSC_STATUS_PENDING) {
+                    if (cancellation_->cancelled()) {
+                        phase = UpdatePhase::CANCEL;
+                        break;
+                    }
+                    if (co_await apply_commands(false)) {
+                        result =
+                            std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async resume"));
+                        plugin_cancelled = false;
+                        phase = UpdatePhase::DONE;
+                    }
+                    break;
+                }
+
+                co_await apply_commands(true);
+                [[maybe_unused]] const bool resume_finished =
+                    finish_step(resumed, "async resume", result, plugin_cancelled, fqdn);
+                phase = UpdatePhase::DONE;
+                break;
+            }
+            case UpdatePhase::CANCEL: {
+                auto cancel_event = make_cancel_event();
+                const auto cancelled =
+                    co_await detail::run_async_step([this, cancel_event] { return resume_step(cancel_event); });
+                if (cancelled.status == YADDNSC_STATUS_PENDING) {
+                    result =
+                        std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async cancel"));
+                } else {
+                    [[maybe_unused]] const bool cancel_finished =
+                        finish_step(cancelled, "async cancel", result, plugin_cancelled, fqdn);
+                }
+                phase = UpdatePhase::DONE;
+                break;
+            }
+            case UpdatePhase::DONE:
+                break;
+        }
     }
+
+    co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
 }
 
 coro::Task<DriverSessionOutcome> AsyncDriverSession::run_update() {

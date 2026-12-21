@@ -92,13 +92,16 @@ public:
     /// Release the session and the socket. Idempotent; never throws.
     void close() noexcept override;
 
-    /// True while the session and its socket are believed good.
+    /// True only after the TLS handshake completes and while the session and
+    /// its socket are believed good; false while connecting or handshaking.
     [[nodiscard]] bool connected() const noexcept override;
 
     /// Borrowed socket descriptor. -1 when closed.
     [[nodiscard]] int native_handle() const noexcept { return tcp_.native_handle(); }
 
 private:
+    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED };
+
     /// Build the SSL_CTX and SSL session for the current options (no I/O).
     [[nodiscard]] std::expected<void, IoError> prepare_session();
 
@@ -113,6 +116,7 @@ private:
     std::vector<unsigned char> alpn_proto_;
     std::shared_ptr<const TlsContext> context_;
     SslPtr ssl_;
+    ConnectionState state_{ConnectionState::CLOSED};
 };
 
 }  // namespace net

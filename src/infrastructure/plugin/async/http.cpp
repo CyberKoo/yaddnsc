@@ -32,14 +32,31 @@
 namespace plugin {
 namespace {
 
+enum class OpState { PENDING, RUNNING, CANCEL_PENDING, COMPLETED };
+
 struct AsyncOp {
     std::uint64_t id{0};
     std::string url;
     http::Request request;
     coro::CancelScope* scope{nullptr};
-    bool ready{false};
-    bool canceled{false};
+    OpState state{OpState::PENDING};
 };
+
+void cancel_op(AsyncOp& op) noexcept {
+    switch (op.state) {
+        case OpState::PENDING:
+            op.state = OpState::CANCEL_PENDING;
+            break;
+        case OpState::RUNNING:
+            if (op.scope != nullptr) {
+                op.scope->cancel();
+            }
+            break;
+        case OpState::CANCEL_PENDING:
+        case OpState::COMPLETED:
+            break;
+    }
+}
 
 struct ApplyWait {
     coro::Notification done;
@@ -99,8 +116,12 @@ std::shared_ptr<AsyncEventPacket> make_error_event(const std::uint64_t op_id, co
 }  // namespace
 
 struct AsyncHttpPump::State {
+    enum class Phase { RUNNING, STOPPING, FINISHING, DONE };
+
     State(http::Options client_options, const std::chrono::milliseconds exchange_budget)
         : options(std::move(client_options)), budget(exchange_budget) {}
+
+    [[nodiscard]] bool is_stopping() const noexcept { return phase != Phase::RUNNING; }
 
     http::Options options;
     std::chrono::milliseconds budget;
@@ -111,10 +132,8 @@ struct AsyncHttpPump::State {
     coro::Notification completion_changed;
     coro::Notification finished;
     std::size_t active_tasks{0};
-    bool stopping{false};
+    Phase phase{Phase::RUNNING};
     bool cancel_requested{false};
-    bool finish_requested{false};
-    bool done{false};
     std::exception_ptr error;
 };
 
@@ -129,8 +148,8 @@ void record_error(PumpState& state, std::exception_ptr error) noexcept {
 }
 
 void complete_http(PumpState state, const std::shared_ptr<AsyncOp>& op, AsyncHttpCompletion completion) noexcept {
-    if (!op->ready) {
-        op->ready = true;
+    if (op->state != OpState::COMPLETED) {
+        op->state = OpState::COMPLETED;
         if (state->active_tasks != 0) {
             --state->active_tasks;
         }
@@ -157,7 +176,7 @@ coro::Task<void> run_http(PumpState state, std::shared_ptr<AsyncOp> op) {
     CompletionGuard guard{state, op};
     guard.completion.op_id = op->id;
     try {
-        if (state->stopping || op->canceled || state->cancel_requested) {
+        if (state->is_stopping() || op->state == OpState::CANCEL_PENDING || state->cancel_requested) {
             guard.completion.packet =
                 make_error_event(op->id, YADDNSC_STATUS_CANCELLED, "the request was cancelled", 0);
             co_return;
@@ -165,12 +184,15 @@ coro::Task<void> run_http(PumpState state, std::shared_ptr<AsyncOp> op) {
 
         auto scoped = co_await coro::with_cancel_scope(
             [&state, &op](coro::CancelScope& scope) -> coro::Task<std::expected<http::Response, http::Error>> {
+                const bool already_cancelled =
+                    state->is_stopping() || op->state == OpState::CANCEL_PENDING || state->cancel_requested;
                 op->scope = &scope;
+                op->state = OpState::RUNNING;
                 struct ScopeBorrow {
                     AsyncOp& op;
                     ~ScopeBorrow() noexcept { op.scope = nullptr; }
                 } borrow{*op};
-                if (state->stopping || op->canceled || state->cancel_requested) {
+                if (already_cancelled) {
                     scope.cancel();
                 }
                 scope.throw_if_cancelled();
@@ -219,14 +241,7 @@ coro::Task<void> run_http(PumpState state, std::shared_ptr<AsyncOp> op) {
 
 void cancel_all(const PumpState& state) {
     for (auto& [id, op] : state->ops) {
-        if (op->ready) {
-            continue;
-        }
-        if (op->scope != nullptr) {
-            op->scope->cancel();
-        } else {
-            op->canceled = true;
-        }
+        cancel_op(*op);
     }
 }
 
@@ -234,7 +249,9 @@ void process_apply(PumpState& state, Command& command, coro::Nursery& group) {
     auto& wait = command.wait;
     try {
         if (command.terminal) {
-            state->stopping = true;
+            if (state->phase == AsyncHttpPump::State::Phase::RUNNING) {
+                state->phase = AsyncHttpPump::State::Phase::STOPPING;
+            }
             cancel_all(state);
             for (const auto& start : command.commands.starts) {
                 wait->result.discarded.push_back(start.op_id);
@@ -247,13 +264,8 @@ void process_apply(PumpState& state, Command& command, coro::Nursery& group) {
 
         for (const std::uint64_t op_id : command.commands.cancels) {
             const auto it = state->ops.find(op_id);
-            if (it == state->ops.end() || it->second->ready) {
-                continue;
-            }
-            if (it->second->scope != nullptr) {
-                it->second->scope->cancel();
-            } else {
-                it->second->canceled = true;
+            if (it != state->ops.end()) {
+                cancel_op(*it->second);
             }
         }
 
@@ -309,12 +321,14 @@ coro::Task<void> pump_main(PumpState state) {
                                 process_apply(state, command, group);
                                 break;
                             case Command::Kind::FINISH:
-                                state->stopping = true;
+                                if (state->phase != AsyncHttpPump::State::Phase::DONE) {
+                                    state->phase = AsyncHttpPump::State::Phase::FINISHING;
+                                }
                                 cancel_all(state);
                                 break;
                         }
                     }
-                    if (state->finish_requested && state->active_tasks == 0) {
+                    if (state->phase == AsyncHttpPump::State::Phase::FINISHING && state->active_tasks == 0) {
                         co_return;
                     }
                     co_await state->changed.wait();
@@ -325,7 +339,7 @@ coro::Task<void> pump_main(PumpState state) {
         record_error(state, std::current_exception());
     }
 
-    state->done = true;
+    state->phase = AsyncHttpPump::State::Phase::DONE;
     for (auto& command : state->commands) {
         if (command.wait) {
             command.wait->error =
@@ -360,7 +374,7 @@ coro::Task<AsyncHttpPump::ApplyResult> AsyncHttpPump::apply(AsyncStepCommands co
     if (state_->error) {
         std::rethrow_exception(state_->error);
     }
-    if (state_->done) {
+    if (state_->phase == State::Phase::DONE) {
         throw std::logic_error("async HTTP pump has stopped");
     }
     auto wait = std::make_shared<ApplyWait>();
@@ -380,9 +394,8 @@ void AsyncHttpPump::cancel() noexcept {
 }
 
 coro::Task<void> AsyncHttpPump::finish() {
-    if (!state_->finish_requested) {
-        state_->finish_requested = true;
-        state_->stopping = true;
+    if (state_->phase != State::Phase::FINISHING && state_->phase != State::Phase::DONE) {
+        state_->phase = State::Phase::FINISHING;
         try {
             state_->commands.push_back(Command{Command::Kind::FINISH});
         } catch (...) {
@@ -391,7 +404,7 @@ coro::Task<void> AsyncHttpPump::finish() {
         }
         state_->changed.notify();
     }
-    if (!state_->done) {
+    if (state_->phase != State::Phase::DONE) {
         co_await state_->finished.wait();
     }
     if (state_->error) {
@@ -400,7 +413,8 @@ coro::Task<void> AsyncHttpPump::finish() {
 }
 
 coro::Task<std::optional<AsyncHttpCompletion>> AsyncHttpPump::next_completion() {
-    while (state_->completions.empty() && !state_->error && !state_->cancel_requested && !state_->done) {
+    while (state_->completions.empty() && !state_->error && !state_->cancel_requested &&
+           state_->phase != State::Phase::DONE) {
         co_await state_->completion_changed.wait();
     }
     if (state_->error) {

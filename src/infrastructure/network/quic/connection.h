@@ -62,6 +62,8 @@ public:
     [[nodiscard]] bool connected() const noexcept override;
 
 private:
+    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, FAILED };
+
     struct SslDeleter {
         void operator()(SSL* ssl) const noexcept;
     };
@@ -82,7 +84,7 @@ private:
     // Declaration order matters: conn_ borrows fd_, so conn_ must be destroyed first.
     Utils::UniqueFd fd_;
     SslPtr conn_;
-    bool connected_{false};
+    ConnectionState state_{ConnectionState::CLOSED};
 };
 
 #endif  // YADDNSC_HAS_DOQ

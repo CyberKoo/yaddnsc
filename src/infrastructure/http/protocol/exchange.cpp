@@ -40,13 +40,14 @@ constexpr std::size_t MAX_HEADERS = 64;
 /// Read size for headers and body transfers.
 constexpr std::size_t READ_CHUNK = 4096;
 
+enum class HeaderParseStatus { OK, INCOMPLETE, ERROR };
+
 /// Result of one incremental header-parse attempt.
 struct HeaderOutcome {
-    bool ok = false;             ///< Headers fully parsed.
-    bool incomplete = false;     ///< Need more bytes.
-    int status = 0;              ///< Status code (valid when ok).
+    HeaderParseStatus parse_status = HeaderParseStatus::ERROR;
+    int status = 0;              ///< Status code (valid when OK).
     int minor_version = 1;       ///< HTTP/1.x minor version.
-    std::size_t header_end = 0;  ///< Offset of the body start (valid when ok).
+    std::size_t header_end = 0;  ///< Offset of the body start (valid when OK).
     std::size_t content_length = 0;
     bool has_content_length = false;
     bool is_chunked = false;
@@ -106,62 +107,100 @@ struct ChunkedBody {
 };
 
 [[nodiscard]] bool valid_chunk_extensions(const std::string_view extensions) noexcept {
-    std::size_t pos = 0;
-    while (pos < extensions.size()) {
-        if (extensions[pos++] != ';') {
-            return false;
-        }
-        const auto name_start = pos;
-        while (pos < extensions.size() && is_token(std::string_view{extensions.data() + pos, 1})) {
-            ++pos;
-        }
-        if (pos == name_start) {
-            return false;
-        }
-        if (pos == extensions.size() || extensions[pos] == ';') {
-            continue;
-        }
-        if (extensions[pos++] != '=') {
-            return false;
-        }
-        if (pos == extensions.size()) {
-            return false;
-        }
-        if (extensions[pos] != '"') {
-            const auto value_start = pos;
-            while (pos < extensions.size() && is_token(std::string_view{extensions.data() + pos, 1})) {
-                ++pos;
-            }
-            if (pos == value_start) {
-                return false;
-            }
-        } else {
-            ++pos;
-            bool closed = false;
-            while (pos < extensions.size()) {
-                const auto character = static_cast<unsigned char>(extensions[pos++]);
-                if (character == '"') {
-                    closed = true;
-                    break;
-                }
-                if (character == '\\') {
-                    if (pos == extensions.size()) {
-                        return false;
-                    }
-                    ++pos;
-                } else if (character < 0x20 || character == 0x7f) {
+    enum class ChunkExtState {
+        EXPECT_SEMI,
+        NAME_START,
+        NAME,
+        VALUE_START,
+        TOKEN_VALUE,
+        QUOTED_VALUE,
+        QUOTED_ESCAPE,
+        AFTER_QUOTED,
+    };
+
+    ChunkExtState state = ChunkExtState::EXPECT_SEMI;
+    for (const char ch : extensions) {
+        const std::string_view single{&ch, 1};
+        switch (state) {
+            case ChunkExtState::EXPECT_SEMI:
+                if (ch != ';') {
                     return false;
                 }
+                state = ChunkExtState::NAME_START;
+                break;
+            case ChunkExtState::NAME_START:
+                if (!is_token(single)) {
+                    return false;
+                }
+                state = ChunkExtState::NAME;
+                break;
+            case ChunkExtState::NAME:
+                if (is_token(single)) {
+                    break;
+                }
+                if (ch == ';') {
+                    state = ChunkExtState::NAME_START;
+                } else if (ch == '=') {
+                    state = ChunkExtState::VALUE_START;
+                } else {
+                    return false;
+                }
+                break;
+            case ChunkExtState::VALUE_START:
+                if (ch == '"') {
+                    state = ChunkExtState::QUOTED_VALUE;
+                } else if (is_token(single)) {
+                    state = ChunkExtState::TOKEN_VALUE;
+                } else {
+                    return false;
+                }
+                break;
+            case ChunkExtState::TOKEN_VALUE:
+                if (is_token(single)) {
+                    break;
+                }
+                if (ch == ';') {
+                    state = ChunkExtState::NAME_START;
+                } else {
+                    return false;
+                }
+                break;
+            case ChunkExtState::QUOTED_VALUE: {
+                const auto byte = static_cast<unsigned char>(ch);
+                if (byte == '"') {
+                    state = ChunkExtState::AFTER_QUOTED;
+                } else if (byte == '\\') {
+                    state = ChunkExtState::QUOTED_ESCAPE;
+                } else if (byte < 0x20 || byte == 0x7f) {
+                    return false;
+                }
+                break;
             }
-            if (!closed) {
-                return false;
-            }
-        }
-        if (pos < extensions.size() && extensions[pos] != ';') {
-            return false;
+            case ChunkExtState::QUOTED_ESCAPE:
+                state = ChunkExtState::QUOTED_VALUE;
+                break;
+            case ChunkExtState::AFTER_QUOTED:
+                if (ch != ';') {
+                    return false;
+                }
+                state = ChunkExtState::NAME_START;
+                break;
         }
     }
-    return true;
+
+    switch (state) {
+        case ChunkExtState::EXPECT_SEMI:
+        case ChunkExtState::NAME:
+        case ChunkExtState::TOKEN_VALUE:
+        case ChunkExtState::AFTER_QUOTED:
+            return true;
+        case ChunkExtState::NAME_START:
+        case ChunkExtState::VALUE_START:
+        case ChunkExtState::QUOTED_VALUE:
+        case ChunkExtState::QUOTED_ESCAPE:
+            return false;
+    }
+    return false;
 }
 
 [[nodiscard]] std::expected<std::size_t, Error> parse_chunk_size(const std::string_view line) {
@@ -299,7 +338,7 @@ enum class ResponseField {
     const auto parsed = phr_parse_response(buffer.data(), buffer.size(), &minor_version, &status, &message,
                                            &message_length, headers.data(), &header_count, 0);
     if (parsed == -2) {
-        out.incomplete = true;
+        out.parse_status = HeaderParseStatus::INCOMPLETE;
         return out;
     }
     if (parsed == -1) {
@@ -311,7 +350,7 @@ enum class ResponseField {
         return out;
     }
 
-    out.ok = true;
+    out.parse_status = HeaderParseStatus::OK;
     out.status = status;
     out.minor_version = minor_version;
     out.header_end = static_cast<std::size_t>(parsed);
@@ -320,7 +359,7 @@ enum class ResponseField {
         const auto name = std::string_view(headers[i].name, headers[i].name_len);
         const auto value = std::string_view(headers[i].value, headers[i].value_len);
         if (!is_token(name) || !is_field_value(value)) {
-            out.ok = false;
+            out.parse_status = HeaderParseStatus::ERROR;
             out.error = {ErrorCode::RESPONSE_PARSE_FAILED, "invalid response header"};
             return out;
         }
@@ -343,7 +382,7 @@ enum class ResponseField {
                 break;
         }
         if (!applied) {
-            out.ok = false;
+            out.parse_status = HeaderParseStatus::ERROR;
             out.error = std::move(applied.error());
             return out;
         }
@@ -354,22 +393,22 @@ enum class ResponseField {
     // RFC 7230 §3.3.3: Content-Length and Transfer-Encoding are mutually
     // exclusive, and Transfer-Encoding must end in `chunked`.
     if (out.connection_close && out.connection_keep_alive) {
-        out.ok = false;
+        out.parse_status = HeaderParseStatus::ERROR;
         out.error = {ErrorCode::RESPONSE_PARSE_FAILED, "conflicting Connection directives"};
         return out;
     }
     if (out.has_content_length && out.has_transfer_encoding) {
-        out.ok = false;
+        out.parse_status = HeaderParseStatus::ERROR;
         out.error = {ErrorCode::RESPONSE_PARSE_FAILED, "response mixes Content-Length and Transfer-Encoding"};
         return out;
     }
     if (out.minor_version == 0 && out.is_chunked) {
-        out.ok = false;
+        out.parse_status = HeaderParseStatus::ERROR;
         out.error = {ErrorCode::RESPONSE_PARSE_FAILED, "HTTP/1.0 response uses chunked encoding"};
         return out;
     }
     if (out.has_content_length && out.content_length > limits.max_body_bytes) {
-        out.ok = false;
+        out.parse_status = HeaderParseStatus::ERROR;
         out.error = {ErrorCode::BODY_TOO_LARGE, "Content-Length exceeds limit"};
         return out;
     }
@@ -422,70 +461,93 @@ enum class ResponseField {
 [[nodiscard]] coro::Task<std::expected<ChunkedBody, Error>> read_chunked_body(net::Stream& stream, ReadWindow& window,
                                                                               const Limits& limits,
                                                                               const std::string_view context) {
-    ChunkedBody result;
-    for (;;) {
-        // Chunk-size line.
-        std::size_t line_end{};
-        while ((line_end = window.view().find("\r\n")) == std::string_view::npos) {
-            if (has_bare_lf(window.view())) {
-                co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunk delimiter"});
-            }
-            if (window.size() >= limits.max_header_bytes) {
-                co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "chunk metadata exceeds limit"});
-            }
-            if (auto more = co_await read_more(stream, window, context); !more) {
-                co_return std::unexpected(std::move(more.error()));
-            }
-        }
-        auto chunk_size = parse_chunk_size(window.view().substr(0, line_end));
-        if (!chunk_size) {
-            co_return std::unexpected(std::move(chunk_size.error()));
-        }
-        window.consume(line_end + 2);
+    enum class ChunkReadState { SIZE_LINE, DATA, TRAILERS, DONE };
 
-        if (*chunk_size == 0) {
-            // Trailer section, then the terminating CRLF.
-            while (!window.view().starts_with("\r\n") && window.view().find("\r\n\r\n") == std::string_view::npos) {
-                if (has_bare_lf(window.view())) {
-                    co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunked trailers"});
+    ChunkedBody result;
+    ChunkReadState state = ChunkReadState::SIZE_LINE;
+    std::size_t current_chunk_size = 0;
+
+    while (state != ChunkReadState::DONE) {
+        switch (state) {
+            case ChunkReadState::SIZE_LINE: {
+                std::size_t line_end{};
+                while ((line_end = window.view().find("\r\n")) == std::string_view::npos) {
+                    if (has_bare_lf(window.view())) {
+                        co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunk delimiter"});
+                    }
+                    if (window.size() >= limits.max_header_bytes) {
+                        co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "chunk metadata exceeds limit"});
+                    }
+                    if (auto more = co_await read_more(stream, window, context); !more) {
+                        co_return std::unexpected(std::move(more.error()));
+                    }
                 }
-                if (window.size() >= limits.max_header_bytes) {
+                auto chunk_size = parse_chunk_size(window.view().substr(0, line_end));
+                if (!chunk_size) {
+                    co_return std::unexpected(std::move(chunk_size.error()));
+                }
+                window.consume(line_end + 2);
+
+                if (*chunk_size == 0) {
+                    state = ChunkReadState::TRAILERS;
+                } else {
+                    if (*chunk_size > limits.max_body_bytes - result.body.size()) {
+                        co_return std::unexpected(Error{ErrorCode::BODY_TOO_LARGE, "response body exceeds limit"});
+                    }
+                    current_chunk_size = *chunk_size;
+                    state = ChunkReadState::DATA;
+                }
+                break;
+            }
+            case ChunkReadState::DATA: {
+                while (window.size() < current_chunk_size || window.size() - current_chunk_size < 2) {
+                    if (auto more = co_await read_more(stream, window, context); !more) {
+                        co_return std::unexpected(std::move(more.error()));
+                    }
+                }
+                const auto chunk = window.view();
+                if (chunk[current_chunk_size] != '\r' || chunk[current_chunk_size + 1] != '\n') {
+                    co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunk delimiter"});
+                }
+                result.body.append(chunk.data(), current_chunk_size);
+                window.consume(current_chunk_size + 2);
+                state = ChunkReadState::SIZE_LINE;
+                break;
+            }
+            case ChunkReadState::TRAILERS: {
+                while (!window.view().starts_with("\r\n") && window.view().find("\r\n\r\n") == std::string_view::npos) {
+                    if (has_bare_lf(window.view())) {
+                        co_return std::unexpected(
+                            Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunked trailers"});
+                    }
+                    if (window.size() >= limits.max_header_bytes) {
+                        co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "chunked trailers exceed limit"});
+                    }
+                    if (auto more = co_await read_more(stream, window, context); !more) {
+                        co_return std::unexpected(std::move(more.error()));
+                    }
+                }
+                const auto trailers_end =
+                    window.view().starts_with("\r\n") ? std::size_t{2} : window.view().find("\r\n\r\n") + 4;
+                if (trailers_end > limits.max_header_bytes) {
                     co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "chunked trailers exceed limit"});
                 }
-                if (auto more = co_await read_more(stream, window, context); !more) {
-                    co_return std::unexpected(std::move(more.error()));
+                std::string rest;
+                auto trailers = parse_trailers(window.view().substr(0, trailers_end), rest);
+                if (!trailers) {
+                    co_return std::unexpected(std::move(trailers.error()));
                 }
+                result.trailers = std::move(*trailers);
+                window.consume(trailers_end);
+                state = ChunkReadState::DONE;
+                break;
             }
-            const auto trailers_end =
-                window.view().starts_with("\r\n") ? std::size_t{2} : window.view().find("\r\n\r\n") + 4;
-            if (trailers_end > limits.max_header_bytes) {
-                co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "chunked trailers exceed limit"});
-            }
-            std::string rest;
-            auto trailers = parse_trailers(window.view().substr(0, trailers_end), rest);
-            if (!trailers) {
-                co_return std::unexpected(std::move(trailers.error()));
-            }
-            result.trailers = std::move(*trailers);
-            window.consume(trailers_end);
-            co_return result;
+            case ChunkReadState::DONE:
+                break;
         }
-
-        if (*chunk_size > limits.max_body_bytes - result.body.size()) {
-            co_return std::unexpected(Error{ErrorCode::BODY_TOO_LARGE, "response body exceeds limit"});
-        }
-        while (window.size() < *chunk_size || window.size() - *chunk_size < 2) {
-            if (auto more = co_await read_more(stream, window, context); !more) {
-                co_return std::unexpected(std::move(more.error()));
-            }
-        }
-        const auto chunk = window.view();
-        if (chunk[*chunk_size] != '\r' || chunk[*chunk_size + 1] != '\n') {
-            co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunk delimiter"});
-        }
-        result.body.append(chunk.data(), *chunk_size);
-        window.consume(*chunk_size + 2);
     }
+
+    co_return result;
 }
 
 /// Read a close-delimited body: the body runs until the peer closes.
@@ -588,43 +650,49 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
 
     HeaderOutcome headers;
     std::size_t interim_responses = 0;
-    for (;;) {
+    bool headers_ready = false;
+    while (!headers_ready) {
         headers = parse_headers(window.view(), limits);
-        if (headers.ok) {
-            // A 1xx response other than 101 is interim: consume it and parse the
-            // final response from the same stream. 101 never reaches body
-            // framing (rejected below), so the interim branch stops here.
-            if (headers.status >= 100 && headers.status < 200 && headers.status != 101) {
-                if (headers.has_content_length || headers.is_chunked) {
+        switch (headers.parse_status) {
+            case HeaderParseStatus::OK:
+                // A 1xx response other than 101 is interim: consume it and parse the
+                // final response from the same stream. 101 never reaches body
+                // framing (rejected below), so the interim branch stops here.
+                if (headers.status >= 100 && headers.status < 200 && headers.status != 101) {
+                    if (headers.has_content_length || headers.is_chunked) {
+                        co_return std::unexpected(
+                            Error{ErrorCode::RESPONSE_PARSE_FAILED, "interim response has body framing"});
+                    }
+                    if (interim_responses >= limits.max_interim_responses) {
+                        co_return std::unexpected(
+                            Error{ErrorCode::RESPONSE_PARSE_FAILED, "too many interim responses"});
+                    }
+                    ++interim_responses;
+                    window.consume(headers.header_end);
+                    continue;
+                }
+                headers_ready = true;
+                break;
+            case HeaderParseStatus::ERROR:
+                co_return std::unexpected(std::move(headers.error));
+            case HeaderParseStatus::INCOMPLETE: {
+                if (window.size() >= limits.max_header_bytes) {
+                    co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "response headers exceed limit"});
+                }
+                std::array<std::uint8_t, READ_CHUNK> read_buffer{};
+                const auto capacity = std::min(read_buffer.size(), limits.max_header_bytes - window.size());
+                auto read = co_await stream.read_some(std::span(read_buffer.data(), capacity));
+                if (!read) {
+                    co_return std::unexpected(connection_error(context));
+                }
+                if (*read == 0) {
                     co_return std::unexpected(
-                        Error{ErrorCode::RESPONSE_PARSE_FAILED, "interim response has body framing"});
+                        Error{ErrorCode::CONNECTION_LOST, "connection closed before response headers"});
                 }
-                if (interim_responses >= limits.max_interim_responses) {
-                    co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "too many interim responses"});
-                }
-                ++interim_responses;
-                window.consume(headers.header_end);
-                continue;
+                window.append(reinterpret_cast<const char*>(read_buffer.data()), *read);
+                break;
             }
-            break;
         }
-        if (!headers.incomplete) {
-            co_return std::unexpected(std::move(headers.error));
-        }
-        if (window.size() >= limits.max_header_bytes) {
-            co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "response headers exceed limit"});
-        }
-
-        std::array<std::uint8_t, READ_CHUNK> read_buffer{};
-        const auto capacity = std::min(read_buffer.size(), limits.max_header_bytes - window.size());
-        auto read = co_await stream.read_some(std::span(read_buffer.data(), capacity));
-        if (!read) {
-            co_return std::unexpected(connection_error(context));
-        }
-        if (*read == 0) {
-            co_return std::unexpected(Error{ErrorCode::CONNECTION_LOST, "connection closed before response headers"});
-        }
-        window.append(reinterpret_cast<const char*>(read_buffer.data()), *read);
     }
 
     window.consume(headers.header_end);
