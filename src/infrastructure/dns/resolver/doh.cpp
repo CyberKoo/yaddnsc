@@ -31,7 +31,6 @@
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
-#include "support/util/random.hpp"
 #include "yaddnsc/util/format.hpp"
 
 namespace dns {
@@ -82,7 +81,8 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohRe
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohResolver::query_once(
     std::string host, const domain::RecordKind kind) {
     try {
-        const auto query_bytes = dns::build_query(host, Util::type_to_record_type(kind));
+        // RFC 8484 §4.1: Message ID SHOULD be 0 to maximize HTTP cacheability.
+        const auto query_bytes = dns::build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
         http::Request request;
         request.method = http::Method::POST;
         request.replay_safe = true;  // DNS queries are read-only, including their HTTP POST encoding.
@@ -131,8 +131,6 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohRe
         co_return body;
     } catch (const std::bad_alloc&) {
         throw;
-    } catch (const Utils::Random::EntropyError& error) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, error.what()});
     } catch (const DnsPacketException& error) {
         co_return std::unexpected(
             domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,

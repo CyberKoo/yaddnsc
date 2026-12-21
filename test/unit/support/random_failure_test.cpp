@@ -26,14 +26,11 @@
 #include "infrastructure/dns/dispatcher.h"
 #include "infrastructure/dns/policy.h"
 #include "infrastructure/dns/resolver/classic.h"
-#include "infrastructure/dns/resolver/doh.h"
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/dns/types.h"
 #include "infrastructure/dns/wire/builder.h"
-#include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/stream.h"
-#include "infrastructure/uri/uri.h"
 #include "support/util/random.hpp"
 
 namespace {
@@ -87,13 +84,12 @@ TEST(QueryBuilderTest, ExplicitId_DoesNotAcquireEntropy) {
 TEST(DnsResolvers, SourceFailure_IsOperationalAndPrecedesIo) {
     const auto address = domain::InetAddress::parse("127.0.0.1").value();
     auto factory = std::make_shared<RejectingFactory>();
-    http::Options http_options;
-    http_options.factory = factory;
     dns::EndpointOptions dot_options;
     dot_options.factory = factory;
     std::vector<std::unique_ptr<dns::Resolver>> resolvers;
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(address, 9));
-    resolvers.push_back(std::make_unique<dns::DohResolver>(*Uri::parse("https://127.0.0.1/dns-query"), std::move(http_options)));
+    // DoH and DoQ use explicit message ID 0 (RFC 8484 §4.1 / RFC 9250 §4.2.1)
+    // and therefore do not draw random query IDs.
     resolvers.push_back(std::make_unique<dns::DotResolver>("127.0.0.1", 853, std::move(dot_options)));
     for (const auto& resolver : resolvers) {
         SCOPED_TRACE(resolver->name());
@@ -110,19 +106,15 @@ TEST(DnsResolvers, SourceFailure_IsOperationalAndPrecedesIo) {
 TEST(Dispatcher, SourceFailure_BackendsReturnConnectionAndRetry) {
     for (const auto strategy : {dns::Strategy::FALLBACK, dns::Strategy::SHUFFLE, dns::Strategy::CONCURRENT}) {
         SCOPED_TRACE(static_cast<int>(strategy));
-        for (const int backend_count : {1, 3}) {
+        for (const int backend_count : {1, 2}) {
             SCOPED_TRACE(backend_count);
             const auto address = domain::InetAddress::parse("127.0.0.1").value();
             auto factory = std::make_shared<RejectingFactory>();
             std::vector<std::unique_ptr<dns::Resolver>> resolvers;
             resolvers.push_back(std::make_unique<dns::ClassicResolver>(address, 9));
-            if (backend_count == 3) {
-                http::Options http_options;
-                http_options.factory = factory;
+            if (backend_count == 2) {
                 dns::EndpointOptions dot_options;
                 dot_options.factory = factory;
-                resolvers.push_back(
-                    std::make_unique<dns::DohResolver>(*Uri::parse("https://127.0.0.1/dns-query"), std::move(http_options)));
                 resolvers.push_back(std::make_unique<dns::DotResolver>("127.0.0.1", 853, std::move(dot_options)));
             }
             dns::Policy policy;

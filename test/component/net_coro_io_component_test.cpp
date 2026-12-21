@@ -835,17 +835,18 @@ TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
     ASSERT_TRUE(server.bind(loopback_v4(), port));
     const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build();
     std::optional<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> result;
+    const dns::Policy test_policy{.attempt_budget = 1500ms, .connect_budget = 500ms, .wire_budget = 1000ms};
     run_task([&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             group.spawn(answer_udp(server, UdpReplyCase::LATE_TC));
-            result.emplace(co_await dns::detail::query_classic(loopback_v4(), port, query));
+            result.emplace(co_await dns::detail::query_classic(loopback_v4(), port, query, test_policy));
         });
     }());
     ASSERT_TRUE(result);
     ASSERT_FALSE(*result);
     EXPECT_EQ(result->error().code, domain::DnsError::RETRY);
     EXPECT_NE(result->error().message.find("TCP fallback"), std::string::npos);
-    EXPECT_NE(result->error().message.find(std::to_string(dns::Policy{}.attempt_budget.count()) + "ms"),
+    EXPECT_NE(result->error().message.find(std::to_string(test_policy.attempt_budget.count()) + "ms"),
               std::string::npos);
 }
 

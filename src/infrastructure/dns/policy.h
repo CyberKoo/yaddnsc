@@ -11,8 +11,8 @@ namespace dns {
 /// Durations configure local cancel scopes; no absolute deadline is forwarded.
 /// Session admission belongs to the caller's scope, outside an attempt budget.
 struct Policy {
-    std::chrono::milliseconds attempt_budget{1500};
-    std::chrono::milliseconds connect_budget{500};
+    std::chrono::milliseconds attempt_budget{3000};
+    std::chrono::milliseconds connect_budget{2000};
     std::chrono::milliseconds wire_budget{1000};
     std::chrono::milliseconds family_collection_window{50};
     std::chrono::milliseconds retry_backoff{50};

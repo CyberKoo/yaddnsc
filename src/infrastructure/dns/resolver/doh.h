@@ -44,7 +44,7 @@ namespace dns {
 /// failover, not same-backend retry. Whole-query retries belong to Dispatcher;
 /// a lost reused session may be repaired/replayed once within the same attempt.
 /// Admission waits under the caller scope, outside the attempt. The injected
-/// policy defaults to a 1.5s attempt and a 500ms per-address connect budget.
+/// policy defaults to a 3s attempt and a 2s per-address connect budget.
 /// Internal defects propagate; cancellation releases the session. Body size is capped at
 /// 16KiB even for direct construction. Redirects are rejected as a local policy.
 /// Thread safety: loop-thread only. The resolver mutex serializes admission

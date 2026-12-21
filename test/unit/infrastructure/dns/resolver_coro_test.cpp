@@ -223,7 +223,7 @@ TEST(DotResolver, connectBudgetExpiresAsRetryWhenTheStreamNeverConnects) {
     EXPECT_EQ(result->error().code, domain::DnsError::RETRY);
     // One attempt; whole-query retry belongs to the dispatcher.
     EXPECT_EQ(factory->tls_calls, 1);
-    EXPECT_EQ(clock.now() - start, 500ms);
+    EXPECT_EQ(clock.now() - start, 2000ms);
 }
 
 TEST(DotResolver, multiAddressFallbackGivesEachAddressItsOwnConnectBudget) {
@@ -258,7 +258,7 @@ TEST(DotResolver, multiAddressFallbackGivesEachAddressItsOwnConnectBudget) {
     // with the first address's expired budget.
     const std::vector<domain::InetAddress> expected{black_holed, reachable};
     EXPECT_EQ(factory->dialled, expected);
-    EXPECT_EQ(clock.now() - start, 500ms);
+    EXPECT_EQ(clock.now() - start, 2000ms);
 }
 
 TEST(DotResolver, nameResolutionConsumesTheWholeAttemptBudget) {
@@ -285,7 +285,7 @@ TEST(DotResolver, nameResolutionConsumesTheWholeAttemptBudget) {
     EXPECT_EQ(result->error().code, domain::DnsError::CONNECTION);
     EXPECT_NE(result->error().message.find("attempt timed out"), std::string::npos);
     EXPECT_EQ(factory->tls_calls, 0);
-    EXPECT_EQ(clock.now() - start, 1500ms);
+    EXPECT_EQ(clock.now() - start, 3000ms);
 }
 
 TEST(DotResolver, Query_FactoryDefect_PropagatesToOperationBoundary) {
@@ -909,7 +909,7 @@ TEST(EncryptedResolvers, wholeQueryRetriesFitInsideTheApplicationBudget) {
             std::optional<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> result;
             run_loop(loop, [&]() -> coro::Task<void> {
                 auto outcome = co_await coro::with_timeout(
-                    4s, [&]() { return dispatcher.resolve("x.test", domain::RecordKind::A); });
+                    7s, [&]() { return dispatcher.resolve("x.test", domain::RecordKind::A); });
                 timed_out = outcome.timed_out;
                 if (outcome.has_value())
                     result.emplace(std::move(*outcome));
@@ -919,7 +919,7 @@ TEST(EncryptedResolvers, wholeQueryRetriesFitInsideTheApplicationBudget) {
             ASSERT_FALSE(result->has_value());
             EXPECT_EQ(factory->tls_calls, 2 * count);
             EXPECT_EQ(factory->closed, 2 * count);
-            EXPECT_EQ(clock.now() - start, 3050ms);
+            EXPECT_EQ(clock.now() - start, 6050ms);
         }
     }
 }

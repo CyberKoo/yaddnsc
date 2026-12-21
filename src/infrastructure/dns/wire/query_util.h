@@ -50,7 +50,7 @@ namespace dns {
     constexpr std::size_t EDNS_PAD_OVERHEAD = 15;
     const auto base = QueryBuilder{0}.add_question(host, type).build();
     const auto raw_size = base.size() + EDNS_PAD_OVERHEAD;
-    const auto pad_length = raw_size % PAD_BLOCK == 0 ? PAD_BLOCK : PAD_BLOCK - raw_size % PAD_BLOCK;
+    const auto pad_length = raw_size % PAD_BLOCK == 0 ? 0 : PAD_BLOCK - raw_size % PAD_BLOCK;
     const EdnsOption padding{12, std::vector<std::uint8_t>(pad_length)};
     auto builder = fixed_id ? QueryBuilder{*fixed_id} : QueryBuilder{};
     return builder.add_question(host, type).add_edns(512, 0, false, std::span(&padding, 1)).build();

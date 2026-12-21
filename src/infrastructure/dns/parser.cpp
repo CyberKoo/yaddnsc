@@ -3,6 +3,7 @@
 //
 #include "parser.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <string>
@@ -30,7 +31,7 @@
 namespace {
 constexpr size_t NAME_MAX_BYTES = 255;     // RFC 1035 §2.3.4
 constexpr uint8_t MAX_LABEL_LENGTH = 63;   // RFC 1035 §2.3.4
-constexpr int MAX_POINTER_DEPTH = 7;       // Cycle / indirection limit
+constexpr int MAX_POINTER_DEPTH = 32;      // Cycle / indirection limit
 constexpr size_t QUESTION_FIXED_SIZE = 4;  // QTYPE(2) + QCLASS(2)
 constexpr size_t RR_FIXED_SIZE = 10;       // TYPE(2) + CLASS(2) + TTL(4) + RDLENGTH(2)
 
@@ -47,6 +48,7 @@ constexpr uint8_t FLAGS3_RCODE = 0x0F;  // byte 3, lower 4 bits
 constexpr uint32_t EDNS_TTL_RCODE_MASK = 0xFF000000U;
 constexpr uint32_t EDNS_TTL_VERSION_MASK = 0x00FF0000U;
 constexpr uint32_t EDNS_TTL_DO_MASK = 0x00008000U;
+constexpr uint16_t EDNS_MIN_UDP_PAYLOAD = 512;  // RFC 6891 §6.2.3
 
 // Preserve label boundaries and binary octets in the dot-delimited presentation.
 // In particular, a literal dot inside one label is not a label separator.
@@ -316,7 +318,8 @@ std::optional<dns::EdnsInfo> dns::RecordParser::parse_edns(const ResourceRecord&
     EdnsInfo info{};
 
     // CLASS field = UDP payload size (2 bytes, big-endian).
-    info.udp_payload_size = rr.qclass;
+    // RFC 6891 §6.2.3: values lower than 512 MUST be treated as equal to 512.
+    info.udp_payload_size = std::max(rr.qclass, EDNS_MIN_UDP_PAYLOAD);
 
     // TTL field encodes extended RCODE (upper 8 bits), version (next 8 bits),
     // DNSSEC OK bit (bit 15), and reserved zeros (lower 15 bits).
@@ -521,10 +524,10 @@ dns::ParsedMessage dns::RecordParser::parse_message(const std::span<const std::u
         auto rr = parse_rr(data, offset, copy_rdata);
         // Check for EDNS0 OPT pseudo-record (RFC 6891 §6.1).
         // The NAME must be the root label (0x00, which decompresses to an
-        // empty string), and CLASS must carry a non-zero UDP payload size.
+        // empty string). Values < 512 in CLASS are clamped in parse_edns().
         if (rr.type == static_cast<std::uint16_t>(RecordType::OPT)) [[unlikely]] {
-            if (!rr.name.empty() || rr.qclass == 0) {
-                throw DnsLookupException("Invalid OPT owner or payload size", domain::DnsError::PARSE);
+            if (!rr.name.empty()) {
+                throw DnsLookupException("Invalid OPT owner name", domain::DnsError::PARSE);
             }
             if (m.edns) {
                 throw DnsLookupException("DNS response has duplicate OPT records", domain::DnsError::PARSE);

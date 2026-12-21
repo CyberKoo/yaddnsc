@@ -53,7 +53,7 @@ struct EndpointOptions : TransportEndpointOptions {
 /// that serializes it.
 /// Failure: expected<raw response, DnsErrorInfo>. Admission waits under the
 /// caller scope. The admitted attempt bounds bootstrap and I/O; per-address
-/// connect scopes use the injected policy (defaults: 1.5s and 500ms).
+/// connect scopes use the injected policy (defaults: 3s and 2s).
 /// Internal defects propagate; cancellation releases the session. Endpoint bootstrap errors become CONNECTION, never a
 /// verdict on the queried domain. Malformed/TC replies become PARSE and allow failover. Whole-query retries belong to
 /// Dispatcher. A lost reused connection may be repaired once within the same attempt budget. Thread safety: concurrent

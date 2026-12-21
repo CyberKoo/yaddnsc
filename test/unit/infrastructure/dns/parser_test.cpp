@@ -1223,7 +1223,7 @@ TEST(DnsParserTest, DecompressName_TooManyIndirections_Throws) {
     buf.push_back(0x01);
     while (buf.size() < chain_start)
         buf.push_back(0x00);
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 33; ++i) {
         uint8_t off = static_cast<uint8_t>(buf.size());
         buf.push_back(0xC0);
         buf.push_back(static_cast<uint8_t>(off + 2));
@@ -1949,7 +1949,8 @@ TEST(DnsParserTest, ParseSrvRecord_TargetExtendsPastRdata_Throws) {
 /// @param opt_rdata   OPT RDATA bytes (options).
 /// @param opt_ttl     OPT TTL field (carries extended RCODE / version / DO).
 std::vector<std::uint8_t> make_custom_edns_response(std::vector<std::uint8_t> opt_name,
-                                                    std::vector<std::uint8_t> opt_rdata, std::uint32_t opt_ttl) {
+                                                    std::vector<std::uint8_t> opt_rdata, std::uint32_t opt_ttl,
+                                                    std::uint16_t opt_payload_size = 4096) {
     std::vector<std::uint8_t> buf;
     buf.resize(12, 0);
     write_u16_be(buf, 0, 0x1234);
@@ -1984,8 +1985,8 @@ std::vector<std::uint8_t> make_custom_edns_response(std::vector<std::uint8_t> op
     buf.insert(buf.end(), opt_name.begin(), opt_name.end());
     buf.push_back(0x00);
     buf.push_back(0x29);  // type OPT (41)
-    buf.push_back(0x10);
-    buf.push_back(0x00);  // class 4096 (UDP payload)
+    buf.push_back(static_cast<std::uint8_t>(opt_payload_size >> 8));
+    buf.push_back(static_cast<std::uint8_t>(opt_payload_size & 0xFF));  // class (UDP payload)
     buf.push_back(static_cast<std::uint8_t>(opt_ttl >> 24));
     buf.push_back(static_cast<std::uint8_t>(opt_ttl >> 16));
     buf.push_back(static_cast<std::uint8_t>(opt_ttl >> 8));
@@ -1994,6 +1995,19 @@ std::vector<std::uint8_t> make_custom_edns_response(std::vector<std::uint8_t> op
     buf.push_back(static_cast<std::uint8_t>(opt_rdata.size() & 0xFF));
     buf.insert(buf.end(), opt_rdata.begin(), opt_rdata.end());
     return buf;
+}
+
+TEST(DnsParserTest, Edns0_SmallPayloadSize_ClampedTo512) {
+    // RFC 6891 §6.2.3: values lower than 512 (including 0) MUST be treated as 512.
+    for (const std::uint16_t raw_size : {std::uint16_t{0}, std::uint16_t{256}}) {
+        const auto response = make_custom_edns_response({0x00}, {}, 0x00000000, raw_size);
+        dns::RecordParser parser(response);
+        ASSERT_TRUE(parser.edns().has_value());
+        EXPECT_EQ(parser.edns()->udp_payload_size, 512U);
+        const auto parsed = dns::RecordParser::parse_strings(response, "example.com", dns::RecordType::A);
+        ASSERT_EQ(parsed.records.size(), 1U);
+        EXPECT_EQ(parsed.records[0], "1.2.3.4");
+    }
 }
 
 TEST(DnsParserTest, Edns0_TruncatedOption_Throws) {
