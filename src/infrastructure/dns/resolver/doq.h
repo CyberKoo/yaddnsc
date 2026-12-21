@@ -1,8 +1,8 @@
 //
 // dns — DNS over QUIC (RFC 9250), one persistent QUIC connection per resolver.
 //
-// The underlying QUIC connection is reused across queries and serialized by an
-// AsyncMutex, while each query runs on its own fresh bidirectional QUIC stream
+// The underlying QUIC connection is reused and multiplexed across concurrent
+// queries: each query opens its own fresh bidirectional QUIC stream
 // (RFC 9250 §4.2) with DNS Message ID set to 0 (RFC 9250 §4.2.1), EDNS(0)
 // padding to a 128-octet block (RFC 7830 / RFC 8467 §4.1), a two-byte length
 // prefix, and ALPN "doq".
@@ -52,16 +52,16 @@ struct DoqEndpointOptions : TransportEndpointOptions {
 
 /// DNS over QUIC (RFC 9250).
 ///
-/// Ownership: owns one persistent QUIC connection (rebuilt on loss) and the
-/// mutex that serializes access to it.
-/// Failure: expected<raw response, DnsErrorInfo>. Admission waits under the
-/// caller scope; the admitted attempt bounds bootstrap and I/O via the injected
-/// policy. Cancellation releases the session and propagates. Malformed,
-/// oversized, or truncated replies become PARSE; transport/bootstrap failures
-/// become CONNECTION. A lost reused connection may be repaired once within the
-/// same attempt budget.
-/// Thread safety: concurrent queries are serialized by the session mutex; the
-/// resolver itself is used from the loop thread only.
+/// Ownership: owns one persistent QUIC connection (rebuilt on loss) shared by
+/// concurrent in-flight streams, and a mutex that serializes connection setup.
+/// Failure: expected<raw response, DnsErrorInfo>. Each attempt bounds bootstrap
+/// and I/O via the injected policy. Cancelling one query resets only its stream
+/// and propagates without dropping sibling queries. Malformed, oversized, or
+/// truncated replies become PARSE; transport/bootstrap failures become
+/// CONNECTION. A lost reused connection may be repaired once within the same
+/// attempt budget.
+/// Thread safety: loop thread only; multiple queries may execute concurrently
+/// on the same connection.
 class DoqResolver final : public Resolver {
 public:
     /// @param host     Endpoint host (IP literal or a name resolved via bootstrap).
@@ -81,22 +81,28 @@ public:
 
     [[nodiscard]] std::string_view name() const noexcept override { return "DNS-Over-QUIC"; }
 
-    /// Drop the connection; defer safely while a query holds the session guard.
+    /// Drop the connection; defer safely while queries are in flight.
     /// The next query reconnects. Call on the loop thread only.
     void close() noexcept;
 
 private:
+    struct InFlightGuard;
+
     [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
         std::string host, domain::RecordKind kind);
     void drop_connection() noexcept;
 
-    [[nodiscard]] coro::Task<std::expected<void, domain::DnsErrorInfo>> ensure_connection();
+    [[nodiscard]] coro::Task<std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>,
+                                           domain::DnsErrorInfo>>
+    ensure_connection();
 
     std::string host_;
     std::uint16_t port_{853};
     DoqEndpointOptions options_;
-    coro::AsyncMutex mutex_;
-    std::unique_ptr<net::QuicConnection> connection_;
+    coro::AsyncMutex connect_mutex_;
+    std::shared_ptr<net::QuicConnection> connection_;
+    std::uint64_t connection_epoch_{0};
+    std::size_t in_flight_{0};
     bool close_requested_{false};
 };
 

@@ -15,6 +15,8 @@
 
 #include <openssl/types.h>
 
+#include "coro/async_mutex.hpp"
+#include "coro/notification.hpp"
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"
 #include "infrastructure/network/transport/io_error.h"
@@ -33,8 +35,10 @@ class QuicContext;
 /// Non-blocking OpenSSL QUIC client connection backed by a UDP socket.
 ///
 /// Ownership: owns its UDP socket and OpenSSL QUIC handle; `close()` releases
-/// both in safe order (SSL before fd).
-/// Thread safety: loop thread only; callers must serialize operations.
+/// both in safe order (SSL before fd), deferring actual teardown while streams
+/// are still active.
+/// Thread safety: loop thread only; supports multiple concurrent bidirectional
+/// streams on one connection.
 class OpenSslQuicConnection final : public QuicConnection {
 public:
     /// @param address       Resolved peer IP address.
@@ -73,6 +77,11 @@ private:
     [[nodiscard]] std::expected<void, IoError> open_and_prepare();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_for_io();
+    [[nodiscard]] coro::Task<std::expected<void, IoError>> pump_io();
+    void notify_all_waiters() noexcept;
+    void finish_stream() noexcept;
+    void teardown_now() noexcept;
+    void fail_connection() noexcept;
     [[nodiscard]] std::string peer_label() const;
 
     domain::InetAddress address_;
@@ -85,6 +94,11 @@ private:
     Utils::UniqueFd fd_;
     SslPtr conn_;
     ConnectionState state_{ConnectionState::CLOSED};
+    coro::AsyncMutex connect_mutex_;
+    std::size_t active_streams_{0};
+    bool close_requested_{false};
+    bool io_pump_active_{false};
+    std::vector<coro::Notification*> io_waiters_;
 };
 
 #endif  // YADDNSC_HAS_DOQ

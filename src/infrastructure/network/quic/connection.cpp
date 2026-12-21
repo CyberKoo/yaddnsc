@@ -4,6 +4,7 @@
 
 #include "connection.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <chrono>
@@ -40,6 +41,9 @@
 
 namespace net {
 namespace {
+
+constexpr std::uint64_t DOQ_NO_ERROR = 0x00;           // RFC 9250 §4.3
+constexpr std::uint64_t DOQ_REQUEST_CANCELLED = 0x03;  // RFC 9250 §4.3
 
 struct BioAddrDeleter {
     void operator()(BIO_ADDR* addr) const noexcept { BIO_ADDR_free(addr); }
@@ -184,54 +188,142 @@ std::expected<void, IoError> OpenSslQuicConnection::open_and_prepare() {
     return {};
 }
 
-coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::wait_for_io() {
+void OpenSslQuicConnection::notify_all_waiters() noexcept {
+    // Move waiters out first so a notified coroutine cannot mutate while we iterate.
+    auto waiters = std::move(io_waiters_);
+    io_waiters_.clear();
+    for (coro::Notification* waiter : waiters) {
+        waiter->notify();
+    }
+}
+
+void OpenSslQuicConnection::finish_stream() noexcept {
+    assert(active_streams_ > 0);
+    --active_streams_;
+    if (active_streams_ == 0 && close_requested_) {
+        teardown_now();
+    }
+}
+
+void OpenSslQuicConnection::fail_connection() noexcept {
+    if (state_ == ConnectionState::ESTABLISHED) {
+        state_ = ConnectionState::FAILED;
+    }
+    notify_all_waiters();
+}
+
+void OpenSslQuicConnection::teardown_now() noexcept {
+    close_requested_ = false;
+    io_pump_active_ = false;
+    if (conn_ && state_ == ConnectionState::ESTABLISHED) {
+        // RFC 9250 §4.3: close gracefully with DOQ_NO_ERROR without blocking the loop.
+        const SSL_SHUTDOWN_EX_ARGS shutdown_args{.quic_error_code = DOQ_NO_ERROR, .quic_reason = nullptr};
+        [[maybe_unused]] const int shutdown_ok = SSL_shutdown_ex(
+            conn_.get(), SSL_SHUTDOWN_FLAG_RAPID | SSL_SHUTDOWN_FLAG_NO_BLOCK, &shutdown_args, sizeof(shutdown_args));
+        SSL_handle_events(conn_.get());
+    }
+    state_ = ConnectionState::CLOSED;
+    // Free SSL before closing the UDP socket it borrows via BIO_NOCLOSE.
+    conn_.reset();
+    fd_.reset();
+    notify_all_waiters();
+}
+
+coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::pump_io() {
     co_await coro::checkpoint();
     assert(conn_ != nullptr && fd_);
+    io_pump_active_ = true;
+    try {
+        SSL_handle_events(conn_.get());
 
-    SSL_handle_events(conn_.get());
+        const bool want_write = SSL_net_write_desired(conn_.get()) != 0;
+        const bool want_read = SSL_net_read_desired(conn_.get()) != 0;
+        timeval tv{};
+        int is_infinite = 0;
+        if (SSL_get_event_timeout(conn_.get(), &tv, &is_infinite) != 1) {
+            io_pump_active_ = false;
+            notify_all_waiters();
+            co_return std::unexpected(IoError::CONNECTION_FAILED);
+        }
 
-    const bool want_write = SSL_net_write_desired(conn_.get()) != 0;
-    const bool want_read = SSL_net_read_desired(conn_.get()) != 0;
-    timeval tv{};
-    int is_infinite = 0;
-    if (SSL_get_event_timeout(conn_.get(), &tv, &is_infinite) != 1) {
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
-    }
-
-    if (is_infinite == 0) {
-        const auto timeout = std::chrono::seconds{tv.tv_sec} + std::chrono::microseconds{tv.tv_usec};
-        if (timeout <= std::chrono::microseconds::zero()) {
-            // Timer already due: process QUIC events and yield to the loop so
-            // sibling coroutines cannot be starved if the timer stays zero.
+        if (is_infinite == 0) {
+            const auto timeout = std::chrono::seconds{tv.tv_sec} + std::chrono::microseconds{tv.tv_usec};
+            if (timeout <= std::chrono::microseconds::zero()) {
+                // Timer already due: process QUIC events and yield to the loop so
+                // sibling coroutines cannot be starved if the timer stays zero.
+                SSL_handle_events(conn_.get());
+                co_await coro::sleep_for(coro::Duration::zero());
+                io_pump_active_ = false;
+                notify_all_waiters();
+                co_return {};
+            }
+            if (want_write || want_read) {
+                const auto outcome = co_await coro::with_timeout(
+                    timeout, [fd = fd_.get(), want_write]() { return wait_fd_direction(fd, want_write); });
+                io_pump_active_ = false;
+                if (!outcome.timed_out && *outcome) {
+                    SPDLOG_DEBUG("QUIC fd wait failed: {}", outcome->message());
+                    notify_all_waiters();
+                    co_return std::unexpected(IoError::CONNECTION_FAILED);
+                }
+                SSL_handle_events(conn_.get());
+                notify_all_waiters();
+                co_return {};
+            }
+            co_await coro::sleep_for(timeout);
+            io_pump_active_ = false;
             SSL_handle_events(conn_.get());
-            co_await coro::sleep_for(coro::Duration::zero());
+            notify_all_waiters();
             co_return {};
         }
+
         if (want_write || want_read) {
-            const auto outcome = co_await coro::with_timeout(
-                timeout, [fd = fd_.get(), want_write]() { return wait_fd_direction(fd, want_write); });
-            if (!outcome.timed_out && *outcome) {
-                SPDLOG_DEBUG("QUIC fd wait failed: {}", outcome->message());
+            const std::error_code wait = co_await wait_fd_direction(fd_.get(), want_write);
+            io_pump_active_ = false;
+            if (wait) {
+                SPDLOG_DEBUG("QUIC fd wait failed: {}", wait.message());
+                notify_all_waiters();
                 co_return std::unexpected(IoError::CONNECTION_FAILED);
             }
             SSL_handle_events(conn_.get());
+            notify_all_waiters();
             co_return {};
         }
-        co_await coro::sleep_for(timeout);
-        SSL_handle_events(conn_.get());
-        co_return {};
+
+        io_pump_active_ = false;
+        notify_all_waiters();
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    } catch (const coro::Cancelled&) {
+        io_pump_active_ = false;
+        notify_all_waiters();
+        throw;
+    }
+}
+
+coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::wait_for_io() {
+    co_await coro::checkpoint();
+    if (!conn_ || !fd_ || close_requested_) {
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    if (!io_pump_active_) {
+        co_return co_await pump_io();
     }
 
-    if (want_write || want_read) {
-        if (const std::error_code wait = co_await wait_fd_direction(fd_.get(), want_write)) {
-            SPDLOG_DEBUG("QUIC fd wait failed: {}", wait.message());
-            co_return std::unexpected(IoError::CONNECTION_FAILED);
-        }
-        SSL_handle_events(conn_.get());
-        co_return {};
+    // Another stream is already driving poll() for this UDP socket; wait for it
+    // to call SSL_handle_events() and wake all parked streams.
+    coro::Notification note;
+    io_waiters_.push_back(&note);
+    try {
+        co_await note.wait();
+    } catch (const coro::Cancelled&) {
+        std::erase(io_waiters_, &note);
+        throw;
     }
-
-    co_return std::unexpected(IoError::CONNECTION_FAILED);
+    std::erase(io_waiters_, &note);
+    if (!conn_ || !fd_ || state_ == ConnectionState::CLOSED || state_ == ConnectionState::FAILED || close_requested_) {
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    co_return {};
 }
 
 coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::handshake() {
@@ -257,22 +349,27 @@ coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::handshake() {
 
 coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::ensure_connected() {
     co_await coro::checkpoint();
+    auto guard = co_await connect_mutex_.lock();
     if (connected()) {
         co_return {};
     }
-    close();
+    if (active_streams_ > 0) {
+        // Wait until exiting streams release the dead handle before reconnecting.
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    teardown_now();
 
     if (auto prepared = open_and_prepare(); !prepared) {
-        close();
+        teardown_now();
         co_return std::unexpected(prepared.error());
     }
     try {
         if (auto handshaken = co_await handshake(); !handshaken) {
-            close();
+            teardown_now();
             co_return std::unexpected(handshaken.error());
         }
     } catch (const coro::Cancelled&) {
-        close();
+        teardown_now();
         throw;
     }
     state_ = ConnectionState::ESTABLISHED;
@@ -289,20 +386,28 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
 
+    ++active_streams_;
+    SslPtr stream;
     try {
         SSL_handle_events(conn_.get());
-        SslPtr stream{SSL_new_stream(conn_.get(), 0)};
+        stream.reset(SSL_new_stream(conn_.get(), 0));
         if (!stream) {
             if (logging::level_enabled(spdlog::level::debug)) {
                 SPDLOG_DEBUG("QUIC SSL_new_stream failed: {}", detail::ssl_errors());
             }
-            state_ = ConnectionState::FAILED;
+            fail_connection();
+            finish_stream();
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
 
         // Write the full request payload onto the new bidirectional stream.
         auto remaining = request;
         while (!remaining.empty()) {
+            if (!connected()) {
+                stream.reset();
+                finish_stream();
+                co_return std::unexpected(IoError::CONNECTION_FAILED);
+            }
             std::size_t written = 0;
             const int ok = SSL_write_ex(stream.get(), remaining.data(), remaining.size(), &written);
             if (ok == 1 && written > 0) {
@@ -312,7 +417,9 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             switch (classify_ssl_error(SSL_get_error(stream.get(), ok))) {
                 case SslIoAction::WAIT_IO:
                     if (auto waited = co_await wait_for_io(); !waited) {
-                        state_ = ConnectionState::FAILED;
+                        fail_connection();
+                        stream.reset();
+                        finish_stream();
                         co_return std::unexpected(waited.error());
                     }
                     break;
@@ -321,7 +428,9 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
                     if (logging::level_enabled(spdlog::level::debug)) {
                         SPDLOG_DEBUG("QUIC stream write failed: {}", detail::ssl_errors());
                     }
-                    state_ = ConnectionState::FAILED;
+                    fail_connection();
+                    stream.reset();
+                    finish_stream();
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
             }
         }
@@ -331,7 +440,9 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             if (logging::level_enabled(spdlog::level::debug)) {
                 SPDLOG_DEBUG("QUIC SSL_stream_conclude failed: {}", detail::ssl_errors());
             }
-            state_ = ConnectionState::FAILED;
+            fail_connection();
+            stream.reset();
+            finish_stream();
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
         SSL_handle_events(conn_.get());
@@ -340,6 +451,11 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
         std::vector<std::uint8_t> response;
         std::array<std::uint8_t, 4096> chunk{};
         for (;;) {
+            if (!connected()) {
+                stream.reset();
+                finish_stream();
+                co_return std::unexpected(IoError::CONNECTION_FAILED);
+            }
             std::size_t read_bytes = 0;
             const int ok = SSL_read_ex(stream.get(), chunk.data(), chunk.size(), &read_bytes);
             if (ok == 1 && read_bytes > 0) {
@@ -347,7 +463,13 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
                     if (logging::level_enabled(spdlog::level::debug)) {
                         SPDLOG_DEBUG("QUIC stream response exceeded {} byte limit", max_response_bytes);
                     }
-                    state_ = ConnectionState::FAILED;
+                    // Reset only this oversized stream so sibling streams stay alive.
+                    const SSL_STREAM_RESET_ARGS reset_args{.quic_error_code = DOQ_REQUEST_CANCELLED};
+                    [[maybe_unused]] const int reset_ok =
+                        SSL_stream_reset(stream.get(), &reset_args, sizeof(reset_args));
+                    SSL_handle_events(conn_.get());
+                    stream.reset();
+                    finish_stream();
                     co_return std::unexpected(IoError::RESPONSE_TOO_LARGE);
                 }
                 response.insert(response.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(read_bytes));
@@ -355,10 +477,14 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             }
             switch (classify_ssl_error(SSL_get_error(stream.get(), ok))) {
                 case SslIoAction::ZERO_RETURN:
+                    stream.reset();
+                    finish_stream();
                     co_return response;
                 case SslIoAction::WAIT_IO:
                     if (auto waited = co_await wait_for_io(); !waited) {
-                        state_ = ConnectionState::FAILED;
+                        fail_connection();
+                        stream.reset();
+                        finish_stream();
                         co_return std::unexpected(waited.error());
                     }
                     break;
@@ -366,21 +492,39 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
                     if (logging::level_enabled(spdlog::level::debug)) {
                         SPDLOG_DEBUG("QUIC stream read failed: {}", detail::ssl_errors());
                     }
-                    state_ = ConnectionState::FAILED;
+                    fail_connection();
+                    stream.reset();
+                    finish_stream();
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
             }
         }
     } catch (const coro::Cancelled&) {
-        close();
+        if (stream && conn_) {
+            // RFC 9250 §4.3.1: cancel only this stream so concurrent queries keep running.
+            const SSL_STREAM_RESET_ARGS reset_args{.quic_error_code = DOQ_REQUEST_CANCELLED};
+            [[maybe_unused]] const int reset_ok = SSL_stream_reset(stream.get(), &reset_args, sizeof(reset_args));
+            SSL_handle_events(conn_.get());
+        }
+        stream.reset();
+        finish_stream();
+        throw;
+    } catch (...) {
+        stream.reset();
+        finish_stream();
         throw;
     }
 }
 
 void OpenSslQuicConnection::close() noexcept {
-    state_ = ConnectionState::CLOSED;
-    // Free SSL before closing the UDP socket it borrows via BIO_NOCLOSE.
-    conn_.reset();
-    fd_.reset();
+    if (active_streams_ > 0) {
+        close_requested_ = true;
+        if (state_ == ConnectionState::ESTABLISHED) {
+            state_ = ConnectionState::CLOSED;
+        }
+        notify_all_waiters();
+        return;
+    }
+    teardown_now();
 }
 
 bool OpenSslQuicConnection::connected() const noexcept {

@@ -34,6 +34,7 @@
 #include "coro/loop.h"
 #include "coro/run.hpp"
 #include "coro/task.hpp"
+#include "coro/with_nursery.hpp"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
 #include "domain/network/address_family.h"
@@ -403,6 +404,48 @@ TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
     const auto result = coro::run(loop, resolver.query("timeout.example", domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::RETRY);
+}
+
+TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    LoopbackDoqServer server(cert, {203, 0, 113, 88});
+
+    auto tls_ctx =
+        net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+    ASSERT_TRUE(tls_ctx.has_value());
+    auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+    ASSERT_TRUE(quic_ctx.has_value());
+
+    dns::DoqEndpointOptions options;
+    options.quic_context = *quic_ctx;
+    options.resolve = loopback_resolver();
+    dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+    auto run_query = [](dns::DoqResolver& r, std::string h,
+                        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+    };
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> first;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> second;
+    coro::Loop loop;
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_query(resolver, "mux1.example.com", first));
+            group.spawn(run_query(resolver, "mux2.example.com", second));
+            co_return;
+        });
+    }());
+
+    ASSERT_TRUE(first.has_value()) << first.error().message;
+    ASSERT_TRUE(second.has_value()) << second.error().message;
+    const auto parsed1 = dns::RecordParser::parse_strings(*first, "mux1.example.com", dns::RecordType::A);
+    const auto parsed2 = dns::RecordParser::parse_strings(*second, "mux2.example.com", dns::RecordType::A);
+    ASSERT_EQ(parsed1.records.size(), 1U);
+    ASSERT_EQ(parsed2.records.size(), 1U);
+    EXPECT_EQ(parsed1.records[0], "203.0.113.88");
+    EXPECT_EQ(parsed2.records[0], "203.0.113.88");
+    EXPECT_EQ(server.connection_count(), 1);
+    EXPECT_EQ(server.stream_count(), 2);
 }
 
 }  // namespace

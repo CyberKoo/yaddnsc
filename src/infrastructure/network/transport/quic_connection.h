@@ -33,8 +33,8 @@ class QuicContext;
 /// Failure: expected<T, IoError> reports CONNECTION_FAILED, TLS_HANDSHAKE_FAILED,
 /// or RESPONSE_TOO_LARGE. Cancellation throws `coro::Cancelled`; deadlines are
 /// carried by the caller's cancel scope.
-/// Thread safety: loop thread only; callers must serialize operations on a single
-/// connection.
+/// Thread safety: loop thread only; multiple streams may run concurrently on a
+/// single connection.
 class QuicConnection {
 public:
     QuicConnection() = default;

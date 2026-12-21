@@ -56,6 +56,8 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
         }
         if (uri->get_port() == 0) {
             errors.push_back(fmt::format(R"(DoQ resolver address "{}" has port 0)", address));
+        } else if (uri->get_port() == 53) {
+            errors.push_back(fmt::format(R"(DoQ resolver address "{}" must not use UDP port 53)", address));
         }
         if (!errors.empty()) {
             return std::unexpected(std::move(errors));

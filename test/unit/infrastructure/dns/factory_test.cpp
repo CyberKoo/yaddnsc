@@ -75,6 +75,10 @@ TEST(DnsFactoryTest, ParsedEndpointOwnsItsTransportAndEffectivePort) {
     ASSERT_TRUE(doq_custom.has_value());
     EXPECT_EQ(doq_custom->kind, dns::ResolverEndpoint::Kind::DOQ);
     EXPECT_EQ(doq_custom->port, 8853);
+
+    // RFC 9250 §4.1.1: DoQ MUST NOT use UDP port 53.
+    const auto doq_port_53 = dns::parse_resolver_endpoint({"quic://dns.test:53", 53});
+    EXPECT_FALSE(doq_port_53.has_value());
 #else
     const auto doq = dns::parse_resolver_endpoint({"quic://dns.test", 53});
     EXPECT_FALSE(doq.has_value());
