@@ -42,6 +42,7 @@ ca.pem
 
 # CMake
 cmake-build-*/
+CMakeUserPresets.json
 
 # Native package outputs
 /deb-out/

@@ -1,0 +1,134 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build-${presetName}",
+      "cacheVariables": {
+        "YADDNSC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Default host compiler (Debug + ASan/UBSan)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CLANG_TIDY_EXE": ""
+      }
+    },
+    {
+      "name": "clang-libcxx-base",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++",
+        "CMAKE_EXE_LINKER_FLAGS": "-stdlib=libc++ -fuse-ld=lld",
+        "CMAKE_SHARED_LINKER_FLAGS": "-stdlib=libc++ -fuse-ld=lld",
+        "CMAKE_MODULE_LINKER_FLAGS": "-stdlib=libc++ -fuse-ld=lld"
+      }
+    },
+    {
+      "name": "clang-libcxx",
+      "displayName": "Clang + libc++ (fast cross-stdlib check)",
+      "inherits": ["base", "clang-libcxx-base"],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CLANG_TIDY_EXE": ""
+      }
+    },
+    {
+      "name": "tsan",
+      "displayName": "ThreadSanitizer",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "ThreadSanitizer",
+        "CLANG_TIDY_EXE": ""
+      }
+    },
+    {
+      "name": "clang-tidy",
+      "displayName": "Clang + libc++ + full clang-tidy (compile-only workflow)",
+      "inherits": ["base", "clang-libcxx-base"],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "clang-libcxx", "configurePreset": "clang-libcxx" },
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "clang-tidy", "configurePreset": "clang-tidy" }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": { "outputOnFailure": true },
+      "execution": { "timeout": 300 }
+    },
+    {
+      "name": "clang-libcxx",
+      "configurePreset": "clang-libcxx",
+      "output": { "outputOnFailure": true },
+      "execution": { "timeout": 300 }
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "output": { "outputOnFailure": true },
+      "execution": { "timeout": 300 },
+      "filter": { "exclude": { "name": "^test_stop_signals$" } },
+      "environment": {
+        "TSAN_OPTIONS": "halt_on_error=0 history_size=7 second_deadlock_stack=1 report_bugs=1"
+      }
+    },
+    {
+      "name": "clang-tidy",
+      "configurePreset": "clang-tidy",
+      "output": { "outputOnFailure": true },
+      "execution": { "timeout": 300 }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "dev",
+      "steps": [
+        { "type": "configure", "name": "dev" },
+        { "type": "build", "name": "dev" },
+        { "type": "test", "name": "dev" }
+      ]
+    },
+    {
+      "name": "clang-libcxx",
+      "steps": [
+        { "type": "configure", "name": "clang-libcxx" },
+        { "type": "build", "name": "clang-libcxx" },
+        { "type": "test", "name": "clang-libcxx" }
+      ]
+    },
+    {
+      "name": "tsan",
+      "steps": [
+        { "type": "configure", "name": "tsan" },
+        { "type": "build", "name": "tsan" },
+        { "type": "test", "name": "tsan" }
+      ]
+    },
+    {
+      "name": "clang-tidy",
+      "steps": [
+        { "type": "configure", "name": "clang-tidy" },
+        { "type": "build", "name": "clang-tidy" }
+      ]
+    }
+  ]
+}
