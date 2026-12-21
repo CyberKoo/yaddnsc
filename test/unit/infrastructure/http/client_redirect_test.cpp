@@ -88,12 +88,15 @@ public:
 
     [[nodiscard]] coro::Task<std::expected<std::size_t, net::IoError>> read_some(
         const std::span<std::uint8_t> buf) override {
+        if (buf.empty()) {
+            co_return 0;
+        }
         if (behaviour_.read_stall.count() > 0 && !stalled_) {
             stalled_ = true;
             co_await coro::sleep_for(behaviour_.read_stall);
         }
         if (cursor_ >= behaviour_.incoming.size()) {
-            co_return std::size_t{0};  // EOF
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
         }
         const std::size_t available = behaviour_.incoming.size() - cursor_;
         const std::size_t count = std::min({buf.size(), available});
@@ -110,7 +113,7 @@ public:
                 co_return std::unexpected(read.error());
             }
             if (*read == 0) {
-                co_return std::unexpected(net::IoError::CONNECTION_FAILED);
+                co_return std::unexpected(net::IoError::END_OF_STREAM);
             }
             filled += *read;
         }

@@ -61,15 +61,22 @@ using http::protocol::ReadWindow;
 /// reads and records everything written to it.
 class ScriptedStream : public net::Stream {
 public:
-    explicit ScriptedStream(std::string incoming, const std::size_t chunk = 4096)
-        : incoming_(std::move(incoming)), chunk_(chunk) {}
+    explicit ScriptedStream(std::string incoming, const std::size_t chunk = 4096,
+                            std::optional<net::IoError> terminal_error = std::nullopt)
+        : incoming_(std::move(incoming)), chunk_(chunk), terminal_error_(terminal_error) {}
 
     [[nodiscard]] coro::Task<std::expected<void, net::IoError>> ensure_connected() override { co_return {}; }
 
     [[nodiscard]] coro::Task<std::expected<std::size_t, net::IoError>> read_some(
         const std::span<std::uint8_t> buf) override {
+        if (buf.empty()) {
+            co_return 0;
+        }
         if (cursor_ >= incoming_.size()) {
-            co_return std::size_t{0};  // EOF
+            if (terminal_error_) {
+                co_return std::unexpected(*terminal_error_);
+            }
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
         }
         const std::size_t available = incoming_.size() - cursor_;
         const std::size_t count = std::min({buf.size(), chunk_, available});
@@ -86,7 +93,7 @@ public:
                 co_return std::unexpected(read.error());
             }
             if (*read == 0) {
-                co_return std::unexpected(net::IoError::CONNECTION_FAILED);
+                co_return std::unexpected(net::IoError::END_OF_STREAM);
             }
             filled += *read;
         }
@@ -109,6 +116,7 @@ private:
     std::string incoming_;
     std::size_t chunk_;
     std::size_t cursor_{0};
+    std::optional<net::IoError> terminal_error_;
     std::string sent_;
 };
 
@@ -732,8 +740,11 @@ public:
     }
 
     coro::Task<std::expected<std::size_t, net::IoError>> read_some(std::span<std::uint8_t> buffer) override {
+        if (buffer.empty()) {
+            co_return 0;
+        }
         const auto read = co_await ScriptedStream::read_some(buffer);
-        if (read && *read == 0) {
+        if (!read && read.error() == net::IoError::END_OF_STREAM) {
             co_await coro::sleep_for(std::chrono::hours{1});
         }
         co_return read;

@@ -400,6 +400,12 @@ public:
 
     coro::Task<std::expected<std::size_t, net::IoError>> read_some(std::span<std::uint8_t> buffer) override {
         constexpr std::string_view response = "HTTP/1.1 204 No Content\r\n\r\n";
+        if (buffer.empty()) {
+            co_return 0;
+        }
+        if (cursor_ >= response.size()) {
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
+        }
         const auto count = std::min(buffer.size(), response.size() - cursor_);
         std::memcpy(buffer.data(), response.data() + cursor_, count);
         cursor_ += count;

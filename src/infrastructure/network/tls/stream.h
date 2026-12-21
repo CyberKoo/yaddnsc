@@ -55,8 +55,10 @@ using SslPtr = std::unique_ptr<SSL, SslDeleter>;
 /// Failure: expected<T, IoError>; a failed connect or handshake closes the
 /// socket and leaves the stream reusable. Anything that stops the TLS session
 /// from coming up — unusable trust material, session setup, or the handshake
-/// itself — is TLS_HANDSHAKE_FAILED; EOF, protocol failures and a failed TCP
-/// connect are CONNECTION_FAILED. A cancelled await throws `coro::Cancelled`.
+/// itself — is TLS_HANDSHAKE_FAILED. An orderly TLS shutdown is END_OF_STREAM;
+/// protocol failures and a failed TCP connect are CONNECTION_FAILED. Either
+/// terminal read/write outcome leaves the session failed until it is rebuilt.
+/// A cancelled await throws `coro::Cancelled`.
 /// Thread safety: not thread-safe and not concurrent-safe.
 class TlsStream final : public Stream {
 public:
@@ -79,8 +81,8 @@ public:
     /// the session is healthy, otherwise the whole connection is rebuilt.
     [[nodiscard]] coro::Task<std::expected<void, IoError>> ensure_connected() override;
 
-    /// Read at least one byte, up to `buf.size()`. EOF is CONNECTION_FAILED; an
-    /// empty buffer performs no I/O and succeeds with 0.
+    /// Read at least one byte, up to `buf.size()`. An orderly TLS shutdown is
+    /// END_OF_STREAM; an empty buffer performs no I/O and succeeds with 0.
     [[nodiscard]] coro::Task<std::expected<std::size_t, IoError>> read_some(std::span<std::uint8_t> buf) override;
 
     /// Read exactly `buf.size()` bytes. A short read (EOF mid-message) fails.
@@ -100,7 +102,7 @@ public:
     [[nodiscard]] int native_handle() const noexcept { return tcp_.native_handle(); }
 
 private:
-    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED };
+    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, FAILED };
 
     /// Build the SSL_CTX and SSL session for the current options (no I/O).
     [[nodiscard]] std::expected<void, IoError> prepare_session();

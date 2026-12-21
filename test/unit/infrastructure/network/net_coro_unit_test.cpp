@@ -331,7 +331,7 @@ TEST(TcpStream, ensure_connected_RefusedPort_Fails) {
     EXPECT_FALSE(stream.connected());
 }
 
-TEST(TcpStream, read_some_PeerClosed_Fails) {
+TEST(TcpStream, read_some_OrderlyPeerClose_ReportsEndOfStream) {
     LoopbackServer server{LoopbackServer::Mode::CLOSE};
     net::TcpStream stream{loopback_v4(), server.port()};
 
@@ -349,7 +349,8 @@ TEST(TcpStream, read_some_PeerClosed_Fails) {
     };
     run_task(task());
     ASSERT_TRUE(error.has_value());
-    EXPECT_EQ(*error, IoError::CONNECTION_FAILED);
+    EXPECT_EQ(*error, IoError::END_OF_STREAM);
+    EXPECT_FALSE(stream.connected());
 }
 
 TEST(TcpStream, read_some_ScopeTimesOut_ReportsCancelledAndTimedOut) {
@@ -380,7 +381,7 @@ TEST(TcpStream, read_some_ScopeTimesOut_ReportsCancelledAndTimedOut) {
     EXPECT_TRUE(stream.connected());
 }
 
-TEST(TcpStream, read_exact_ShortMessage_Fails) {
+TEST(TcpStream, read_exact_OrderlyPeerCloseBeforeRequestedSize_ReportsEndOfStream) {
     LoopbackServer server{LoopbackServer::Mode::CLOSE};
     net::TcpStream stream{loopback_v4(), server.port()};
 
@@ -398,7 +399,16 @@ TEST(TcpStream, read_exact_ShortMessage_Fails) {
     };
     run_task(task());
     ASSERT_TRUE(error.has_value());
-    EXPECT_EQ(*error, IoError::CONNECTION_FAILED);
+    EXPECT_EQ(*error, IoError::END_OF_STREAM);
+    EXPECT_FALSE(stream.connected());
+}
+
+TEST(TcpStream, read_some_EmptyBuffer_SucceedsWithoutConnection) {
+    net::TcpStream stream{loopback_v4(), 9};
+    const auto result = run_task(stream.read_some(std::span<std::uint8_t>{}));
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, 0);
+    EXPECT_FALSE(stream.connected());
 }
 
 TEST(TcpStream, read_some_BeforeConnecting_Fails) {
@@ -468,6 +478,18 @@ TEST(SocketOps, RecvExact_BufferedPrefixReadsWithoutLosingCancellation) {
 // ---------------------------------------------------------------------------
 // TlsStream — failure paths only; a real handshake is a component test.
 // ---------------------------------------------------------------------------
+
+TEST(TlsStream, emptyReads_SucceedWithoutConnection) {
+    auto context = net::TlsContext::create(net::TlsTrustOptions{.verify_peer = false});
+    ASSERT_TRUE(context.has_value());
+    net::TlsStream stream{loopback_v4(), 9, std::move(*context)};
+
+    const auto read = run_task(stream.read_some(std::span<std::uint8_t>{}));
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(*read, 0);
+    EXPECT_TRUE(run_task(stream.read_exact(std::span<std::uint8_t>{})).has_value());
+    EXPECT_FALSE(stream.connected());
+}
 
 TEST(TlsStream, ensure_connected_PlainPeer_FailsHandshake) {
     LoopbackServer server{LoopbackServer::Mode::CLOSE};

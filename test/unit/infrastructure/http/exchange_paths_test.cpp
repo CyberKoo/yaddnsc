@@ -56,19 +56,33 @@ using http::ErrorCode;
     return "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n" + std::string(trailers);
 }
 
+/// A chunked response with one byte of body and a SIZE_LINE of exactly
+/// `metadata_size` bytes including its terminating CRLF.
+[[nodiscard]] std::string chunked_with_metadata_size(const std::size_t metadata_size) {
+    return "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + std::string("1;x=") +
+           std::string(metadata_size - 6, 'a') + "\r\nZ\r\n0\r\n\r\n";
+}
+
 /// A scripted in-memory stream: serves the canned response in `chunk`-sized
 /// reads and records everything written to it.
 class ScriptedStream : public net::Stream {
 public:
-    explicit ScriptedStream(std::string incoming, const std::size_t chunk = 4096)
-        : incoming_(std::move(incoming)), chunk_(chunk) {}
+    explicit ScriptedStream(std::string incoming, const std::size_t chunk = 4096,
+                            std::optional<net::IoError> terminal_error = std::nullopt)
+        : incoming_(std::move(incoming)), chunk_(chunk), terminal_error_(terminal_error) {}
 
     [[nodiscard]] coro::Task<std::expected<void, net::IoError>> ensure_connected() override { co_return {}; }
 
     [[nodiscard]] coro::Task<std::expected<std::size_t, net::IoError>> read_some(
         const std::span<std::uint8_t> buf) override {
+        if (buf.empty()) {
+            co_return 0;
+        }
         if (cursor_ >= incoming_.size()) {
-            co_return std::size_t{0};  // EOF
+            if (terminal_error_) {
+                co_return std::unexpected(*terminal_error_);
+            }
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
         }
         const std::size_t available = incoming_.size() - cursor_;
         const std::size_t count = std::min({buf.size(), chunk_, available});
@@ -85,7 +99,7 @@ public:
                 co_return std::unexpected(read.error());
             }
             if (*read == 0) {
-                co_return std::unexpected(net::IoError::CONNECTION_FAILED);
+                co_return std::unexpected(net::IoError::END_OF_STREAM);
             }
             filled += *read;
         }
@@ -108,6 +122,7 @@ private:
     std::string incoming_;
     std::size_t chunk_;
     std::size_t cursor_{0};
+    std::optional<net::IoError> terminal_error_;
     std::string sent_;
 };
 
@@ -280,6 +295,23 @@ TEST(HttpExchangeResponseBody, closeDelimitedRunsToThePeerClose) {
     EXPECT_FALSE(response->framing.self_delimiting);
 }
 
+TEST(HttpExchangeResponseBody, socketFailureAfterPartialCloseDelimitedBodyReturnsConnectionLost) {
+    ScriptedStream stream{"HTTP/1.1 200 OK\r\n\r\npartial", 4096, net::IoError::CONNECTION_FAILED};
+    std::string pending;
+    const auto response = coro::run([&]() -> coro::Task<std::expected<http::protocol::RawResponse, Error>> {
+        co_return co_await http::protocol::exchange(stream, get_to(), {}, pending);
+    }());
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error().code, ErrorCode::CONNECTION_LOST);
+}
+
+TEST(HttpExchangeResponseBody, prematureEofBeforeChunkTerminatorReturnsConnectionLost) {
+    const auto response = run_exchange("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n", get_to());
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error().code, ErrorCode::CONNECTION_LOST);
+}
+
 TEST(HttpExchangeResponseBody, oneShotOverloadCarriesNothingForward) {
     // The overload without a `pending` is for callers that own the whole
     // connection, so it runs the same exchange and keeps nothing afterwards.
@@ -323,6 +355,18 @@ TEST(HttpExchangeResetContent, closeDelimitedEmptyBodyIsAccepted) {
     EXPECT_TRUE(response->framing.self_delimiting);
 }
 
+TEST(HttpExchangeResetContent, closeDelimitedTransportFailureReturnsConnectionLost) {
+    ScriptedStream stream{"HTTP/1.1 205 Reset Content\r\nConnection: close\r\n\r\n", 4096,
+                          net::IoError::CONNECTION_FAILED};
+    std::string pending;
+    const auto response = coro::run([&]() -> coro::Task<std::expected<http::protocol::RawResponse, Error>> {
+        co_return co_await http::protocol::exchange(stream, get_to(), {}, pending);
+    }());
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error().code, ErrorCode::CONNECTION_LOST);
+}
+
 TEST(HttpExchangeResetContent, nonEmptyBodyIsRejected) {
     // Whatever framing a 205 announces, it must not carry a single byte.
     expect_response_rejected("HTTP/1.1 205 Reset Content\r\nContent-Length: 3\r\n\r\nabc",
@@ -343,6 +387,45 @@ TEST(HttpExchangeResetContent, missingFramingIsRejected) {
 // ---------------------------------------------------------------------------
 // chunk coding: the RFC 9112 size line
 // ---------------------------------------------------------------------------
+
+TEST(HttpExchangeChunkCoding, sizeLineAtTheMetadataLimitIsAccepted) {
+    constexpr std::string_view prefix = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    http::Limits limits;
+    limits.max_header_bytes = prefix.size();
+
+    const auto response = run_exchange(chunked_with_metadata_size(limits.max_header_bytes), get_to(), limits);
+
+    ASSERT_TRUE(response.has_value());
+    EXPECT_EQ(response->body, "Z");
+}
+
+TEST(HttpExchangeChunkCoding, sizeLineOverTheMetadataLimitIsRejectedWhenAlreadyBuffered) {
+    constexpr std::string_view prefix = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    http::Limits limits;
+    limits.max_header_bytes = prefix.size();
+
+    const auto response = run_exchange(chunked_with_metadata_size(limits.max_header_bytes + 1), get_to(), limits);
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error().code, ErrorCode::HEADERS_TOO_LARGE);
+    EXPECT_EQ(response.error().message, "chunk metadata exceeds limit");
+}
+
+TEST(HttpExchangeChunkCoding, sizeLineOverTheMetadataLimitIsRejectedOnTheFinalRead) {
+    constexpr std::string_view prefix = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    http::Limits limits;
+    limits.max_header_bytes = prefix.size();
+    ScriptedStream stream{chunked_with_metadata_size(limits.max_header_bytes + 1), limits.max_header_bytes - 1};
+    std::string pending;
+
+    const auto response = coro::run([&]() -> coro::Task<std::expected<http::protocol::RawResponse, Error>> {
+        co_return co_await http::protocol::exchange(stream, get_to(), limits, pending);
+    }());
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error().code, ErrorCode::HEADERS_TOO_LARGE);
+    EXPECT_EQ(response.error().message, "chunk metadata exceeds limit");
+}
 
 TEST(HttpExchangeChunkCoding, sizeLineAcceptsWellFormedExtensions) {
     for (const auto& size_line :

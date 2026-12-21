@@ -70,7 +70,7 @@ namespace net::detail {
 /// One send(). Parks on writability when the socket would block.
 [[nodiscard]] coro::Task<std::expected<std::size_t, IoError>> send_some(int fd, std::span<const std::uint8_t> data);
 
-/// Fill @p buf completely. A short read is EOF and fails the call.
+/// Fill @p buf completely. EOF before it is full fails with END_OF_STREAM.
 [[nodiscard]] coro::Task<std::expected<void, IoError>> recv_exact(int fd, std::span<std::uint8_t> buf);
 
 /// Write every byte of @p data.

@@ -12,7 +12,7 @@ namespace net {
 
 /// Failure vocabulary shared by every transport object.
 enum class IoError {
-    CONNECTION_FAILED,     ///< Unusable socket, connect/handshake failure, or EOF.
+    CONNECTION_FAILED,     ///< Unusable socket, connect/handshake failure, or a fatal I/O error.
     TLS_HANDSHAKE_FAILED,  ///< The TLS session was never established: unusable
                            ///< trust material or session setup, or a handshake
                            ///< or certificate-verification failure. Distinct
@@ -23,6 +23,9 @@ enum class IoError {
                            ///< framing/response budget allows. Distinct from
                            ///< CONNECTION_FAILED so callers fail fast instead
                            ///< of treating an oversized reply as a lost link.
+    END_OF_STREAM,         ///< An orderly peer close ended the stream. Distinct
+                           ///< from CONNECTION_FAILED so framing code can
+                           ///< accept EOF only where the protocol allows it.
 };
 
 }  // namespace net

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -200,7 +201,7 @@ struct ChunkedBody {
         case ChunkExtState::QUOTED_ESCAPE:
             return false;
     }
-    return false;
+    std::unreachable();
 }
 
 [[nodiscard]] std::expected<std::size_t, Error> parse_chunk_size(const std::string_view line) {
@@ -423,9 +424,7 @@ enum class ResponseField {
     if (!read) {
         co_return std::unexpected(connection_error(context));
     }
-    if (*read == 0) {
-        co_return std::unexpected(Error{ErrorCode::CONNECTION_LOST, fmt::format("{}: unexpected EOF", context)});
-    }
+    assert(*read > 0);
     window.append(reinterpret_cast<const char*>(buffer.data()), *read);
     co_return {};
 }
@@ -448,10 +447,7 @@ enum class ResponseField {
         if (!read) {
             co_return std::unexpected(connection_error(context));
         }
-        if (*read == 0) {
-            co_return std::unexpected(
-                Error{ErrorCode::CONNECTION_LOST, fmt::format("{}: unexpected EOF in response body", context)});
-        }
+        assert(*read > 0);
         body.append(reinterpret_cast<const char*>(buffer.data()), *read);
     }
     co_return body;
@@ -481,6 +477,9 @@ enum class ResponseField {
                     if (auto more = co_await read_more(stream, window, context); !more) {
                         co_return std::unexpected(std::move(more.error()));
                     }
+                }
+                if (line_end + 2 > limits.max_header_bytes) {
+                    co_return std::unexpected(Error{ErrorCode::HEADERS_TOO_LARGE, "chunk metadata exceeds limit"});
                 }
                 auto chunk_size = parse_chunk_size(window.view().substr(0, line_end));
                 if (!chunk_size) {
@@ -552,7 +551,8 @@ enum class ResponseField {
 
 /// Read a close-delimited body: the body runs until the peer closes.
 [[nodiscard]] coro::Task<std::expected<std::string, Error>> read_until_eof(net::Stream& stream, ReadWindow& window,
-                                                                           const Limits& limits) {
+                                                                           const Limits& limits,
+                                                                           const std::string_view context) {
     std::string body{window.view()};
     window.consume(window.size());
 
@@ -562,9 +562,13 @@ enum class ResponseField {
         }
         std::array<std::uint8_t, READ_CHUNK> buffer{};
         auto read = co_await stream.read_some(buffer);
-        if (!read || *read == 0) {
-            co_return body;  // EOF terminates the body.
+        if (!read) {
+            if (read.error() == net::IoError::END_OF_STREAM) {
+                co_return body;
+            }
+            co_return std::unexpected(connection_error(context));
         }
+        assert(*read > 0);
         body.append(reinterpret_cast<const char*>(buffer.data()), *read);
     }
 }
@@ -619,7 +623,7 @@ enum class BodyFraming {
         co_return ChunkedBody{};
     }
     if (headers.connection_close) {
-        auto body = co_await read_until_eof(stream, window, limits);
+        auto body = co_await read_until_eof(stream, window, limits, context);
         if (!body) {
             co_return std::unexpected(std::move(body.error()));
         }
@@ -685,10 +689,7 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
                 if (!read) {
                     co_return std::unexpected(connection_error(context));
                 }
-                if (*read == 0) {
-                    co_return std::unexpected(
-                        Error{ErrorCode::CONNECTION_LOST, "connection closed before response headers"});
-                }
+                assert(*read > 0);
                 window.append(reinterpret_cast<const char*>(read_buffer.data()), *read);
                 break;
             }
@@ -731,7 +732,7 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
             break;
         }
         case BodyFraming::UNTIL_EOF:
-            body = co_await read_until_eof(stream, window, limits);
+            body = co_await read_until_eof(stream, window, limits, context);
             break;
     }
     if (!body) {

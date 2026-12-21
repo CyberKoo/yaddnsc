@@ -13,6 +13,12 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 - IPv6 interface address selection now inspects kernel address flags (Linux Netlink `RTM_GETADDR` and macOS/BSD `SIOCGIFAFLAG_IN6`), excluding tentative, DAD-failed, and deprecated addresses and preferring stable addresses over RFC 4941/8981 temporary privacy addresses.
 - Subdomain update tasks now apply bounded random startup jitter to spread initial requests and exponential backoff (capped at one hour) across consecutive upstream failures when no provider `Retry-After` hint is present.
 
+### Fixed
+
+- HTTP responses delimited by connection closure no longer treat transport failures as successful completion of a potentially truncated body.
+- HTTP chunk-size metadata now observes the configured header-size limit regardless of how incoming data is split across reads.
+- TLS streams no longer report an established connection after a terminal read or write failure or an orderly TLS shutdown.
+
 ## [1.2.0] - 2026-12-20
 
 ### Changed

@@ -76,6 +76,12 @@ public:
     }
 
     [[nodiscard]] coro::Task<std::expected<std::size_t, net::IoError>> read_some(std::span<std::uint8_t> out) override {
+        if (out.empty()) {
+            co_return 0;
+        }
+        if (cursor_ >= response_.size()) {
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
+        }
         const std::size_t count = std::min(out.size(), response_.size() - cursor_);
         std::memcpy(out.data(), response_.data() + cursor_, count);
         cursor_ += count;
@@ -84,7 +90,10 @@ public:
 
     [[nodiscard]] coro::Task<std::expected<void, net::IoError>> read_exact(std::span<std::uint8_t> out) override {
         const auto read = co_await read_some(out);
-        if (!read || *read != out.size()) {
+        if (!read) {
+            co_return std::unexpected(read.error());
+        }
+        if (*read != out.size()) {
             co_return std::unexpected(net::IoError::CONNECTION_FAILED);
         }
         co_return {};

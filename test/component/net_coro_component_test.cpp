@@ -195,7 +195,7 @@ protected:
         if (pid_ == 0) {
             ::setpgid(0, 0);
             ::execlp("python3", "python3", TEST_DATA_DIR "/tls_echo_server.py", std::to_string(TLS_ECHO_PORT).c_str(),
-                     cert.c_str(), key.c_str(), nullptr);
+                     cert.c_str(), key.c_str(), server_mode(), nullptr);
             ::_exit(127);
         }
 
@@ -214,6 +214,8 @@ protected:
     }
 
     [[nodiscard]] std::string cert_path() const { return cert_path_; }
+
+    [[nodiscard]] virtual const char* server_mode() const { return "echo"; }
 
     /// Build the trust context the stream under test needs from @p options. The
     /// test fails (rather than silently skipping) when the requested policy
@@ -265,6 +267,11 @@ private:
     pid_t pid_ = -1;
     std::string directory_;
     std::string cert_path_;
+};
+
+class TlsTruncateServerTest : public TlsEchoServerTest {
+protected:
+    [[nodiscard]] const char* server_mode() const override { return "truncate"; }
 };
 
 /// Run a task to completion on a fresh loop with the system clock.
@@ -379,6 +386,113 @@ TEST_F(TlsEchoServerTest, ensure_connected_VerifiedSelfSignedBundle_RoundTrips) 
     EXPECT_TRUE(ok);
     EXPECT_EQ(reply, message);
     EXPECT_TRUE(stream.connected());
+}
+
+TEST_F(TlsEchoServerTest, read_some_OrderlyPeerClose_ReportsEndOfStreamAndTerminatesSession) {
+    net::TlsStream stream{loopback_v4(), TLS_ECHO_PORT, TlsEchoServerTest::client_context({.verify_peer = false})};
+    const std::vector<std::uint8_t> payload{1, 2, 3, 4};
+    const std::vector<std::uint8_t> message = framed(payload);
+    std::vector<std::uint8_t> reply(message.size(), 0);
+    std::optional<IoError> eof_error;
+    std::optional<IoError> failed_error;
+    bool connected_after_eof = true;
+    bool round_trip_ok = false;
+
+    auto task = [&]() -> coro::Task<void> {
+        if (!co_await stream.ensure_connected()) {
+            co_return;
+        }
+        if (!co_await stream.send_all(message)) {
+            co_return;
+        }
+        round_trip_ok = (co_await stream.read_exact(reply)).has_value();
+        if (!round_trip_ok) {
+            co_return;
+        }
+        std::array<std::uint8_t, 8> buffer{};
+        const auto read = co_await stream.read_some(buffer);
+        if (!read) {
+            eof_error = read.error();
+        }
+        connected_after_eof = stream.connected();
+        const auto failed = co_await stream.read_some(buffer);
+        if (!failed) {
+            failed_error = failed.error();
+        }
+        co_return;
+    };
+    run_task(task());
+
+    ASSERT_TRUE(round_trip_ok);
+    EXPECT_EQ(reply, message);
+    ASSERT_TRUE(eof_error.has_value());
+    EXPECT_EQ(*eof_error, IoError::END_OF_STREAM);
+    EXPECT_FALSE(connected_after_eof);
+    ASSERT_TRUE(failed_error.has_value());
+    EXPECT_EQ(*failed_error, IoError::CONNECTION_FAILED);
+}
+
+TEST_F(TlsEchoServerTest, read_exact_PeerClosesAfterEcho_ReportsEndOfStreamWithoutLooping) {
+    net::TlsStream stream{loopback_v4(), TLS_ECHO_PORT, TlsEchoServerTest::client_context({.verify_peer = false})};
+    const std::vector<std::uint8_t> payload{5, 6, 7};
+    const std::vector<std::uint8_t> message = framed(payload);
+    std::vector<std::uint8_t> reply(message.size() + 8, 0);
+    std::optional<IoError> error;
+
+    auto task = [&]() -> coro::Task<void> {
+        if (!co_await stream.ensure_connected()) {
+            co_return;
+        }
+        if (!co_await stream.send_all(message)) {
+            co_return;
+        }
+        const auto read = co_await stream.read_exact(reply);
+        if (!read) {
+            error = read.error();
+        }
+        co_return;
+    };
+    run_task(task());
+
+    ASSERT_TRUE(error.has_value());
+    EXPECT_EQ(*error, IoError::END_OF_STREAM);
+    EXPECT_TRUE(std::equal(message.begin(), message.end(), reply.begin()));
+    EXPECT_FALSE(stream.connected());
+}
+
+TEST_F(TlsTruncateServerTest, read_some_RawTcpTruncationAfterEcho_ReportsConnectionFailed) {
+    net::TlsStream stream{loopback_v4(), TLS_ECHO_PORT, TlsEchoServerTest::client_context({.verify_peer = false})};
+    const std::vector<std::uint8_t> payload{8, 9};
+    const std::vector<std::uint8_t> message = framed(payload);
+    std::vector<std::uint8_t> reply(message.size(), 0);
+    std::optional<IoError> error;
+    bool round_trip_ok = false;
+
+    auto task = [&]() -> coro::Task<void> {
+        if (!co_await stream.ensure_connected()) {
+            co_return;
+        }
+        if (!co_await stream.send_all(message)) {
+            co_return;
+        }
+        round_trip_ok = (co_await stream.read_exact(reply)).has_value();
+        if (!round_trip_ok) {
+            co_return;
+        }
+        std::array<std::uint8_t, 8> buffer{};
+        const auto read = co_await stream.read_some(buffer);
+        if (!read) {
+            error = read.error();
+        }
+        co_return;
+    };
+    run_task(task());
+
+    ASSERT_TRUE(round_trip_ok);
+    EXPECT_EQ(reply, message);
+    ASSERT_TRUE(error.has_value());
+    EXPECT_EQ(*error, IoError::CONNECTION_FAILED);
+    EXPECT_FALSE(stream.connected());
 }
 
 TEST_F(TlsEchoServerTest, ensure_connected_UnverifiableCertificate_FailsClosed) {

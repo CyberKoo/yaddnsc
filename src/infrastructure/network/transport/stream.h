@@ -31,8 +31,9 @@ class TlsContext;
 /// Ownership: an implementation owns its socket/session; `close()` releases it.
 /// Non-movable is the convention, so `this` stays valid for the lifetime of any
 /// Task the stream hands out.
-/// Failure: expected<T, IoError> reports CONNECTION_FAILED (EOF, reset or an
-/// unusable socket). Cancellation throws `coro::Cancelled`; timeout is scope state.
+/// Failure: expected<T, IoError> reports END_OF_STREAM for an orderly peer
+/// close and CONNECTION_FAILED for a reset, fatal I/O error, or unusable socket.
+/// Cancellation throws `coro::Cancelled`; timeout is scope state.
 /// Thread safety: a stream is neither thread-safe nor concurrent-safe: one
 /// operation at a time.
 class Stream {
@@ -47,11 +48,12 @@ public:
     /// Connect (or reconnect) the stream. Idempotent while healthy.
     [[nodiscard]] virtual coro::Task<std::expected<void, IoError>> ensure_connected() = 0;
 
-    /// Read at least one byte, up to `buf.size()`. EOF is CONNECTION_FAILED; an
-    /// empty buffer performs no I/O and succeeds with 0.
+    /// Read at least one byte, up to `buf.size()`. Orderly EOF is
+    /// END_OF_STREAM; an empty buffer performs no I/O and succeeds with 0.
     [[nodiscard]] virtual coro::Task<std::expected<std::size_t, IoError>> read_some(std::span<std::uint8_t> buf) = 0;
 
-    /// Read exactly `buf.size()` bytes; a short read fails.
+    /// Read exactly `buf.size()` bytes; EOF before that point is
+    /// END_OF_STREAM, while another I/O failure is CONNECTION_FAILED.
     [[nodiscard]] virtual coro::Task<std::expected<void, IoError>> read_exact(std::span<std::uint8_t> buf) = 0;
 
     /// Write every byte of `data`.

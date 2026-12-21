@@ -186,9 +186,7 @@ std::expected<void, IoError> OpenSslQuicConnection::open_and_prepare() {
 
 coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::wait_for_io() {
     co_await coro::checkpoint();
-    if (!conn_ || !fd_) {
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
-    }
+    assert(conn_ != nullptr && fd_);
 
     SSL_handle_events(conn_.get());
 

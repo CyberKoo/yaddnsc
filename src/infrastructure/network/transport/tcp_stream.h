@@ -30,8 +30,9 @@ namespace net {
 /// destruction. Non-movable: the address is stable for the lifetime of the
 /// stream, which every Task the stream returns borrows.
 /// Failure: every operation returns expected<T, IoError>. A failed connect
-/// closes the socket and leaves the stream reusable; a peer close or any
-/// unrecoverable socket error is CONNECTION_FAILED, including EOF on a read.
+/// closes the socket and leaves the stream reusable; orderly EOF on a read is
+/// END_OF_STREAM, while a reset or unrecoverable socket error is
+/// CONNECTION_FAILED.
 /// The transport never reports a timeout — a caller that wants one wraps the
 /// call in `with_timeout(...)` and reads `ScopeOutcome::timed_out()`.
 /// Thread safety: not thread-safe and not concurrent-safe. One stream serves one
@@ -54,8 +55,8 @@ public:
     /// healthy, otherwise the socket is (re)built. Cancellable at the connect.
     [[nodiscard]] coro::Task<std::expected<void, IoError>> ensure_connected() override;
 
-    /// Read at least one byte, up to `buf.size()`. EOF is CONNECTION_FAILED; an
-    /// empty buffer performs no I/O and succeeds with 0.
+    /// Read at least one byte, up to `buf.size()`. Orderly EOF is
+    /// END_OF_STREAM; an empty buffer performs no I/O and succeeds with 0.
     [[nodiscard]] coro::Task<std::expected<std::size_t, IoError>> read_some(std::span<std::uint8_t> buf) override;
 
     /// Read exactly `buf.size()` bytes. A short read (EOF mid-message) fails.

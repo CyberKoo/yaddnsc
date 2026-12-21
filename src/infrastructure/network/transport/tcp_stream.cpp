@@ -81,7 +81,7 @@ coro::Task<std::expected<std::size_t, IoError>> TcpStream::read_some(std::span<s
     }
     if (*received == 0) {
         // A byte stream cannot deliver an empty non-zero read: zero is EOF.
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
+        co_return std::unexpected(IoError::END_OF_STREAM);
     }
     co_return *received;
 }

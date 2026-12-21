@@ -251,7 +251,7 @@ coro::Task<std::expected<void, IoError>> recv_exact(const int fd, const std::spa
             co_return std::unexpected(received.error());
         }
         if (*received == 0) {
-            co_return std::unexpected(IoError::CONNECTION_FAILED);  // EOF mid-message
+            co_return std::unexpected(IoError::END_OF_STREAM);  // EOF mid-message
         }
         remaining = remaining.subspan(*received);
     }

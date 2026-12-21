@@ -36,7 +36,7 @@ namespace {
     return size > LIMIT ? std::numeric_limits<int>::max() : static_cast<int>(size);
 }
 
-enum class SslWaitAction { WAIT_READ, WAIT_WRITE, FAILED };
+enum class SslWaitAction { WAIT_READ, WAIT_WRITE, END_OF_STREAM, FAILED };
 
 [[nodiscard]] SslWaitAction classify_ssl_error(const int ssl_error) noexcept {
     switch (ssl_error) {
@@ -44,6 +44,8 @@ enum class SslWaitAction { WAIT_READ, WAIT_WRITE, FAILED };
             return SslWaitAction::WAIT_READ;
         case SSL_ERROR_WANT_WRITE:
             return SslWaitAction::WAIT_WRITE;
+        case SSL_ERROR_ZERO_RETURN:
+            return SslWaitAction::END_OF_STREAM;
         default:
             return SslWaitAction::FAILED;
     }
@@ -52,6 +54,7 @@ enum class SslWaitAction { WAIT_READ, WAIT_WRITE, FAILED };
 /// The direction the last failed SSL call asked for: WANT_WRITE stays POLLOUT,
 /// WANT_READ is POLLIN.
 [[nodiscard]] auto direction_wait(const int fd, const SslWaitAction action) noexcept {
+    assert(action == SslWaitAction::WAIT_READ || action == SslWaitAction::WAIT_WRITE);
     return action == SslWaitAction::WAIT_WRITE ? coro::wait_writable(fd) : coro::wait_readable(fd);
 }
 
@@ -204,11 +207,14 @@ coro::Task<std::expected<void, IoError>> TlsStream::handshake() {
             case SslWaitAction::WAIT_READ:
             case SslWaitAction::WAIT_WRITE:
                 if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
+                    state_ = ConnectionState::FAILED;
                     SPDLOG_DEBUG("TLS handshake wait failed: {}", wait.message());
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
                 }
                 break;
+            case SslWaitAction::END_OF_STREAM:
             case SslWaitAction::FAILED:
+                state_ = ConnectionState::FAILED;
                 // A verification or handshake failure is worth an ERROR with the
                 // peer's identity.
                 SPDLOG_ERROR(R"(TLS handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
@@ -237,15 +243,20 @@ coro::Task<std::expected<std::size_t, IoError>> TlsStream::read_some(std::span<s
             case SslWaitAction::WAIT_READ:
             case SslWaitAction::WAIT_WRITE:
                 if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
+                    state_ = ConnectionState::FAILED;
                     SPDLOG_DEBUG("TLS fd wait failed: {}", wait.message());
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
                 }
                 break;
+            case SslWaitAction::END_OF_STREAM:
+                state_ = ConnectionState::FAILED;
+                co_return std::unexpected(IoError::END_OF_STREAM);
             case SslWaitAction::FAILED:
+                state_ = ConnectionState::FAILED;
                 if (logging::level_enabled(spdlog::level::debug)) {
                     SPDLOG_DEBUG("TLS read failed: {}", detail::ssl_errors());
                 }
-                co_return std::unexpected(IoError::CONNECTION_FAILED);  // includes a clean shutdown
+                co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
     }
 }
@@ -258,6 +269,7 @@ coro::Task<std::expected<void, IoError>> TlsStream::read_exact(std::span<std::ui
         if (!received) {
             co_return std::unexpected(received.error());
         }
+        assert(*received > 0);
         remaining = remaining.subspan(*received);
     }
     co_return {};
@@ -285,11 +297,14 @@ coro::Task<std::expected<void, IoError>> TlsStream::send_all(std::span<const std
             case SslWaitAction::WAIT_READ:
             case SslWaitAction::WAIT_WRITE:
                 if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
+                    state_ = ConnectionState::FAILED;
                     SPDLOG_DEBUG("TLS fd wait failed: {}", wait.message());
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
                 }
                 break;
+            case SslWaitAction::END_OF_STREAM:
             case SslWaitAction::FAILED:
+                state_ = ConnectionState::FAILED;
                 if (logging::level_enabled(spdlog::level::debug)) {
                     SPDLOG_DEBUG("TLS write failed: {}", detail::ssl_errors());
                 }

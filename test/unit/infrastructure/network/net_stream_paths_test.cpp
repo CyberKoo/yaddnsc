@@ -835,7 +835,7 @@ TEST(TcpStreamPaths, connected_AfterOrderlyPeerClose_ReportsFalseAndTheStreamSta
     run_task(task());
 
     EXPECT_TRUE(error.has_value());
-    EXPECT_EQ(*error, IoError::CONNECTION_FAILED);
+    EXPECT_EQ(*error, IoError::END_OF_STREAM);
     // An orderly close is not a healthy socket, unlike a socket with data queued.
     EXPECT_FALSE(connected_after_close);
     EXPECT_TRUE(reconnected);
@@ -871,6 +871,33 @@ TEST(TcpStreamPaths, connected_AfterPeerReset_ReportsFalseWithASocketError) {
     run_task(task());
 
     EXPECT_FALSE(connected_after_reset);
+}
+
+TEST(TcpStreamPaths, read_some_AfterPeerReset_ReportsConnectionFailed) {
+    LoopbackPeer peer{loopback_v4(), LoopbackPeer::Mode::RESET};
+    ASSERT_TRUE(peer.valid());
+    net::TcpStream stream{loopback_v4(), peer.port()};
+
+    std::optional<IoError> error;
+    auto task = [&stream, &error]() -> coro::Task<void> {
+        if (!co_await stream.ensure_connected()) {
+            co_return;
+        }
+        const std::array<std::uint8_t, 1> go{0};
+        if (!co_await stream.send_all(go)) {
+            co_return;
+        }
+        std::array<std::uint8_t, 16> buffer{};
+        const auto result = co_await stream.read_some(buffer);
+        if (!result) {
+            error = result.error();
+        }
+        co_return;
+    };
+    run_task(task());
+
+    ASSERT_TRUE(error.has_value());
+    EXPECT_EQ(*error, IoError::CONNECTION_FAILED);
 }
 
 TEST(TcpStreamPaths, connected_WhilePeerIsSilent_ReportsHealthy) {

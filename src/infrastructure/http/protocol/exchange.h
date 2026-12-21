@@ -70,7 +70,8 @@ struct RawResponse {
 /// all three must outlive the returned task (they do when the task is awaited
 /// inline, which is the only supported use).
 /// Failure: expected<RawResponse, Error>; a transport cancellation is
-/// `coro::Cancelled`; a peer close or socket error is CONNECTION_LOST.
+/// `coro::Cancelled`; a peer close mid-message or socket error is
+/// CONNECTION_LOST. A close-delimited body succeeds only at IoError::END_OF_STREAM.
 [[nodiscard]] coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, const WireRequest& request,
                                                                      const Limits& limits, std::string& pending);
 
