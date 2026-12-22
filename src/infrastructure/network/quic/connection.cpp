@@ -188,6 +188,19 @@ std::expected<void, IoError> OpenSslQuicConnection::open_and_prepare() {
     return {};
 }
 
+void OpenSslQuicConnection::drive_events() noexcept {
+    if (!conn_) {
+        return;
+    }
+    SSL_handle_events(conn_.get());
+    // Sibling streams parked in wait_for_io() or pump_io() must re-try their
+    // SSL_* call because SSL_handle_events() may have drained their datagrams.
+    notify_all_waiters();
+    if (pump_scope_ != nullptr) {
+        pump_scope_->cancel();
+    }
+}
+
 void OpenSslQuicConnection::notify_all_waiters() noexcept {
     // Move waiters out first so a notified coroutine cannot mutate while we iterate.
     auto waiters = std::move(io_waiters_);
@@ -230,82 +243,105 @@ void OpenSslQuicConnection::teardown_now() noexcept {
 }
 
 coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::pump_io() {
-    co_await coro::checkpoint();
     assert(conn_ != nullptr && fd_);
-    io_pump_active_ = true;
-    try {
-        SSL_handle_events(conn_.get());
+    // Inspect readiness and event timeout before calling SSL_handle_events():
+    // draining the UDP socket right before wait_readable() would consume data
+    // for the caller's stream and then sleep until the connection idle timeout.
+    const bool want_write = SSL_net_write_desired(conn_.get()) != 0;
+    const bool want_read = SSL_net_read_desired(conn_.get()) != 0;
+    timeval tv{};
+    int is_infinite = 0;
+    if (SSL_get_event_timeout(conn_.get(), &tv, &is_infinite) != 1) {
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    }
 
-        const bool want_write = SSL_net_write_desired(conn_.get()) != 0;
-        const bool want_read = SSL_net_read_desired(conn_.get()) != 0;
-        timeval tv{};
-        int is_infinite = 0;
-        if (SSL_get_event_timeout(conn_.get(), &tv, &is_infinite) != 1) {
-            io_pump_active_ = false;
-            notify_all_waiters();
-            co_return std::unexpected(IoError::CONNECTION_FAILED);
+    struct PumpScopeGuard {
+        OpenSslQuicConnection& self;
+
+        PumpScopeGuard(OpenSslQuicConnection& connection, coro::CancelScope& scope) noexcept : self(connection) {
+            self.pump_scope_ = &scope;
         }
 
-        if (is_infinite == 0) {
-            const auto timeout = std::chrono::seconds{tv.tv_sec} + std::chrono::microseconds{tv.tv_usec};
-            if (timeout <= std::chrono::microseconds::zero()) {
-                // Timer already due: process QUIC events and yield to the loop so
-                // sibling coroutines cannot be starved if the timer stays zero.
-                SSL_handle_events(conn_.get());
-                co_await coro::sleep_for(coro::Duration::zero());
-                io_pump_active_ = false;
-                notify_all_waiters();
-                co_return {};
+        PumpScopeGuard(const PumpScopeGuard&) = delete;
+        PumpScopeGuard& operator=(const PumpScopeGuard&) = delete;
+
+        ~PumpScopeGuard() noexcept { self.pump_scope_ = nullptr; }
+    };
+
+    const auto scoped =
+        co_await coro::with_cancel_scope([this, want_write, want_read, tv, is_infinite](
+                                             coro::CancelScope& scope) -> coro::Task<std::expected<void, IoError>> {
+            const PumpScopeGuard scope_guard{*this, scope};
+            if (is_infinite == 0) {
+                const auto timeout = std::chrono::seconds{tv.tv_sec} + std::chrono::microseconds{tv.tv_usec};
+                if (timeout <= std::chrono::microseconds::zero()) {
+                    // Timer already due: yield to the loop so sibling coroutines
+                    // cannot be starved if the timer stays zero.
+                    co_await coro::sleep_for(coro::Duration::zero());
+                    co_return std::expected<void, IoError>{};
+                }
+                if (want_write || want_read) {
+                    const auto outcome = co_await coro::with_timeout(
+                        timeout, [fd = fd_.get(), want_write]() { return wait_fd_direction(fd, want_write); });
+                    if (!outcome.timed_out && *outcome) {
+                        SPDLOG_DEBUG("QUIC fd wait failed: {}", outcome->message());
+                        co_return std::unexpected(IoError::CONNECTION_FAILED);
+                    }
+                    co_return std::expected<void, IoError>{};
+                }
+                co_await coro::sleep_for(timeout);
+                co_return std::expected<void, IoError>{};
             }
+
             if (want_write || want_read) {
-                const auto outcome = co_await coro::with_timeout(
-                    timeout, [fd = fd_.get(), want_write]() { return wait_fd_direction(fd, want_write); });
-                io_pump_active_ = false;
-                if (!outcome.timed_out && *outcome) {
-                    SPDLOG_DEBUG("QUIC fd wait failed: {}", outcome->message());
-                    notify_all_waiters();
+                const std::error_code wait = co_await wait_fd_direction(fd_.get(), want_write);
+                if (wait) {
+                    SPDLOG_DEBUG("QUIC fd wait failed: {}", wait.message());
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
                 }
-                SSL_handle_events(conn_.get());
-                notify_all_waiters();
-                co_return {};
+                co_return std::expected<void, IoError>{};
             }
-            co_await coro::sleep_for(timeout);
-            io_pump_active_ = false;
-            SSL_handle_events(conn_.get());
-            notify_all_waiters();
-            co_return {};
-        }
 
-        if (want_write || want_read) {
-            const std::error_code wait = co_await wait_fd_direction(fd_.get(), want_write);
-            io_pump_active_ = false;
-            if (wait) {
-                SPDLOG_DEBUG("QUIC fd wait failed: {}", wait.message());
-                notify_all_waiters();
-                co_return std::unexpected(IoError::CONNECTION_FAILED);
-            }
-            SSL_handle_events(conn_.get());
-            notify_all_waiters();
-            co_return {};
-        }
+            co_return std::unexpected(IoError::CONNECTION_FAILED);
+        });
 
-        io_pump_active_ = false;
-        notify_all_waiters();
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
-    } catch (const coro::Cancelled&) {
-        io_pump_active_ = false;
-        notify_all_waiters();
-        throw;
+    if (scoped.cancelled) {
+        // drive_events() already ran SSL_handle_events() and cancelled only this local pump scope.
+        co_return std::expected<void, IoError>{};
     }
+    if (!*scoped) {
+        co_return std::unexpected(scoped->error());
+    }
+    SSL_handle_events(conn_.get());
+    co_return std::expected<void, IoError>{};
 }
 
 coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::wait_for_io() {
-    co_await coro::checkpoint();
+    // Do not yield before becoming the pump or joining io_waiters_: a sibling
+    // pump completing during a yield could drain this stream's response without
+    // waking it.
     if (!conn_ || !fd_ || close_requested_) {
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
     if (!io_pump_active_) {
+        struct PumpGuard {
+            OpenSslQuicConnection& self;
+
+            explicit PumpGuard(OpenSslQuicConnection& connection) noexcept : self(connection) {
+                self.io_pump_active_ = true;
+            }
+
+            PumpGuard(const PumpGuard&) = delete;
+            PumpGuard& operator=(const PumpGuard&) = delete;
+
+            ~PumpGuard() noexcept {
+                self.pump_scope_ = nullptr;
+                self.io_pump_active_ = false;
+                self.notify_all_waiters();
+            }
+        };
+
+        const PumpGuard guard{*this};
         co_return co_await pump_io();
     }
 
@@ -389,7 +425,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
     ++active_streams_;
     SslPtr stream;
     try {
-        SSL_handle_events(conn_.get());
+        drive_events();
         stream.reset(SSL_new_stream(conn_.get(), 0));
         if (!stream) {
             if (logging::level_enabled(spdlog::level::debug)) {
@@ -492,7 +528,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
 #endif
-        SSL_handle_events(conn_.get());
+        drive_events();
 
         // Read the complete response stream until the peer sends FIN.
         std::vector<std::uint8_t> response;
@@ -514,7 +550,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
                     const SSL_STREAM_RESET_ARGS reset_args{.quic_error_code = DOQ_REQUEST_CANCELLED};
                     [[maybe_unused]] const int reset_ok =
                         SSL_stream_reset(stream.get(), &reset_args, sizeof(reset_args));
-                    SSL_handle_events(conn_.get());
+                    drive_events();
                     stream.reset();
                     finish_stream();
                     co_return std::unexpected(IoError::RESPONSE_TOO_LARGE);
@@ -550,7 +586,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> OpenSslQuicConnect
             // RFC 9250 §4.3.1: cancel only this stream so concurrent queries keep running.
             const SSL_STREAM_RESET_ARGS reset_args{.quic_error_code = DOQ_REQUEST_CANCELLED};
             [[maybe_unused]] const int reset_ok = SSL_stream_reset(stream.get(), &reset_args, sizeof(reset_args));
-            SSL_handle_events(conn_.get());
+            drive_events();
         }
         stream.reset();
         finish_stream();

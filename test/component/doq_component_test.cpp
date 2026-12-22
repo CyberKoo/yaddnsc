@@ -234,7 +234,7 @@ public:
 
     [[nodiscard]] int connection_count() const noexcept { return connection_count_.load(); }
 
-    [[nodiscard]] int stream_count() const noexcept { return stream_count_.load(); }
+    [[nodiscard]] int stream_count() const noexcept { return stream_count_.load(std::memory_order_acquire); }
 
 private:
     struct PendingStream {
@@ -274,11 +274,12 @@ private:
                     if (!it->read_done) {
                         std::array<std::uint8_t, 4096> buf{};
                         std::size_t n = 0;
-                        while (SSL_read_ex(it->stream.get(), buf.data(), buf.size(), &n) == 1 && n > 0) {
+                        int last_ok = 0;
+                        while ((last_ok = SSL_read_ex(it->stream.get(), buf.data(), buf.size(), &n)) == 1 && n > 0) {
                             it->request.insert(it->request.end(), buf.begin(),
                                                buf.begin() + static_cast<std::ptrdiff_t>(n));
                         }
-                        if (SSL_get_error(it->stream.get(), 0) == SSL_ERROR_ZERO_RETURN) {
+                        if (SSL_get_error(it->stream.get(), last_ok) == SSL_ERROR_ZERO_RETURN) {
                             it->read_done = true;
                         }
                     }
@@ -291,9 +292,16 @@ private:
                                 const auto resp = build_a_response(query, answer_ip_);
                                 if (const auto framed = dns::frame_message(resp)) {
                                     std::size_t written = 0;
-                                    (void) SSL_write_ex(it->stream.get(), framed->data(), framed->size(), &written);
-                                    (void) SSL_stream_conclude(it->stream.get(), 0);
-                                    stream_count_.fetch_add(1);
+                                    const int write_ok =
+                                        SSL_write_ex(it->stream.get(), framed->data(), framed->size(), &written);
+                                    if (write_ok == 1 && written == framed->size()) {
+                                        // Publish the count before sending FIN so the client cannot
+                                        // finish reading the response before stream_count() reflects it.
+                                        stream_count_.fetch_add(1, std::memory_order_release);
+                                        if (SSL_stream_conclude(it->stream.get(), 0) != 1) {
+                                            stream_count_.fetch_sub(1, std::memory_order_release);
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -26,6 +26,10 @@
 
 #include "config_cmake.h"
 
+namespace coro {
+class CancelScope;
+}  // namespace coro
+
 namespace net {
 
 class QuicContext;
@@ -78,6 +82,7 @@ private:
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_for_io();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> pump_io();
+    void drive_events() noexcept;
     void notify_all_waiters() noexcept;
     void finish_stream() noexcept;
     void teardown_now() noexcept;
@@ -98,6 +103,7 @@ private:
     std::size_t active_streams_{0};
     bool close_requested_{false};
     bool io_pump_active_{false};
+    coro::CancelScope* pump_scope_{nullptr};
     std::vector<coro::Notification*> io_waiters_;
 };
 
