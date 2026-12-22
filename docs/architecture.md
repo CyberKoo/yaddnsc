@@ -14,10 +14,10 @@ with the coroutine runtime and the domain as independent bases that depend on no
 - `src/application/`: the use cases, and the ports through which they reach external capabilities. Each capability has a contract header under `ports/`; port headers carry contracts and value types, not formatting or call-site conveniences. Application code names domain types, the public coroutine API and the injected ports — concrete implementations, third-party libraries and the dynamic loader are reached only from the layers below.
 - `src/coro/`: the coroutine runtime, a base module beside the domain. See [concurrency.md](concurrency.md) and [coroutine.md](coroutine.md).
 - `src/infrastructure/`: the implementations of external capabilities —network, HTTP, DNS, IP sources, the plugin host, configuration, logging —each behind the port it serves. A lower module offers its capability upward through injection and never includes a concrete sibling; adapters bind ports to implementations.
-- `src/cli/`: argument parsing and output presentation. It normalizes argv into semantic application requests (choosing between the daemon request and the diagnostic request union) without entering composition or daemon modules. User-facing output is presentation, not logging. Presenters consume structured views and do not parse configuration or reach infrastructure; composition owns those translations.
+- `src/cli/`: argument parsing and output presentation. It normalizes argv into semantic application requests (choosing between the daemon request and the diagnostic request union) and a separate process-wide logging override without entering composition or daemon modules. User-facing output is presentation, not logging. Presenters consume structured views and do not parse configuration or reach infrastructure; composition owns those translations.
 - `src/composition/shared/`: dependency-assembly recipes and process resources shared by daemon and one-shot diagnostics, with no command-line or process-mode dependency.
 - `src/composition/diagnostics/`: one-shot diagnostic execution. The runner exposes one entry point over the semantic diagnostic request union and owns logging, presentation error boundaries and internal dispatch to grouped handlers.
-- `src/daemon/`: the long-running process mode. It consumes the semantic daemon request and owns stop signals, the update loop and their lifetimes without depending on the CLI or the one-shot diagnostic execution path.
+- `src/daemon/`: the long-running process mode. It consumes the semantic daemon request and the process-wide logging override, and owns stop signals, the update loop and their lifetimes without depending on the CLI or the one-shot diagnostic execution path.
 - `src/main.cpp`: the executable entry and process-mode selector. It routes the parsed top-level mode to either the daemon entry or the one-shot diagnostic runner.
 - `src/support/` and `include/yaddnsc/`: shared utilities and the public surface (the plugin SDK). Utilities have a single implementation site; plugins reach them only through SDK re-exports.
 - `driver/`: bundled provider plugins, built against the public SDK only.
@@ -36,6 +36,8 @@ Each layer has exactly one designated diagnostic entry point. The requirement be
 | CLI / composition / daemon | the same backend for host diagnostics; user-facing output is presentation |
 
 The Host Services adapter translates C ABI log records into the internal contract, so changing the internal logging contract touches the host adapters, never the C ABI.
+
+The executable passes the root-level `--log-level` or `--debug` override separately to the selected daemon or diagnostic runner. Command requests do not carry the global logging override, so the same option applies to every process mode; the one exception is quiet configuration validation (`config test -q`), which suppresses diagnostic logging regardless of the requested global level.
 
 ## Manual boundary review
 

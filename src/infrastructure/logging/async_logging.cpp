@@ -59,7 +59,7 @@ void initialize() {
     async->flush_on(existing->flush_level());
 
     // set_default_logger also registers it under the same name, so later
-    // global spdlog::set_level/set_pattern calls (run -d, config test -q) reach
+    // global spdlog::set_level/set_pattern calls (-d run, config test -q) reach
     // it, and the pattern below applies.
     spdlog::set_default_logger(std::move(async));
     spdlog::set_pattern(std::string{YADDNSC_LOGGING_PATTERN});

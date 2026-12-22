@@ -23,14 +23,14 @@ TEST(CliCompletionTest, ScriptsCoverEveryCommandAndAlias) {
         {"zsh/_yaddnsc",
          {"'run:Run the DDNS client'", "'driver:Manage DDNS driver modules'", "'interface:Query network interfaces'",
           "'dns:DNS lookup and diagnostics'", "'config:Configuration management'", "'info:Show build configuration'",
-          "interface|if|net)", "resolve|r)", "show|s)", "test|t)", "--type", "--debug", "--quiet", "--config",
-          "--version"}},
+          "interface|if|net)", "resolve|r)", "show|s)", "test|t)", "--type", "--debug", "--log-level", "--quiet",
+          "--config", "--version"}},
         {"bash/yaddnsc",
          {"run driver interface dns config info", "interface|if|net)", "resolve|resolver|show|test|r|s|t", "--config",
-          "--debug", "--quiet", "--type", "-v"}},
+          "--debug", "--log-level", "--quiet", "--type", "-v"}},
         {"fish/yaddnsc.fish",
          {"__fish_seen_subcommand_from run driver interface if net dns config info", "resolve r", "show s", "test t",
-          "-l config", "-l debug", "-l quiet", "-l type", "-l version"}},
+          "-l config", "-l debug", "-l log-level", "-l quiet", "-l type", "-l version"}},
     };
 
     for (const auto& [script, patterns] : expectations) {

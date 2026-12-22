@@ -28,7 +28,6 @@
 #include "infrastructure/ip_source/adapter.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/logging/async_logging.h"
-#include "infrastructure/logging/level_mapping.h"
 #include "infrastructure/logging/spdlog_logger.h"
 #include "infrastructure/plugin/driver_gateway.h"
 #include "support/exception.h"
@@ -47,13 +46,6 @@ int run_exit_code(const app::MainLoopOutcome outcome) noexcept {
 }  // namespace Daemon::internal
 
 namespace {
-
-[[nodiscard]] std::optional<spdlog::level::level_enum> daemon_log_level(const app::DaemonRequest& request) noexcept {
-    if (request.log_level.has_value()) {
-        return logging::to_spdlog_level(*request.log_level);
-    }
-    return std::nullopt;
-}
 
 int execute(const app::DaemonRequest& request, const coro::StopSignals& signals) {
     try {
@@ -115,11 +107,10 @@ int execute(const app::DaemonRequest& request, const coro::StopSignals& signals)
 
 }  // namespace
 
-int Daemon::run(const app::DaemonRequest& request) {
+int Daemon::run(const app::DaemonRequest& request, const std::optional<app::LogLevel> log_level) {
     try {
         coro::StopSignals signals;
-        return Composition::internal::with_logging(daemon_log_level(request),
-                                                   [&] { return execute(request, signals); });
+        return Composition::internal::with_logging(log_level, [&] { return execute(request, signals); });
     } catch (const std::exception& error) {
         SPDLOG_CRITICAL("Unhandled exception. Error: {}", error.what());
         logging::shutdown();

@@ -4,17 +4,9 @@
 #include <source_location>
 #include <string_view>
 
-namespace app {
+#include "application/ports/log_level.h"
 
-/// Log severity levels, ordered by verbosity (trace is the most verbose).
-enum class LogLevel {
-    TRACE,
-    DEBUG,
-    INFO,
-    WARN,
-    ERROR,
-    CRITICAL,
-};
+namespace app {
 
 /// LoggerPort — thin, thread-safe log facade port for the application layer and
 /// Host Services.

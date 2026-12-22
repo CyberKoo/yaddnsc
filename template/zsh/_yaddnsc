@@ -25,6 +25,8 @@ _yaddnsc() {
 
   _arguments -C \
     '(-v --version)'{-v,--version}'[Print version information]' \
+    '(-d --debug)'{-d,--debug}'[Enable verbose (debug) logging]' \
+    '--log-level[Set process-wide log level]:level:(error warn info debug trace)' \
     '(-): :->command' \
     '(-)*:: :->option-or-argument'
 
@@ -51,9 +53,7 @@ _yaddnsc() {
 (( $+functions[_yaddnsc_run] )) ||
 _yaddnsc_run() {
   _arguments \
-    '(-c --config)'{-c,--config}'[Path to configuration file]:config file:_files' \
-    '(-d --debug)'{-d,--debug}'[Enable verbose (debug) logging]' \
-    '--log-level[Set log level]:level:(error warn info debug trace)'
+    '(-c --config)'{-c,--config}'[Path to configuration file]:config file:_files'
 }
 
 # ── Subcommand: driver ──────────────────────────────────────────────────────

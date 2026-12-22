@@ -11,6 +11,10 @@ _yaddnsc()
 
     # Handle option arguments right after the option flag
     case $prev in
+        --log-level)
+            COMPREPLY=($(compgen -W 'error warn info debug trace' -- "$cur"))
+            return
+            ;;
         -c|--config)
             _filedir
             return
@@ -47,13 +51,13 @@ _yaddnsc()
     case $level in
         0)
             # Top level — suggest subcommands and global options
-            COMPREPLY=($(compgen -W 'run driver interface dns config info -v --version' -- "$cur"))
+            COMPREPLY=($(compgen -W 'run driver interface dns config info -v --version -d --debug --log-level' -- "$cur"))
             ;;
         1)
             # Within a top-level subcommand
             case ${args[0]} in
                 run)
-                    COMPREPLY=($(compgen -W '-c --config -d --debug --log-level' -- "$cur"))
+                    COMPREPLY=($(compgen -W '-c --config' -- "$cur"))
                     ;;
                 driver)
                     COMPREPLY=($(compgen -W 'list info' -- "$cur"))

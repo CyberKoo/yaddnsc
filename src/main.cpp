@@ -7,12 +7,13 @@
 
 int main(int argc, char* argv[]) {
     const auto parsed = Cli::parse(argc, argv);
-    if (!parsed.command.has_value()) {
-        return parsed.exit_code;
+    if (const auto* exit = std::get_if<Cli::EarlyExit>(&parsed)) {
+        return exit->code;
     }
 
-    if (const auto* daemon = std::get_if<app::DaemonRequest>(&*parsed.command)) {
-        return Daemon::run(*daemon);
+    const auto& invocation = std::get<Cli::Invocation>(parsed);
+    if (const auto* daemon = std::get_if<app::DaemonRequest>(&invocation.command)) {
+        return Daemon::run(*daemon, invocation.log_level);
     }
-    return Composition::run_diagnostic(std::get<app::DiagnosticRequest>(*parsed.command));
+    return Composition::run_diagnostic(std::get<app::DiagnosticRequest>(invocation.command), invocation.log_level);
 }

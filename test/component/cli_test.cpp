@@ -111,6 +111,22 @@ private:
     std::ostringstream stream_;
     std::shared_ptr<spdlog::logger> previous_;
 };
+
+/// Temporarily pin the process-wide spdlog level and restore it on exit.
+class LogLevelBaseline {
+public:
+    explicit LogLevelBaseline(const spdlog::level::level_enum level) : previous_(spdlog::get_level()) {
+        spdlog::set_level(level);
+    }
+
+    ~LogLevelBaseline() { spdlog::set_level(previous_); }
+
+    LogLevelBaseline(const LogLevelBaseline&) = delete;
+    LogLevelBaseline& operator=(const LogLevelBaseline&) = delete;
+
+private:
+    spdlog::level::level_enum previous_;
+};
 }  // namespace
 
 // ===========================================================================
@@ -253,9 +269,12 @@ TEST(CliConfigTest, RunTest_Quiet_PrintsNothingAndPreservesLogLevel) {
     TempConfigFile cfg(config_with_simple_driver());
 
     const auto previous_level = spdlog::get_level();
+    LoggerCapture logs;
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}), EXIT_SUCCESS);
+    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}, app::LogLevel::TRACE),
+              EXIT_SUCCESS);
     EXPECT_EQ(capture.str(), "");
+    EXPECT_EQ(logs.str(), "");
     EXPECT_EQ(spdlog::get_level(), previous_level);
 }
 
@@ -265,6 +284,16 @@ TEST(CliConfigTest, RunTest_QuietFailure_RestoresLogLevel) {
     TempConfigFile cfg("{");
     EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}), EXIT_FAILURE);
     EXPECT_EQ(spdlog::get_level(), previous_level);
+}
+
+TEST(CliConfigTest, RunTest_GlobalLogLevel_EnablesDebugLogging) {
+    const LogLevelBaseline baseline{spdlog::level::info};
+    LoggerCapture logs;
+    StdoutCapture capture;
+
+    EXPECT_EQ(Composition::run_diagnostic(app::InfoRequest{}, app::LogLevel::DEBUG), EXIT_SUCCESS);
+    EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
+    EXPECT_NE(logs.str().find("Log level set to debug"), std::string::npos);
 }
 
 TEST(CliConfigTest, RunTest_EmptyDriverDir_ReturnsFailure) {
@@ -347,17 +376,29 @@ TEST(CliConfigTest, RunTest_DriverNotLoaded_ReturnsFailure) {
 // parse → dispatch round trip: the wiring from argv to exit code.
 TEST(CliConfigTest, ParseThenRun_TestQuietAlias_ReturnsZero) {
     TempConfigFile cfg(config_with_simple_driver());
-    auto parsed = parse({"yaddnsc", "config", "t", "-q", "-c", cfg.path()});
-    ASSERT_TRUE(parsed.command.has_value());
+    const auto parsed = parse({"yaddnsc", "config", "t", "-q", "-c", cfg.path()});
+    const auto* invocation = std::get_if<Cli::Invocation>(&parsed);
+    ASSERT_NE(invocation, nullptr);
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(std::get<app::DiagnosticRequest>(*parsed.command)), EXIT_SUCCESS);
+    EXPECT_EQ(Composition::run_diagnostic(std::get<app::DiagnosticRequest>(invocation->command), invocation->log_level),
+              EXIT_SUCCESS);
     EXPECT_EQ(capture.str(), "");
 }
 
 // ===========================================================================
 //  Daemon::run — startup
 // ===========================================================================
+
+TEST(CliRunTest, Run_GlobalLogLevel_EnablesDebugLogging) {
+    const LogLevelBaseline baseline{spdlog::level::info};
+    TempConfigFile cfg{"{"};
+    LoggerCapture logs;
+
+    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}, app::LogLevel::DEBUG), EXIT_FAILURE);
+    EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
+    EXPECT_NE(logs.str().find("Log level set to debug"), std::string::npos);
+}
 
 TEST(CliRunTest, Run_EmptyCustomResolverFailsBeforeDriverLoading) {
     // Same guarantee as config test, on the run path: static resolver

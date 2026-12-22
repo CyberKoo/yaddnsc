@@ -161,11 +161,11 @@ yaddnsc run
 yaddnsc run
 
 # 指定配置文件并开启调试日志
-yaddnsc run -c /etc/yaddnsc/config.json -d
+yaddnsc -d run -c /etc/yaddnsc/config.json
 
-# 显式设置日志级别（优先于 -d）；trace 级别需要以
+# 显式设置进程级日志级别（优先于 -d）；trace 级别需要以
 # -DYADDNSC_ENABLE_TRACE=ON 构建
-yaddnsc run --log-level=trace
+yaddnsc --log-level=trace run
 
 # 校验配置；-q 抑制成功提示
 yaddnsc config test -q
@@ -181,12 +181,17 @@ yaddnsc dns resolver
 # 执行一次性的 DNS 查询
 yaddnsc dns resolve <hostname> --type A
 
+# 进程级日志选项同样适用于诊断命令
+yaddnsc --log-level=debug dns resolve <hostname> --type A
+
 # 输出构建信息或版本号
 yaddnsc info
 yaddnsc --version
 ```
 
 `-c/--config` 选项定义在具体命令上（`run`、`config test`、`config show`、`driver list`、`driver info`、`dns resolve`、`dns resolver`），因此须置于命令名之后。`interface` 子命令与 `info` 不读取配置文件。
+
+`-d/--debug` 与 `--log-level` 是全局选项，须置于子命令之前。同时指定时，`--log-level` 优先于 `-d`。即使指定了上述选项，`config test -q` 仍会抑制日志输出。
 
 命令执行失败时以非零状态退出。`dns resolve` 例外：查询失败仅在输出中报告，退出状态仍为 0；仅用法错误返回非零状态。
 

@@ -161,11 +161,11 @@ Except for Route 53, every bundled driver updates an existing record; create the
 yaddnsc run
 
 # Specify a configuration file and enable debug logging
-yaddnsc run -c /etc/yaddnsc/config.json -d
+yaddnsc -d run -c /etc/yaddnsc/config.json
 
-# Set the log level explicitly (overrides -d); trace requires a build with
+# Set the process-wide log level explicitly (overrides -d); trace requires a build with
 # -DYADDNSC_ENABLE_TRACE=ON
-yaddnsc run --log-level=trace
+yaddnsc --log-level=trace run
 
 # Validate a configuration; -q suppresses the success message
 yaddnsc config test -q
@@ -181,12 +181,17 @@ yaddnsc dns resolver
 # Perform a one-off DNS lookup
 yaddnsc dns resolve <hostname> --type A
 
+# Process-wide logging also applies to diagnostic commands
+yaddnsc --log-level=debug dns resolve <hostname> --type A
+
 # Print build information or version
 yaddnsc info
 yaddnsc --version
 ```
 
 The `-c/--config` option is defined on the individual commands (`run`, `config test`, `config show`, `driver list`, `driver info`, `dns resolve`, `dns resolver`) and therefore follows the command name. The `interface` commands and `info` do not read a configuration file.
+
+`-d/--debug` and `--log-level` are global options and must precede the subcommand. `--log-level` takes precedence over `-d` when both are present. `config test -q` still suppresses logging even when either option is passed.
 
 Commands exit with a non-zero status on failure. One exception applies: `dns resolve` reports a failed lookup in its output but still exits with status 0; only usage errors produce a non-zero exit status.
 

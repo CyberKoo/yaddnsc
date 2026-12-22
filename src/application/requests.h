@@ -1,12 +1,10 @@
 #ifndef YADDNSC_APPLICATION_REQUESTS_H
 #define YADDNSC_APPLICATION_REQUESTS_H
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
 
-#include "application/ports/log.h"
 #include "domain/dns/record_kind.h"
 
 namespace app {
@@ -18,7 +16,6 @@ inline constexpr std::string_view DEFAULT_CONFIG_PATH = "config.json";
 /// option spelling and conversion into this value; the daemon never sees CLI types.
 struct DaemonRequest {
     std::string config_path{DEFAULT_CONFIG_PATH};
-    std::optional<LogLevel> log_level{};
 };
 
 /// Semantic inputs for one-shot diagnostic use cases. The CLI adapter owns argv,
@@ -54,6 +51,7 @@ struct ConfigShowRequest {
 
 struct ConfigTestRequest {
     std::string config_path{DEFAULT_CONFIG_PATH};
+    /// Suppresses success output and diagnostic logging (even with a global log-level override).
     bool quiet{false};
 };
 

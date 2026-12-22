@@ -6,6 +6,10 @@
 
 # ── Global flags ────────────────────────────────────────────────────────────
 complete -c yaddnsc -s v -l version -d "Print version information"
+complete -c yaddnsc -n "not __fish_seen_subcommand_from run driver interface if net dns config info" \
+    -s d -l debug -d "Enable verbose (debug) logging"
+complete -c yaddnsc -n "not __fish_seen_subcommand_from run driver interface if net dns config info" \
+    -l log-level -d "Set process-wide log level" -r -f -a "error warn info debug trace"
 
 # ── Top-level subcommands ───────────────────────────────────────────────────
 complete -c yaddnsc -n "not __fish_seen_subcommand_from run driver interface if net dns config info" \
@@ -24,10 +28,6 @@ complete -c yaddnsc -n "not __fish_seen_subcommand_from run driver interface if 
 # ── run ─────────────────────────────────────────────────────────────────────
 complete -c yaddnsc -n "__fish_seen_subcommand_from run" -s c -l config \
     -d "Path to configuration file" -r -F
-complete -c yaddnsc -n "__fish_seen_subcommand_from run" -s d -l debug \
-    -d "Enable verbose (debug) logging"
-complete -c yaddnsc -n "__fish_seen_subcommand_from run" -l log-level \
-    -d "Set log level" -r -a "error warn info debug trace"
 
 # ── driver ──────────────────────────────────────────────────────────────────
 complete -c yaddnsc -n "__fish_seen_subcommand_from driver; and not __fish_seen_subcommand_from list info" \

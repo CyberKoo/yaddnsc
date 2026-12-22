@@ -4,8 +4,6 @@
 #include <optional>
 #include <variant>
 
-#include <spdlog/spdlog.h>
-
 #include "application/requests.h"
 #include "cli/presenter.h"
 #include "composition/diagnostics/commands.h"
@@ -19,14 +17,6 @@ template<typename... Fs>
 struct Overloaded : Fs... {
     using Fs::operator()...;
 };
-
-[[nodiscard]] std::optional<spdlog::level::level_enum> diagnostic_log_level(
-    const app::DiagnosticRequest& request) noexcept {
-    if (const auto* test = std::get_if<app::ConfigTestRequest>(&request); test != nullptr && test->quiet) {
-        return spdlog::level::off;
-    }
-    return std::nullopt;
-}
 
 [[nodiscard]] int dispatch(const app::DiagnosticRequest& request) {
     return std::visit(Overloaded{
@@ -45,12 +35,16 @@ struct Overloaded : Fs... {
 
 }  // namespace
 
-int Composition::run_diagnostic(const app::DiagnosticRequest& request) {
-    return Composition::internal::with_logging(diagnostic_log_level(request), [&] {
+int Composition::run_diagnostic(const app::DiagnosticRequest& request, const std::optional<app::LogLevel> log_level) {
+    const auto run_action = [&] {
         try {
             return dispatch(request);
         } catch (const std::exception& error) {
             return Cli::present_error(error);
         }
-    });
+    };
+    if (const auto* test = std::get_if<app::ConfigTestRequest>(&request); test != nullptr && test->quiet) {
+        return Composition::internal::with_logging_off(run_action);
+    }
+    return Composition::internal::with_logging(log_level, run_action);
 }

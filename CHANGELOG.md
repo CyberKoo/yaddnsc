@@ -4,6 +4,10 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 
 ## [Unreleased]
 
+### Breaking
+
+- `-d`/`--debug` and `--log-level` are now global options that must precede the subcommand (for example `yaddnsc -d run` or `yaddnsc --log-level=debug dns resolve <hostname>`). Invocations placing them after a subcommand, such as `yaddnsc run -d` or `yaddnsc run --log-level=...`, are now rejected; update existing scripts and service units accordingly.
+
 ### Added
 
 - DNS-over-QUIC (`quic://`, RFC 9250) resolver support, automatically enabled when built against OpenSSL 3.2 or later with QUIC enabled.

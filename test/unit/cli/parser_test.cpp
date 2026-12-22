@@ -7,7 +7,6 @@
 
 #include <array>
 #include <cstdlib>
-#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +18,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <unistd.h>
 
+#include "application/ports/log_level.h"
 #include "application/requests.h"
 #include "cli/command.h"
 #include "fixtures/cli_test_support.h"
@@ -39,13 +39,22 @@ template<typename Request>
     return diagnostic != nullptr && std::holds_alternative<Request>(*diagnostic);
 }
 
+[[nodiscard]] const Cli::Invocation* as_invocation(const Cli::ParseResult& result) {
+    return std::get_if<Cli::Invocation>(&result);
+}
+
+[[nodiscard]] const Cli::EarlyExit* as_exit(const Cli::ParseResult& result) {
+    return std::get_if<Cli::EarlyExit>(&result);
+}
+
 }  // namespace
 
 TEST(CliParseTest, NoArgs_ReturnsFailureWithoutCommand) {
     const auto result = parse({"yaddnsc"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 // The no-subcommand fallback has no presenter entry of its own: it hands the
@@ -55,63 +64,71 @@ TEST(CliParseTest, NoArgs_PrintsThePresentersErrorLine) {
     StreamCapture err{STDERR_FILENO};
     const auto result = parse({"yaddnsc"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_EQ(result.exit_code, EXIT_FAILURE);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_EQ(exit->code, EXIT_FAILURE);
     EXPECT_EQ(err.str(), "Error: no subcommand specified. Use --help to see available commands.\n");
 }
 
 TEST(CliParseTest, VersionFlag_ExitsZero) {
     const auto result = parse({"yaddnsc", "--version"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_EQ(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_EQ(exit->code, 0);
 }
 
 TEST(CliParseTest, ShortVersionFlag_ExitsZero) {
     const auto result = parse({"yaddnsc", "-v"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_EQ(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_EQ(exit->code, 0);
 }
 
 TEST(CliParseTest, HelpFlag_ExitsZero) {
     const auto result = parse({"yaddnsc", "--help"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_EQ(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_EQ(exit->code, 0);
 }
 
 TEST(CliParseTest, UnknownSubcommand_Fails) {
     const auto result = parse({"yaddnsc", "frobnicate"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 TEST(CliParseTest, Run_DefaultConfig) {
     const auto result = parse({"yaddnsc", "run"});
 
-    ASSERT_TRUE(result.command.has_value());
-    const auto& cmd = std::get<app::DaemonRequest>(*result.command);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    const auto& cmd = std::get<app::DaemonRequest>(invocation->command);
     EXPECT_EQ(cmd.config_path, "config.json");
-    EXPECT_FALSE(cmd.log_level.has_value());
+    EXPECT_FALSE(invocation->log_level.has_value());
 }
 
-TEST(CliParseTest, Run_DebugFlag) {
-    const auto result = parse({"yaddnsc", "run", "-d"});
+TEST(CliParseTest, GlobalDebugFlag_SetsProcessLogLevel) {
+    const auto result = parse({"yaddnsc", "-d", "run"});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_EQ(std::get<app::DaemonRequest>(*result.command).log_level, app::LogLevel::DEBUG);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_EQ(invocation->log_level, app::LogLevel::DEBUG);
 }
 
-TEST(CliParseTest, Run_LongDebugFlag) {
-    const auto result = parse({"yaddnsc", "run", "--debug"});
+TEST(CliParseTest, GlobalLongDebugFlag_SetsProcessLogLevel) {
+    const auto result = parse({"yaddnsc", "--debug", "run"});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_EQ(std::get<app::DaemonRequest>(*result.command).log_level, app::LogLevel::DEBUG);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_EQ(invocation->log_level, app::LogLevel::DEBUG);
 }
 
-TEST(CliParseTest, Run_LogLevelVocabulary_IsNormalizedAtTheBoundary) {
+TEST(CliParseTest, GlobalLogLevelVocabulary_IsNormalizedAtTheBoundary) {
     const std::array<std::pair<std::string_view, app::LogLevel>, 5> cases{{
         {"error", app::LogLevel::ERROR},
         {"warn", app::LogLevel::WARN},
@@ -122,75 +139,124 @@ TEST(CliParseTest, Run_LogLevelVocabulary_IsNormalizedAtTheBoundary) {
 
     for (const auto& [token, expected] : cases) {
         SCOPED_TRACE(token);
-        const auto result = parse({"yaddnsc", "run", "--log-level", std::string(token)});
-        ASSERT_TRUE(result.command.has_value());
-        const auto& request = std::get<app::DaemonRequest>(*result.command);
-        ASSERT_TRUE(request.log_level.has_value());
-        EXPECT_EQ(*request.log_level, expected);
+        const auto result = parse({"yaddnsc", "--log-level", std::string(token), "run"});
+        const auto* invocation = as_invocation(result);
+        ASSERT_NE(invocation, nullptr);
+        ASSERT_TRUE(invocation->log_level.has_value());
+        EXPECT_EQ(*invocation->log_level, expected);
     }
 }
 
-TEST(CliParseTest, Run_LogLevelRejectsCriticalAndMixedCase) {
+TEST(CliParseTest, GlobalLogLevelRejectsCriticalAndMixedCase) {
     for (const auto token : {"critical", "CRITICAL", "DEBUG", "Debug", "Trace"}) {
         SCOPED_TRACE(token);
-        const auto result = parse({"yaddnsc", "run", "--log-level", token});
+        const auto result = parse({"yaddnsc", "--log-level", token, "run"});
 
-        EXPECT_FALSE(result.command.has_value());
-        EXPECT_NE(result.exit_code, 0);
+        const auto* exit = as_exit(result);
+        ASSERT_NE(exit, nullptr);
+        EXPECT_NE(exit->code, 0);
     }
 }
 
-TEST(CliParseTest, Run_LogLevelOverridesDebug) {
-    const auto result = parse({"yaddnsc", "run", "-d", "--log-level", "warn"});
+TEST(CliParseTest, GlobalLogLevelOverridesDebug) {
+    const std::array<std::vector<std::string>, 2> cases{{
+        {"yaddnsc", "-d", "--log-level", "warn", "run"},
+        {"yaddnsc", "--log-level", "warn", "-d", "run"},
+    }};
 
-    ASSERT_TRUE(result.command.has_value());
-    const auto& request = std::get<app::DaemonRequest>(*result.command);
-    ASSERT_TRUE(request.log_level.has_value());
-    EXPECT_EQ(*request.log_level, app::LogLevel::WARN);
+    for (const auto& args : cases) {
+        const auto result = parse(args);
+        const auto* invocation = as_invocation(result);
+        ASSERT_NE(invocation, nullptr);
+        ASSERT_TRUE(invocation->log_level.has_value());
+        EXPECT_EQ(*invocation->log_level, app::LogLevel::WARN);
+    }
+}
+
+TEST(CliParseTest, GlobalDebugFlag_AppliesToDiagnosticCommand) {
+    for (const auto flag : {"-d", "--debug"}) {
+        SCOPED_TRACE(flag);
+        const auto result = parse({"yaddnsc", flag, "dns", "resolve", "example.com"});
+
+        const auto* invocation = as_invocation(result);
+        ASSERT_NE(invocation, nullptr);
+        ASSERT_TRUE(holds_diagnostic<app::DnsResolveRequest>(invocation->command));
+        EXPECT_EQ(invocation->log_level, app::LogLevel::DEBUG);
+    }
+}
+
+TEST(CliParseTest, GlobalLogLevel_AppliesToDiagnosticCommand) {
+    const auto result = parse({"yaddnsc", "--log-level=trace", "dns", "resolve", "example.com"});
+
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    ASSERT_TRUE(holds_diagnostic<app::DnsResolveRequest>(invocation->command));
+    EXPECT_EQ(invocation->log_level, app::LogLevel::TRACE);
+}
+
+TEST(CliParseTest, GlobalLoggingOptions_AfterSubcommand_Fail) {
+    const std::array<std::vector<std::string>, 3> cases{{
+        {"yaddnsc", "run", "-d"},
+        {"yaddnsc", "run", "--log-level=debug"},
+        {"yaddnsc", "dns", "resolve", "example.com", "--log-level=trace"},
+    }};
+
+    for (const auto& args : cases) {
+        const auto result = parse(args);
+        const auto* exit = as_exit(result);
+        ASSERT_NE(exit, nullptr);
+        EXPECT_NE(exit->code, 0);
+    }
 }
 
 TEST(CliParseTest, Run_WithConfigPath) {
     TempConfigFile cfg{std::string(Fixtures::MINIMAL_CONFIG)};
     const auto result = parse({"yaddnsc", "run", "-c", cfg.path()});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_EQ(std::get<app::DaemonRequest>(*result.command).config_path, cfg.path());
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_EQ(std::get<app::DaemonRequest>(invocation->command).config_path, cfg.path());
 }
 
 TEST(CliParseTest, Run_NonExistentConfig_Fails) {
     const auto result = parse({"yaddnsc", "run", "-c", "/nonexistent/yaddnsc_config.json"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 TEST(CliParseTest, Dns_WithoutSubcommand_Fails) {
     const auto result = parse({"yaddnsc", "dns"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 TEST(CliParseTest, Driver_WithoutSubcommand_Fails) {
     const auto result = parse({"yaddnsc", "driver"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 TEST(CliParseTest, DriverList_Parses) {
     TempConfigFile cfg{std::string(Fixtures::MINIMAL_CONFIG)};
     const auto result = parse({"yaddnsc", "driver", "list", "-c", cfg.path()});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_EQ(get_diagnostic<app::DriverListRequest>(*result.command).config_path, cfg.path());
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_EQ(get_diagnostic<app::DriverListRequest>(invocation->command).config_path, cfg.path());
 }
 
 TEST(CliParseTest, DriverInfo_ParsesName) {
     const auto result = parse({"yaddnsc", "driver", "info", "cloudflare"});
 
-    ASSERT_TRUE(result.command.has_value());
-    const auto& cmd = get_diagnostic<app::DriverInfoRequest>(*result.command);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    const auto& cmd = get_diagnostic<app::DriverInfoRequest>(invocation->command);
     EXPECT_EQ(cmd.name, "cloudflare");
     EXPECT_EQ(cmd.config_path, "config.json");
 }
@@ -198,30 +264,34 @@ TEST(CliParseTest, DriverInfo_ParsesName) {
 TEST(CliParseTest, DriverInfo_RequiresName) {
     const auto result = parse({"yaddnsc", "driver", "info"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 TEST(CliParseTest, InterfaceAliases_ParseToSameCommand) {
     for (const auto& alias : {"interface", "if", "net"}) {
         const auto result = parse({"yaddnsc", alias, "list"});
-        ASSERT_TRUE(result.command.has_value()) << "alias: " << alias;
-        EXPECT_TRUE(holds_diagnostic<app::InterfaceListRequest>(*result.command)) << "alias: " << alias;
+        const auto* invocation = as_invocation(result);
+        ASSERT_NE(invocation, nullptr) << "alias: " << alias;
+        EXPECT_TRUE(holds_diagnostic<app::InterfaceListRequest>(invocation->command)) << "alias: " << alias;
     }
 }
 
 TEST(CliParseTest, InterfaceIp_ParsesName) {
     const auto result = parse({"yaddnsc", "interface", "ip", "eth0"});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_EQ(get_diagnostic<app::InterfaceIpRequest>(*result.command).name, "eth0");
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_EQ(get_diagnostic<app::InterfaceIpRequest>(invocation->command).name, "eth0");
 }
 
 TEST(CliParseTest, DnsResolve_ParsesHostAndDefaultType) {
     const auto result = parse({"yaddnsc", "dns", "resolve", "example.com"});
 
-    ASSERT_TRUE(result.command.has_value());
-    const auto& cmd = get_diagnostic<app::DnsResolveRequest>(*result.command);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    const auto& cmd = get_diagnostic<app::DnsResolveRequest>(invocation->command);
     EXPECT_EQ(cmd.host, "example.com");
     EXPECT_EQ(cmd.type, domain::RecordKind::A);
 }
@@ -229,8 +299,9 @@ TEST(CliParseTest, DnsResolve_ParsesHostAndDefaultType) {
 TEST(CliParseTest, DnsResolve_AliasAndType) {
     const auto result = parse({"yaddnsc", "dns", "r", "example.com", "--type", "AAAA"});
 
-    ASSERT_TRUE(result.command.has_value());
-    const auto& cmd = get_diagnostic<app::DnsResolveRequest>(*result.command);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    const auto& cmd = get_diagnostic<app::DnsResolveRequest>(invocation->command);
     EXPECT_EQ(cmd.host, "example.com");
     EXPECT_EQ(cmd.type, domain::RecordKind::AAAA);
 }
@@ -240,8 +311,9 @@ TEST(CliParseTest, DnsResolve_EveryReflectedType_Parses) {
         SCOPED_TRACE(type_name);
         const auto result = parse({"yaddnsc", "dns", "resolve", "example.com", "--type", std::string(type_name)});
 
-        ASSERT_TRUE(result.command.has_value());
-        const auto& cmd = get_diagnostic<app::DnsResolveRequest>(*result.command);
+        const auto* invocation = as_invocation(result);
+        ASSERT_NE(invocation, nullptr);
+        const auto& cmd = get_diagnostic<app::DnsResolveRequest>(invocation->command);
         const auto expected = magic_enum::enum_cast<domain::RecordKind>(type_name);
         ASSERT_TRUE(expected.has_value());
         EXPECT_EQ(cmd.type, *expected);
@@ -251,30 +323,34 @@ TEST(CliParseTest, DnsResolve_EveryReflectedType_Parses) {
 TEST(CliParseTest, DnsResolve_InvalidType_Fails) {
     const auto result = parse({"yaddnsc", "dns", "resolve", "example.com", "--type", "BOGUS"});
 
-    EXPECT_FALSE(result.command.has_value());
-    EXPECT_NE(result.exit_code, 0);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_NE(exit->code, 0);
 }
 
 TEST(CliParseTest, DnsResolver_Parses) {
     const auto result = parse({"yaddnsc", "dns", "resolver"});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_TRUE(holds_diagnostic<app::DnsResolverRequest>(*result.command));
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_TRUE(holds_diagnostic<app::DnsResolverRequest>(invocation->command));
 }
 
 TEST(CliParseTest, ConfigShow_AliasParses) {
     for (const auto& alias : {"show", "s"}) {
         const auto result = parse({"yaddnsc", "config", alias});
-        ASSERT_TRUE(result.command.has_value()) << "alias: " << alias;
-        EXPECT_TRUE(holds_diagnostic<app::ConfigShowRequest>(*result.command)) << "alias: " << alias;
+        const auto* invocation = as_invocation(result);
+        ASSERT_NE(invocation, nullptr) << "alias: " << alias;
+        EXPECT_TRUE(holds_diagnostic<app::ConfigShowRequest>(invocation->command)) << "alias: " << alias;
     }
 }
 
 TEST(CliParseTest, ConfigTest_AliasAndQuietFlag) {
     const auto result = parse({"yaddnsc", "config", "t", "-q"});
 
-    ASSERT_TRUE(result.command.has_value());
-    const auto& cmd = get_diagnostic<app::ConfigTestRequest>(*result.command);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    const auto& cmd = get_diagnostic<app::ConfigTestRequest>(invocation->command);
     EXPECT_TRUE(cmd.quiet);
     EXPECT_EQ(cmd.config_path, "config.json");
 }
@@ -282,15 +358,17 @@ TEST(CliParseTest, ConfigTest_AliasAndQuietFlag) {
 TEST(CliParseTest, ConfigTest_LongQuietFlag) {
     const auto result = parse({"yaddnsc", "config", "test", "--quiet"});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_TRUE(get_diagnostic<app::ConfigTestRequest>(*result.command).quiet);
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_TRUE(get_diagnostic<app::ConfigTestRequest>(invocation->command).quiet);
 }
 
 TEST(CliParseTest, Info_Parses) {
     const auto result = parse({"yaddnsc", "info"});
 
-    ASSERT_TRUE(result.command.has_value());
-    EXPECT_TRUE(holds_diagnostic<app::InfoRequest>(*result.command));
+    const auto* invocation = as_invocation(result);
+    ASSERT_NE(invocation, nullptr);
+    EXPECT_TRUE(holds_diagnostic<app::InfoRequest>(invocation->command));
 }
 
 // Locked CLI behaviour: -v/--version prints "yaddnsc/<version>" and exits zero.
@@ -299,6 +377,8 @@ TEST(CliParseTest, VersionFlag_PrintsProgramAndVersion) {
     const auto result = parse({"yaddnsc", "--version"});
     const std::string out = capture.str();
 
-    EXPECT_EQ(result.exit_code, EXIT_SUCCESS);
+    const auto* exit = as_exit(result);
+    ASSERT_NE(exit, nullptr);
+    EXPECT_EQ(exit->code, EXIT_SUCCESS);
     EXPECT_NE(out.find("yaddnsc/"), std::string::npos);
 }

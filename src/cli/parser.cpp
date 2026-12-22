@@ -1,5 +1,7 @@
 #include "parser.h"
 
+#include <array>
+#include <cassert>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -13,7 +15,7 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "application/ports/log.h"
+#include "application/ports/log_level.h"
 #include "application/requests.h"
 #include "cli/command.h"
 #include "cli/presenter.h"
@@ -23,9 +25,8 @@
 
 namespace {
 
-struct RunOptions {
-    app::DaemonRequest request;
-    bool verbose{false};
+struct GlobalOptions {
+    bool debug{false};
     std::string log_level;
 };
 
@@ -34,8 +35,21 @@ struct DnsResolveOptions {
     std::string type_text{"A"};
 };
 
-[[nodiscard]] std::optional<app::LogLevel> log_level_from_str(const std::string_view level) {
-    return magic_enum::enum_cast<app::LogLevel>(level, magic_enum::case_insensitive);
+constexpr std::array<std::pair<std::string_view, app::LogLevel>, 5> LOG_LEVEL_OPTIONS{{
+    {"error", app::LogLevel::ERROR},
+    {"warn", app::LogLevel::WARN},
+    {"info", app::LogLevel::INFO},
+    {"debug", app::LogLevel::DEBUG},
+    {"trace", app::LogLevel::TRACE},
+}};
+
+[[nodiscard]] std::optional<app::LogLevel> log_level_from_str(const std::string_view level) noexcept {
+    for (const auto& [name, value] : LOG_LEVEL_OPTIONS) {
+        if (name == level) {
+            return value;
+        }
+    }
+    return std::nullopt;
 }
 
 /// Add the shared -c,--config option to a subcommand.
@@ -47,20 +61,10 @@ void add_config_option(CLI::App* subcommand, CommandT& command) {
 }
 
 void register_run(CLI::App& app, std::optional<Cli::Command>& command) {
-    auto opts = std::make_shared<RunOptions>();
+    auto opts = std::make_shared<app::DaemonRequest>();
     auto* run = app.add_subcommand("run", "Run the DDNS client");
-    add_config_option(run, opts->request);
-    run->add_flag("-d,--debug", opts->verbose, "Enable verbose (debug) logging");
-    run->add_option("--log-level", opts->log_level, "Set log level: error, warn, info, debug, trace (overrides -d)")
-        ->check(CLI::IsMember({"error", "warn", "info", "debug", "trace"}));
-    run->callback([&command, opts] {
-        if (!opts->log_level.empty()) {
-            opts->request.log_level = log_level_from_str(opts->log_level);
-        } else if (opts->verbose) {
-            opts->request.log_level = app::LogLevel::DEBUG;
-        }
-        command = opts->request;
-    });
+    add_config_option(run, *opts);
+    run->callback([&command, opts] { command = *opts; });
 }
 
 void register_driver(CLI::App& app, std::optional<Cli::Command>& command) {
@@ -155,9 +159,25 @@ void register_info(CLI::App& app, std::optional<Cli::Command>& command) {
 
 Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     std::optional<Command> command;
+    GlobalOptions options;
 
     CLI::App app{"Yet another DDNS client"};
     app.set_version_flag("-v,--version", std::string(YADDNSC::get_full_version()), "Print version information");
+    std::vector<std::string> allowed_log_levels;
+    allowed_log_levels.reserve(LOG_LEVEL_OPTIONS.size());
+    std::string log_level_description{"Set process-wide log level: "};
+    for (std::size_t i = 0; i < LOG_LEVEL_OPTIONS.size(); ++i) {
+        if (i != 0) {
+            log_level_description += ", ";
+        }
+        log_level_description += LOG_LEVEL_OPTIONS[i].first;
+        allowed_log_levels.emplace_back(LOG_LEVEL_OPTIONS[i].first);
+    }
+    log_level_description += " (overrides -d)";
+
+    app.add_flag("-d,--debug", options.debug, "Enable verbose (debug) logging");
+    app.add_option("--log-level", options.log_level, log_level_description)
+        ->check(CLI::IsMember(std::move(allowed_log_levels)));
 
     register_run(app, command);
     register_driver(app, command);
@@ -169,14 +189,21 @@ Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
-        return {.command = std::nullopt, .exit_code = app.exit(e)};
+        return Cli::EarlyExit{.code = app.exit(e)};
     }
 
     if (!command.has_value()) {
-        return {.command = std::nullopt,
-                .exit_code = Cli::present_error(
-                    std::runtime_error("no subcommand specified. Use --help to see available commands."))};
+        return Cli::EarlyExit{.code = Cli::present_error(std::runtime_error(
+                                  "no subcommand specified. Use --help to see available commands."))};
     }
 
-    return {.command = std::move(command), .exit_code = EXIT_SUCCESS};
+    std::optional<app::LogLevel> log_level;
+    if (!options.log_level.empty()) {
+        log_level = log_level_from_str(options.log_level);
+        assert(log_level.has_value());
+    } else if (options.debug) {
+        log_level = app::LogLevel::DEBUG;
+    }
+
+    return Cli::Invocation{.command = std::move(*command), .log_level = log_level};
 }

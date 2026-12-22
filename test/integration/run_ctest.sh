@@ -243,7 +243,7 @@ run_scenario() {
     # The update landing in the sim log is the cycle's completion: stop the
     # daemon as soon as it arrives. The 30s bound never synchronises a healthy
     # run — it only releases a broken one, which the checks below then fail.
-    "${YADDNSC_BIN}" run -c "${tmpfile}" -d > "${yaddnsc_out}" 2>&1 &
+    "${YADDNSC_BIN}" -d run -c "${tmpfile}" > "${yaddnsc_out}" 2>&1 &
     local pid=$!
     if wait_for_update "${expect_tag}" "${expect_ip}" 30; then
         echo "  update landed in the sim log"
@@ -502,7 +502,7 @@ run_cycle() {
     fi
 
     set +e
-    "${YADDNSC_BIN}" run -c "${cfg}" -d > "${out}" 2>&1 &
+    "${YADDNSC_BIN}" -d run -c "${cfg}" > "${out}" 2>&1 &
     pid=$!
     case "${wait_spec}" in
         sim-update)
@@ -610,7 +610,7 @@ echo ""
 echo "=== Scenario: malformed-config-aborts ==="
 echo '{ "drivers": { "driver_dir": ' > "${BUILD_DIR}/integration-run-bad.json"
 set +e
-run_bounded "${YADDNSC_BIN}" run -c "${BUILD_DIR}/integration-run-bad.json" -d > /tmp/yaddnsc-run-bad.log 2>&1
+run_bounded "${YADDNSC_BIN}" -d run -c "${BUILD_DIR}/integration-run-bad.json" > /tmp/yaddnsc-run-bad.log 2>&1
 rc=$?
 set -e
 # This fixed truncated input must identify the file, EOF position, and reason,
