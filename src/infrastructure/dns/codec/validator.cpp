@@ -13,7 +13,7 @@
 #include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
-#include "support/util/bytes.hpp"
+#include "support/bytes.hpp"
 
 namespace dns::Validator {
 namespace {

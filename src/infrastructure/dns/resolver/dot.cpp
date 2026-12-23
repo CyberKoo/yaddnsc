@@ -30,7 +30,7 @@
 #include "infrastructure/network/factory/default_stream_factory.h"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
-#include "support/util/random.hpp"
+#include "support/platform/random.hpp"
 
 namespace dns {
 namespace {

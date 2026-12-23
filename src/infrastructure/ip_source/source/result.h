@@ -8,8 +8,8 @@
 #include <expected>
 #include <vector>
 
-#include "domain/address_policy.h"
 #include "domain/error/error.h"
+#include "domain/network/address_policy.h"
 
 namespace ipsource {
 

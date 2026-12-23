@@ -14,6 +14,7 @@
 
 #include "infrastructure/config/static_validator.h"
 
+#include <expected>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -21,7 +22,6 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <yaddnsc/util/format.hpp>
@@ -29,9 +29,9 @@
 #include "domain/config/dns_config.h"
 #include "domain/config/ip_source_kind.h"
 #include "domain/config/runtime_config.h"
+#include "domain/dns/fqdn.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
-#include "domain/fqdn.h"
 #include "infrastructure/config/config.h"
 #include "support/fmt.hpp"
 

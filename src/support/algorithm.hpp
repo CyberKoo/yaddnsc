@@ -1,5 +1,5 @@
-#ifndef YADDNSC_SUPPORT_UTIL_ALGORITHM_HPP
-#define YADDNSC_SUPPORT_UTIL_ALGORITHM_HPP
+#ifndef YADDNSC_SUPPORT_ALGORITHM_HPP
+#define YADDNSC_SUPPORT_ALGORITHM_HPP
 
 #include <cstddef>
 #include <functional>
@@ -35,4 +35,4 @@ std::size_t dedupe(std::vector<T>& vec) {
 }
 }  // namespace Utils
 
-#endif  // YADDNSC_SUPPORT_UTIL_ALGORITHM_HPP
+#endif  // YADDNSC_SUPPORT_ALGORITHM_HPP

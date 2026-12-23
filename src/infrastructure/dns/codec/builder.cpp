@@ -9,7 +9,7 @@
 
 #include "infrastructure/dns/codec/dns_packet_exception.h"
 #include "support/fmt.hpp"
-#include "support/util/random.hpp"
+#include "support/platform/random.hpp"
 
 namespace dns {
 // ===========================================================================

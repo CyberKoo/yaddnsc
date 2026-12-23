@@ -20,7 +20,7 @@
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
-#include "support/util/random.hpp"
+#include "support/platform/random.hpp"
 
 namespace dns {
 

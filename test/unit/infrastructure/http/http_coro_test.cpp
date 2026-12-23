@@ -50,7 +50,7 @@
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/stream.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 namespace {
 

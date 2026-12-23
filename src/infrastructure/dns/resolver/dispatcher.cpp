@@ -38,7 +38,7 @@
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
-#include "support/util/random_engine.hpp"
+#include "support/random_engine.hpp"
 
 namespace domain {
 enum class RecordKind;

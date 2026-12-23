@@ -6,7 +6,7 @@
 //   - Edge cases: trailing dot, single-label, TLD-only.
 // =============================================================================
 
-#include "support/util/validation.hpp"
+#include "support/validation.hpp"
 
 #include <cstddef>
 #include <string>

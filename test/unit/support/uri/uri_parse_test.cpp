@@ -13,7 +13,7 @@
 
 #include <gtest/gtest.h>
 
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 // ===========================================================================
 // Basic parsing

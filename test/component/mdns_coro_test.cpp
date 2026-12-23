@@ -41,8 +41,8 @@
 #include "infrastructure/ip_source/source/result.h"
 #include "infrastructure/network/transport/socket_ops.h"
 #include "infrastructure/network/transport/udp_socket.h"
-#include "support/util/fd.hpp"
-#include "support/util/random_engine.hpp"
+#include "support/platform/fd.hpp"
+#include "support/random_engine.hpp"
 
 using IpSourceError = domain::IpSourceError;
 

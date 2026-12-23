@@ -21,10 +21,10 @@
 #include "coro/sleep.hpp"
 #include "coro/time.h"
 #include "domain/config/runtime_config.h"
+#include "domain/dns/fqdn.h"
 #include "domain/error/error.h"
-#include "domain/fqdn.h"
 #include "domain/update/update_task.h"
-#include "support/util/random_engine.hpp"
+#include "support/random_engine.hpp"
 
 #include "min_update_interval.h"
 
@@ -47,7 +47,7 @@ constexpr unsigned int MAX_BACKOFF_FAILURES = 30U;
 /// Uniform random startup jitter in [0, min(max_jitter, update_interval / 2)].
 /// Best-effort: returns 0ms if jitter is disabled or entropy seeding fails.
 [[nodiscard]] std::chrono::milliseconds compute_startup_jitter(std::chrono::milliseconds max_jitter,
-                                                                 int update_interval) noexcept {
+                                                               int update_interval) noexcept {
     if (max_jitter <= std::chrono::milliseconds::zero() || update_interval <= 0) {
         return std::chrono::milliseconds::zero();
     }
@@ -181,8 +181,8 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
                                  std::chrono::duration_cast<std::chrono::seconds>(MAX_RETRY_AFTER));
                 anchored_at_failure = true;
             } else if (!succeeded && !skipped_no_address) {
-                delay = compute_backoff_delay(update_interval, consecutive_failures,
-                                              services.policy.max_failure_backoff);
+                delay =
+                    compute_backoff_delay(update_interval, consecutive_failures, services.policy.max_failure_backoff);
                 anchored_at_failure = consecutive_failures > 1U;
             }
 

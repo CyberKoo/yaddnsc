@@ -15,7 +15,7 @@
 // runtime-private, so its contract is covered from here rather than duplicated.
 // =============================================================================
 
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
 
 #include <cerrno>
 #include <string>

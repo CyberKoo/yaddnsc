@@ -15,7 +15,7 @@
 #include "domain/dns/record_kind.h"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
-#include "support/util/bytes.hpp"
+#include "support/bytes.hpp"
 
 // ── read_u16_be ──────────────────────────────────────────────────────────────
 

@@ -1,5 +1,5 @@
-#ifndef YADDNSC_SUPPORT_UTIL_FD_HPP
-#define YADDNSC_SUPPORT_UTIL_FD_HPP
+#ifndef YADDNSC_SUPPORT_PLATFORM_FD_HPP
+#define YADDNSC_SUPPORT_PLATFORM_FD_HPP
 
 #include <utility>
 
@@ -75,4 +75,4 @@ private:
 
 }  // namespace Utils
 
-#endif  // YADDNSC_SUPPORT_UTIL_FD_HPP
+#endif  // YADDNSC_SUPPORT_PLATFORM_FD_HPP

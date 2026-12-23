@@ -5,7 +5,7 @@
 #include <string>
 
 #include "infrastructure/config/ip_literal.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 namespace Config {
 

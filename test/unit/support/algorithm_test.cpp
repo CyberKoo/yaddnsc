@@ -9,7 +9,7 @@
 //   - Return value equals number of removed elements.
 // =============================================================================
 
-#include "support/util/algorithm.hpp"
+#include "support/algorithm.hpp"
 
 #include <string>
 #include <vector>

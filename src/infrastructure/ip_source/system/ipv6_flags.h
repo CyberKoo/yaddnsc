@@ -9,7 +9,7 @@
 
 #include <netinet/in.h>
 
-#include "domain/address_policy.h"
+#include "domain/network/address_policy.h"
 
 namespace ipsource {
 

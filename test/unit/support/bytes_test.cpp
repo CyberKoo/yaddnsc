@@ -11,7 +11,7 @@
 //   - Maximum values fit within the return type.
 // =============================================================================
 
-#include "support/util/bytes.hpp"
+#include "support/bytes.hpp"
 
 #include <cstdint>
 #include <optional>

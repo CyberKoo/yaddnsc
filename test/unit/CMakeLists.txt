@@ -29,7 +29,7 @@
 # ============================================================================
 
 # address_policy — domain::select_address (AAAA link-local/ULA rules)
-add_unit_test(address_policy SOURCE domain/address_policy_test.cpp)
+add_unit_test(address_policy SOURCE domain/network/address_policy_test.cpp)
 
 # update_decision — domain::decide_update pure decision table
 # (implementation in src/domain/update/update_decision.cpp, via yaddnsc_domain)
@@ -392,22 +392,6 @@ add_unit_test(net_stream_paths SOURCE infrastructure/network/net_stream_paths_te
 target_link_libraries(test_net_stream_paths PRIVATE yaddnsc_net OpenSSL::SSL OpenSSL::Crypto)
 
 # ============================================================================
-#  infrastructure/uri/  —  URI parsing and encoding
-# ============================================================================
-
-# URI parsing — the codec lives in yaddnsc_uri (src/infrastructure/uri/uri.cpp)
-add_unit_test(uri_parse SOURCE infrastructure/uri/uri_parse_test.cpp)
-target_link_libraries(test_uri_parse PRIVATE yaddnsc_uri)
-add_unit_test(uri_resolve SOURCE infrastructure/uri/uri_resolve_test.cpp)
-target_link_libraries(test_uri_resolve PRIVATE yaddnsc_uri)
-add_unit_test(uri_query SOURCE infrastructure/uri/uri_query_test.cpp)
-target_link_libraries(test_uri_query PRIVATE yaddnsc_uri)
-add_unit_test(uri_encode SOURCE infrastructure/uri/uri_encode_test.cpp)
-target_link_libraries(test_uri_encode PRIVATE yaddnsc_uri)
-add_unit_test(uri_edge   SOURCE infrastructure/uri/uri_edge_test.cpp)
-target_link_libraries(test_uri_edge PRIVATE yaddnsc_uri)
-
-# ============================================================================
 #  infrastructure/http/  —  coroutine HTTP protocol layer
 # ============================================================================
 
@@ -483,7 +467,7 @@ target_link_libraries(test_ip_source_paths PRIVATE yaddnsc_ip_source yaddnsc_cor
                                                    yaddnsc_ip_source_system yaddnsc_net)
 
 # ============================================================================
-#  support/  —  algorithms, containers, formatting, platform wrappers
+#  support/  —  algorithms, containers, formatting, URI codec, platform wrappers
 # ============================================================================
 
 add_unit_test(algorithm     SOURCE support/algorithm_test.cpp)
@@ -495,12 +479,24 @@ add_unit_test(fd            SOURCE support/fd_test.cpp)
 target_link_libraries(test_fd PRIVATE yaddnsc_coro)
 add_unit_test(fmt_polyfill  SOURCE support/fmt_polyfill_test.cpp)
 add_unit_test(random        SOURCE support/random_test.cpp)
-target_link_libraries(test_random PRIVATE OpenSSL::Crypto)
+target_link_libraries(test_random PRIVATE yaddnsc_support_random)
 # RAND_bytes is replaced only in this executable to exercise fail-closed paths.
 add_unit_test(random_failure SOURCE support/random_failure_test.cpp)
 target_link_libraries(test_random_failure PRIVATE yaddnsc_dns)
 add_unit_test(string_util   SOURCE support/string_util_test.cpp)
 add_unit_test(validation    SOURCE support/validation_test.cpp)
+
+# URI parsing — the codec lives in yaddnsc_uri (src/support/uri/uri.cpp)
+add_unit_test(uri_parse SOURCE support/uri/uri_parse_test.cpp)
+target_link_libraries(test_uri_parse PRIVATE yaddnsc_uri)
+add_unit_test(uri_resolve SOURCE support/uri/uri_resolve_test.cpp)
+target_link_libraries(test_uri_resolve PRIVATE yaddnsc_uri)
+add_unit_test(uri_query SOURCE support/uri/uri_query_test.cpp)
+target_link_libraries(test_uri_query PRIVATE yaddnsc_uri)
+add_unit_test(uri_encode SOURCE support/uri/uri_encode_test.cpp)
+target_link_libraries(test_uri_encode PRIVATE yaddnsc_uri)
+add_unit_test(uri_edge   SOURCE support/uri/uri_edge_test.cpp)
+target_link_libraries(test_uri_edge PRIVATE yaddnsc_uri)
 
 # ============================================================================
 #  sdk/  —  the public plugin headers (include/yaddnsc/sdk/)

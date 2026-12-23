@@ -27,7 +27,7 @@
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/static_validator.h"
 #include "infrastructure/dns/endpoint/endpoint.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 #include "config_cmake.h"
 

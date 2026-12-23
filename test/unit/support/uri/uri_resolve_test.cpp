@@ -6,7 +6,7 @@
 
 #include <gtest/gtest.h>
 
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 TEST(UriResolveTest, Resolve_Rfc3986Examples_ResolvesAuthorityBasedReferences) {
     const auto base = Uri::parse("http://a/b/c/d;p?q").value();

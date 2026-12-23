@@ -47,8 +47,8 @@
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/socket_ops.h"
-#include "support/util/bytes.hpp"
-#include "support/util/fd.hpp"
+#include "support/bytes.hpp"
+#include "support/platform/fd.hpp"
 
 namespace {
 

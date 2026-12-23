@@ -4,7 +4,7 @@
 #include <string_view>
 
 #include "domain/network/inet_address.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 namespace Config {
 

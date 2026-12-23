@@ -19,7 +19,7 @@ with the coroutine runtime and the domain as independent bases that depend on no
 - `src/composition/daemon/`: the long-running process composition root. It consumes the semantic daemon request and the process-wide logging override, and owns stop signals, the update loop and their lifetimes without depending on the CLI or the one-shot diagnostic execution path.
 - `src/composition/diagnostics/`: one-shot diagnostic composition root. The runner exposes one entry point over the semantic diagnostic request union and owns logging, presentation error boundaries and internal dispatch to grouped handlers.
 - `src/main.cpp`: the executable entry and process-mode selector. It routes the parsed top-level mode to either the daemon entry or the one-shot diagnostic runner.
-- `src/support/` and `include/yaddnsc/`: shared utilities and the public surface (the plugin SDK). Utilities have a single implementation site; plugins reach them only through SDK re-exports.
+- `src/support/` and `include/yaddnsc/`: host-internal support utilities (including the pure RFC 3986 URI codec and lightweight platform wrappers) and the public plugin SDK surface. `include/yaddnsc/util/` holds the single shared implementation of string/format/URL utilities used by both the host and the SDK; plugins must consume them only through `<yaddnsc/sdk/...>` re-exports, never by including `<yaddnsc/util/...>` directly.
 - `driver/`: bundled provider plugins, built against the public SDK only.
 
 ### Logging entry points

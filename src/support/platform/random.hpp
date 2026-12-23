@@ -1,9 +1,10 @@
-#ifndef YADDNSC_SUPPORT_UTIL_RANDOM_HPP
-#define YADDNSC_SUPPORT_UTIL_RANDOM_HPP
+#ifndef YADDNSC_SUPPORT_PLATFORM_RANDOM_HPP
+#define YADDNSC_SUPPORT_PLATFORM_RANDOM_HPP
 
 #include <cstdint>
 #include <exception>
 #include <expected>
+
 #include <openssl/rand.h>
 
 namespace Utils::Random {
@@ -28,4 +29,4 @@ public:
 }
 }  // namespace Utils::Random
 
-#endif  // YADDNSC_SUPPORT_UTIL_RANDOM_HPP
+#endif  // YADDNSC_SUPPORT_PLATFORM_RANDOM_HPP

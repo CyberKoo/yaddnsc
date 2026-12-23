@@ -62,9 +62,9 @@
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/udp_socket.h"
-#include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
+#include "support/uri/uri.h"
 
 namespace net {
 struct TlsTrustOptions;

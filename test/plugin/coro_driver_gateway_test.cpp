@@ -64,7 +64,7 @@
 #include "mocks/null_logger.h"
 #include "plugin/plugin_test_doubles.h"
 #include "support/fmt.hpp"
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
 
 namespace {
 

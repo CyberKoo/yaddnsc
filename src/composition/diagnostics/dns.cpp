@@ -14,7 +14,7 @@
 #include "domain/config/dns_config.h"
 #include "infrastructure/config/config.h"
 #include "infrastructure/dns/resolver/resolver_adapter.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 namespace coro {
 class Loop;

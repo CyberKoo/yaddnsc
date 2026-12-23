@@ -43,7 +43,7 @@
 #include "infrastructure/network/transport/socket_ops.h"
 #include "infrastructure/network/transport/tcp_stream.h"
 #include "infrastructure/network/transport/udp_socket.h"
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
 
 namespace {
 
@@ -603,9 +603,8 @@ TEST(FdWait, ReusedAfterCancellationAndReadiness_DoesNotRetainRegistrationState)
         EXPECT_FALSE(co_await readable);
         char received{};
         EXPECT_EQ(::read(pair->first(), &received, 1), 1);
-        timeout = co_await coro::with_timeout(1ms, [&]() -> coro::Task<void> {
-            [[maybe_unused]] const std::error_code wait = co_await readable;
-        });
+        timeout = co_await coro::with_timeout(
+            1ms, [&]() -> coro::Task<void> { [[maybe_unused]] const std::error_code wait = co_await readable; });
         EXPECT_TRUE(timeout.timed_out);
     };
     coro::run(loop, root());

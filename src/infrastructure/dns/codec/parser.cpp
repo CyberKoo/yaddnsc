@@ -21,8 +21,8 @@
 #include "domain/error/dns_error.h"
 #include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/dns/codec/validator.h"
+#include "support/bytes.hpp"
 #include "support/fmt.hpp"
-#include "support/util/bytes.hpp"
 
 // =============================================================================
 // Internal constants

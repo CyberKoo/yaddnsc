@@ -34,13 +34,15 @@ add_library(yaddnsc_coro STATIC
 yaddnsc_production_module(yaddnsc_coro)
 target_link_libraries(yaddnsc_coro PRIVATE BS_thread_pool yaddnsc_fmt)
 
-# Coroutine transport layer — TCP, TLS, UDP, the sockaddr codec (SocketAddr),
-# the pre-built TLS trust context and CA discovery. Targets are already-resolved
-# InetAddress values; resolving a hostname is the resolver's business, not the
-# transport's. OpenSSL is PUBLIC because tls_context.h publishes the SSL_CTX
-# handle type.
+# Cryptographic randomness header wrapper (src/support/platform/random.hpp).
+# Exposes OpenSSL::Crypto explicitly so consumers do not rely on incidental
+# transitive links.
+add_library(yaddnsc_support_random INTERFACE)
+target_link_libraries(yaddnsc_support_random INTERFACE OpenSSL::Crypto)
+
+# RFC 3986 URI parser and reference resolver (pure value type, no I/O).
 add_library(yaddnsc_uri STATIC
-    src/infrastructure/uri/uri.cpp
+    src/support/uri/uri.cpp
 )
 yaddnsc_production_module(yaddnsc_uri)
 target_link_libraries(yaddnsc_uri PUBLIC yaddnsc_domain)
@@ -50,6 +52,11 @@ add_library(yaddnsc_dns_endpoint STATIC src/infrastructure/dns/endpoint/endpoint
 yaddnsc_production_module(yaddnsc_dns_endpoint)
 target_link_libraries(yaddnsc_dns_endpoint PUBLIC yaddnsc_uri yaddnsc_domain PRIVATE yaddnsc_fmt)
 
+# Coroutine transport layer — TCP, TLS, UDP, the sockaddr codec (SocketAddr),
+# the pre-built TLS trust context and CA discovery. Targets are already-resolved
+# InetAddress values; resolving a hostname is the resolver's business, not the
+# transport's. OpenSSL is PUBLIC because tls_context.h publishes the SSL_CTX
+# handle type.
 add_library(yaddnsc_net STATIC
     src/infrastructure/network/transport/socket_ops.cpp
     src/infrastructure/network/transport/multicast.cpp
@@ -86,7 +93,7 @@ add_library(yaddnsc_dns_bootstrap STATIC
 yaddnsc_production_module(yaddnsc_dns_bootstrap)
 target_link_libraries(yaddnsc_dns_bootstrap
     PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
-    PRIVATE yaddnsc_dns_codec spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec yaddnsc_support_random spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Coroutine HTTP client and protocol implementation.
@@ -124,7 +131,7 @@ endif ()
 yaddnsc_production_module(yaddnsc_dns)
 target_link_libraries(yaddnsc_dns
     PUBLIC yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_domain
-    PRIVATE yaddnsc_dns_codec yaddnsc_dns_endpoint spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec yaddnsc_dns_endpoint yaddnsc_support_random spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Domain layer — pure rules and value types (no I/O, threading, or clock reads).
@@ -133,11 +140,11 @@ target_link_libraries(yaddnsc_dns
 add_library(yaddnsc_domain STATIC
     src/domain/update/update_decision.cpp
     src/domain/network/inet_address.cpp
+    src/domain/network/address_policy.cpp
     src/domain/error/dns_error.cpp
     src/domain/dns/record_kind.cpp
+    src/domain/dns/fqdn.cpp
     src/domain/driver/capabilities.cpp
-    src/domain/address_policy.cpp
-    src/domain/fqdn.cpp
 )
 yaddnsc_production_module(yaddnsc_domain)
 # Domain has no third-party or infrastructure dependency.
@@ -153,8 +160,7 @@ add_library(yaddnsc_dns_codec STATIC
 yaddnsc_production_module(yaddnsc_dns_codec)
 target_link_libraries(yaddnsc_dns_codec
     PUBLIC yaddnsc_domain
-    # OpenSSL::Crypto: the wire builder draws random query IDs via RAND_bytes.
-    PRIVATE spdlog::spdlog magic_enum OpenSSL::Crypto yaddnsc_fmt
+    PRIVATE yaddnsc_support_random spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Application layer — use cases, ports, and coroutine scheduling tasks

@@ -6,8 +6,8 @@
 // and including random.hpp must never expose a predictable one.
 //
 
-#ifndef YADDNSC_SUPPORT_UTIL_RANDOM_ENGINE_HPP
-#define YADDNSC_SUPPORT_UTIL_RANDOM_ENGINE_HPP
+#ifndef YADDNSC_SUPPORT_RANDOM_ENGINE_HPP
+#define YADDNSC_SUPPORT_RANDOM_ENGINE_HPP
 
 #include <random>
 
@@ -23,4 +23,4 @@ namespace Utils::Random {
 }
 }  // namespace Utils::Random
 
-#endif  // YADDNSC_SUPPORT_UTIL_RANDOM_ENGINE_HPP
+#endif  // YADDNSC_SUPPORT_RANDOM_ENGINE_HPP

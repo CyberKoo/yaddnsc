@@ -31,7 +31,7 @@
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/network/transport/stream.h"
-#include "support/util/random.hpp"
+#include "support/platform/random.hpp"
 
 namespace {
 int rand_calls = 0;

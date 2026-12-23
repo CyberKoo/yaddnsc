@@ -1,14 +1,13 @@
-#ifndef YADDNSC_INFRASTRUCTURE_URI_URI_H
-#define YADDNSC_INFRASTRUCTURE_URI_URI_H
+#ifndef YADDNSC_SUPPORT_URI_URI_H
+#define YADDNSC_SUPPORT_URI_URI_H
 
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include <expected>
 
 /// Error conditions reported by Uri parsing and reference resolution.
 enum class UriError {
@@ -177,4 +176,4 @@ private:
     std::string host_bracketed_;  ///< "[host]" spelling of an IPv6 host; empty otherwise
 };
 
-#endif  // YADDNSC_INFRASTRUCTURE_URI_URI_H
+#endif  // YADDNSC_SUPPORT_URI_URI_H

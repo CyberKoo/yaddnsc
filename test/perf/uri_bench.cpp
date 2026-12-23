@@ -8,7 +8,7 @@
 #include <yaddnsc/util/url_decode.hpp>
 #include <yaddnsc/util/url_encode.hpp>
 
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 // =============================================================================
 // Uri::parse benchmarks — various URI shapes

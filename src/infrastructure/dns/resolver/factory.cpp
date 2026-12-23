@@ -23,8 +23,8 @@
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/quic/context.h"
-#include "infrastructure/uri/uri.h"
 #include "support/redact.hpp"
+#include "support/uri/uri.h"
 
 #include "config_cmake.h"
 #include "version.h"

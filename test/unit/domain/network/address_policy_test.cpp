@@ -9,7 +9,7 @@
 //   - the first surviving candidate wins.
 // =============================================================================
 
-#include "domain/address_policy.h"
+#include "domain/network/address_policy.h"
 
 #include <cstdint>
 #include <optional>

@@ -50,7 +50,7 @@
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/tcp_stream.h"
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
 
 namespace {
 
@@ -83,7 +83,8 @@ constexpr std::array<unsigned char, 3> H2_ALPN_PROTOCOL{2, 'h', '2'};
 }
 
 /// Fill @p storage with @p address and @p port, returning the length to bind.
-[[nodiscard]] socklen_t encode_loopback(const domain::InetAddress& address, std::uint16_t port, sockaddr_storage& storage) {
+[[nodiscard]] socklen_t encode_loopback(const domain::InetAddress& address, std::uint16_t port,
+                                        sockaddr_storage& storage) {
     const auto bytes = address.get_address();
     if (socket_family(address) == AF_INET6) {
         auto& v6 = reinterpret_cast<sockaddr_in6&>(storage);
@@ -595,7 +596,10 @@ TEST(TlsStreamPaths, ensure_connected_WithNamedSni_VerifiesTheNameAndSendsTheSni
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {},
+    net::TlsStream stream{loopback_v4(),
+                          peer.port(),
+                          *context,
+                          {},
                           net::TlsOptions{.sni_hostname = std::optional<std::string>{"sni.example.test"}}};
 
     bool connected = false;
@@ -616,7 +620,10 @@ TEST(TlsStreamPaths, ensure_connected_WithIpLiteralSni_VerifiesTheAddressAndSend
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {},
+    net::TlsStream stream{loopback_v4(),
+                          peer.port(),
+                          *context,
+                          {},
                           net::TlsOptions{.sni_hostname = std::optional<std::string>{"127.0.0.1"}}};
 
     bool connected = false;
@@ -637,8 +644,8 @@ TEST(TlsStreamPaths, ensure_connected_WithEmptySniHostname_VerifiesTheTargetAddr
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {},
-                          net::TlsOptions{.sni_hostname = std::optional<std::string>{}}};
+    net::TlsStream stream{
+        loopback_v4(), peer.port(), *context, {}, net::TlsOptions{.sni_hostname = std::optional<std::string>{}}};
 
     bool connected = false;
     auto task = [&stream, &connected]() -> coro::Task<void> {
@@ -697,8 +704,7 @@ TEST(TlsStreamPaths, ensure_connected_WithMalformedAlpnList_FailsClosedBeforeWri
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {},
-                          net::TlsOptions{.alpn_proto = EMPTY_ALPN_PROTOCOL}};
+    net::TlsStream stream{loopback_v4(), peer.port(), *context, {}, net::TlsOptions{.alpn_proto = EMPTY_ALPN_PROTOCOL}};
 
     std::optional<IoError> error;
     auto task = [&stream, &error]() -> coro::Task<void> {
@@ -722,8 +728,7 @@ TEST(TlsStreamPaths, ensure_connected_WithValidAlpn_AdvertisesTheProtocolsBefore
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {},
-                          net::TlsOptions{.alpn_proto = H2_ALPN_PROTOCOL}};
+    net::TlsStream stream{loopback_v4(), peer.port(), *context, {}, net::TlsOptions{.alpn_proto = H2_ALPN_PROTOCOL}};
 
     bool connected = false;
     auto task = [&stream, &connected]() -> coro::Task<void> {

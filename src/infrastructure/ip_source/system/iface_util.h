@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "domain/address_policy.h"
+#include "domain/network/address_policy.h"
 #include "domain/network/inet_address.h"
 
 namespace domain {

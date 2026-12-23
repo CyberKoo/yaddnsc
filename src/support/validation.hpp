@@ -1,5 +1,5 @@
-#ifndef YADDNSC_SUPPORT_UTIL_VALIDATION_HPP
-#define YADDNSC_SUPPORT_UTIL_VALIDATION_HPP
+#ifndef YADDNSC_SUPPORT_VALIDATION_HPP
+#define YADDNSC_SUPPORT_VALIDATION_HPP
 
 #include <regex>
 #include <string_view>
@@ -55,4 +55,4 @@ static constexpr int DOMAIN_NAME_MAX_LEN = 253;
 }
 }  // namespace Utils
 
-#endif  // YADDNSC_SUPPORT_UTIL_VALIDATION_HPP
+#endif  // YADDNSC_SUPPORT_VALIDATION_HPP

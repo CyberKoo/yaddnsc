@@ -28,9 +28,9 @@
 #include <memory>
 #include <utility>
 
-#include "domain/address_policy.h"
+#include "domain/network/address_policy.h"
 #include "domain/network/inet_address.h"
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
 
 namespace ipsource {
 

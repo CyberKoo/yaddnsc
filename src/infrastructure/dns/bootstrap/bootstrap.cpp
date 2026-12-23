@@ -34,8 +34,8 @@
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
+#include "support/platform/random.hpp"
 #include "support/redact.hpp"
-#include "support/util/random.hpp"
 
 namespace dns {
 

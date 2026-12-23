@@ -1,5 +1,5 @@
-#ifndef YADDNSC_DOMAIN_FQDN_H
-#define YADDNSC_DOMAIN_FQDN_H
+#ifndef YADDNSC_DOMAIN_DNS_FQDN_H
+#define YADDNSC_DOMAIN_DNS_FQDN_H
 
 #include <string>
 #include <string_view>
@@ -13,4 +13,4 @@ namespace domain {
 [[nodiscard]] std::string make_fqdn(std::string_view domain, std::string_view subdomain);
 }  // namespace domain
 
-#endif  // YADDNSC_DOMAIN_FQDN_H
+#endif  // YADDNSC_DOMAIN_DNS_FQDN_H

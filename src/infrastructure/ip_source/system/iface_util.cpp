@@ -16,8 +16,8 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#include "domain/address_policy.h"
 #include "domain/network/address_family.h"
+#include "domain/network/address_policy.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/ip_source/system/ipv6_flags.h"
 

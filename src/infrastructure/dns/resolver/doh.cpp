@@ -30,8 +30,8 @@
 #include "infrastructure/http/types.h"
 #include "infrastructure/http/wire_request.h"
 #include "infrastructure/network/transport/options.h"
-#include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
+#include "support/uri/uri.h"
 
 namespace dns {
 namespace {

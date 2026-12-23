@@ -1,5 +1,5 @@
-#ifndef YADDNSC_DOMAIN_ADDRESS_POLICY_H
-#define YADDNSC_DOMAIN_ADDRESS_POLICY_H
+#ifndef YADDNSC_DOMAIN_NETWORK_ADDRESS_POLICY_H
+#define YADDNSC_DOMAIN_NETWORK_ADDRESS_POLICY_H
 
 #include <optional>
 #include <vector>
@@ -54,4 +54,4 @@ struct AddressPolicy {
 
 }  // namespace domain
 
-#endif  // YADDNSC_DOMAIN_ADDRESS_POLICY_H
+#endif  // YADDNSC_DOMAIN_NETWORK_ADDRESS_POLICY_H

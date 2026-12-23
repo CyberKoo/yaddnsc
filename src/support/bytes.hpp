@@ -1,5 +1,5 @@
-#ifndef YADDNSC_SUPPORT_UTIL_BYTES_HPP
-#define YADDNSC_SUPPORT_UTIL_BYTES_HPP
+#ifndef YADDNSC_SUPPORT_BYTES_HPP
+#define YADDNSC_SUPPORT_BYTES_HPP
 
 #include <cstddef>
 #include <cstdint>
@@ -89,4 +89,4 @@ inline void write_u16_be(std::span<std::uint8_t> buf, std::size_t offset, std::u
 }
 }  // namespace Utils::Bytes
 
-#endif  // YADDNSC_SUPPORT_UTIL_BYTES_HPP
+#endif  // YADDNSC_SUPPORT_BYTES_HPP

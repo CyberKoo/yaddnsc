@@ -1,4 +1,4 @@
-#include "infrastructure/uri/uri.h"
+#include "uri.h"
 
 #include <algorithm>
 #include <array>

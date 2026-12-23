@@ -8,7 +8,7 @@
 #include <yaddnsc/util/string_util.hpp>
 
 #include "infrastructure/http/wire_request.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 namespace http {
 namespace {

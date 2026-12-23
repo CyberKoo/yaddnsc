@@ -10,14 +10,14 @@
 
 #include "domain/config/dns_config.h"
 #include "domain/config/ip_source_kind.h"
+#include "domain/dns/fqdn.h"
 #include "domain/dns/record_kind.h"
-#include "domain/fqdn.h"
 #include "infrastructure/config/bootstrap_dns.h"
 #include "infrastructure/config/config.h"
 #include "infrastructure/dns/endpoint/endpoint.h"
-#include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
-#include "support/util/validation.hpp"
+#include "support/uri/uri.h"
+#include "support/validation.hpp"
 
 #include "min_update_interval.h"
 #include "normalizer.h"

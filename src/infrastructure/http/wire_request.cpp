@@ -18,8 +18,8 @@
 #include "infrastructure/http/protocol/field_chars.hpp"
 #include "infrastructure/http/protocol/field_names.hpp"
 #include "infrastructure/http/types.h"
-#include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
+#include "support/uri/uri.h"
 
 namespace http {
 namespace {

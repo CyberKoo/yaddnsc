@@ -16,8 +16,8 @@
 #include "application/ports/driver_validation.h"
 #include "coro/scope.hpp"
 #include "domain/config/runtime_config.h"
+#include "domain/dns/fqdn.h"
 #include "domain/error/error.h"
-#include "domain/fqdn.h"
 #include "support/fmt.hpp"
 
 namespace app {

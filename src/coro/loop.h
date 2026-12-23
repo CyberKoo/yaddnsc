@@ -50,7 +50,7 @@
 #include "coro/detail/forward_list.hpp"
 #include "coro/detail/intrusive_list.hpp"
 #include "coro/time.h"
-#include "support/util/fd.hpp"
+#include "support/platform/fd.hpp"
 
 namespace coro {
 namespace detail {

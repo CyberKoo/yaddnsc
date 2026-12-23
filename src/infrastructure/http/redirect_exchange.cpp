@@ -12,8 +12,8 @@
 #include "infrastructure/http/redirect.h"
 #include "infrastructure/http/session.h"
 #include "infrastructure/http/wire_request.h"
-#include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
+#include "support/uri/uri.h"
 
 namespace http::detail {
 namespace {

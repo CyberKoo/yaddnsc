@@ -24,7 +24,7 @@
 
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/http/types.h"
-#include "infrastructure/uri/uri.h"
+#include "support/uri/uri.h"
 
 namespace {
 

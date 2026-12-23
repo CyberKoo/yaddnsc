@@ -14,8 +14,8 @@
 #include "domain/config/runtime_config.h"
 #include "infrastructure/plugin/plugin_error.h"
 #include "infrastructure/plugin/plugin_loader.h"
+#include "support/algorithm.hpp"
 #include "support/fmt.hpp"
-#include "support/util/algorithm.hpp"
 
 #include "config_cmake.h"
 

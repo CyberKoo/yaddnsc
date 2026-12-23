@@ -139,7 +139,7 @@ External and released drivers should always build against the installed package,
 
 The SDK can be installed independently of the host so third-party drivers can build without the host sources. Native packaging splits these files into `yaddnsc` (binary, bundled drivers, config, service integration, shell completions) and the development package (`yaddnsc-dev` for DEB/APK or `yaddnsc-devel` for RPM), which contains SDK headers, CMake metadata, helper headers, and examples:
 
-- headers: `<prefix>/include/yaddnsc/sdk/` (the C ABI + C++ helper layer) and `<prefix>/include/yaddnsc/util/` (shared string/format/URL utilities);
+- headers: `<prefix>/include/yaddnsc/sdk/` (the public C ABI + C++ helper layer) and `<prefix>/include/yaddnsc/util/` (shared internal backing headers for string/format/URL utilities; third-party drivers must include only `<yaddnsc/sdk/...>`);
 - CMake package: `${CMAKE_INSTALL_LIBDIR}/cmake/yaddnsc` for normal/APK installs (normally `<prefix>/lib/cmake/yaddnsc/`) or `share/cmake/yaddnsc` for DEB/RPM, exporting four components — `yaddnsc::plugin_abi`, `yaddnsc::plugin_sdk` (the default), `yaddnsc::plugin_sdk_xml`, and `yaddnsc::plugin_sdk_crypto`;
 - crypto helpers: header-only `<prefix>/include/yaddnsc/sdk/signing.hpp`, compiled by the consumer and linked to `OpenSSL::Crypto` through the optional `yaddnsc::plugin_sdk_crypto` interface target; no C++ archive is distributed;
 - standalone examples: `<prefix>/share/yaddnsc/examples` (C, HTTP, XML, crypto, a loader and installation checks). The development packages do not depend on the same-version host runtime, and can be installed on SDK-only build machines;

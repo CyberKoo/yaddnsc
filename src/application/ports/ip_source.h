@@ -1,13 +1,12 @@
 #ifndef YADDNSC_APPLICATION_PORTS_IP_SOURCE_H
 #define YADDNSC_APPLICATION_PORTS_IP_SOURCE_H
 
+#include <expected>
 #include <vector>
 
-#include <expected>
-
-#include "domain/address_policy.h"
-#include "domain/error/error.h"
 #include "coro/task.hpp"
+#include "domain/error/error.h"
+#include "domain/network/address_policy.h"
 
 namespace domain {
 struct SubdomainConfig;

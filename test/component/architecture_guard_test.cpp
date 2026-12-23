@@ -395,8 +395,8 @@ auto note = "net::Stream; class NetworkInterfaces;";
                   "src/cli/probe.cpp", "must not include execution entry points"},
         // The CLI formats what the composition root parsed; it reaches no
         // infrastructure module itself.
-        GuardCase{"CliIncludesInfrastructure", "#include \"infrastructure/uri/uri.h\"\n", false, "src/cli/probe.cpp",
-                  "must not include infrastructure/"},
+        GuardCase{"CliIncludesInfrastructure", "#include \"infrastructure/dns/endpoint/endpoint.h\"\n", false,
+                  "src/cli/probe.cpp", "must not include infrastructure/"},
         GuardCase{"CliIncludesInfrastructureAngle", "#include <infrastructure/config/config.h>\n", false,
                   "src/cli/probe.cpp", "must not include infrastructure/"},
         GuardCase{"CliIncludesDomain", "#include \"domain/config/dns_config.h\"\n", true, "src/cli/probe.cpp"},
