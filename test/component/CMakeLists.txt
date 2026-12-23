@@ -54,7 +54,7 @@ target_compile_definitions(test_cert_util_override PRIVATE
 # ============================================================================
 
 add_unit_test(cli SOURCE cli_test.cpp)
-target_link_libraries(test_cli PRIVATE yaddnsc_prod_all yaddnsc_coro_application yaddnsc_coro)
+target_link_libraries(test_cli PRIVATE yaddnsc_prod_all yaddnsc_coro)
 target_compile_definitions(test_cli PRIVATE
     TEST_DRIVER_DIR="${CMAKE_BINARY_DIR}/driver")
 # simple.so must be built before the test runs (dlopen dependency).

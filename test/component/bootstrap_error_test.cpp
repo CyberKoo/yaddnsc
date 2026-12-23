@@ -17,8 +17,8 @@
 #include <unistd.h>
 
 #include "application/requests.h"
+#include "composition/daemon/run.h"
 #include "composition/diagnostics/runner.h"
-#include "daemon/run.h"
 #include "fixtures/cli_test_support.h"
 #include "fixtures/sample_config.h"
 #include "infrastructure/logging/async_logging.h"

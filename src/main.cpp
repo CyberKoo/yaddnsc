@@ -2,8 +2,8 @@
 
 #include "application/requests.h"
 #include "cli/parser.h"
+#include "composition/daemon/run.h"
 #include "composition/diagnostics/runner.h"
-#include "daemon/run.h"
 
 int main(int argc, char* argv[]) {
     const auto parsed = Cli::parse(argc, argv);

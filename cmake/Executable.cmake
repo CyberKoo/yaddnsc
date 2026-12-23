@@ -7,8 +7,8 @@ target_link_libraries(yaddnsc PRIVATE
     yaddnsc_warnings
     yaddnsc_build_options
     yaddnsc_internal_headers
-    yaddnsc_daemon
-    yaddnsc_diagnostic_composition
+    yaddnsc_composition_daemon
+    yaddnsc_composition_diagnostics
     yaddnsc_cli_adapter
 )
 

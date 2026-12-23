@@ -6,7 +6,7 @@ This is a maintainer-oriented overview. It records the boundaries a change has t
 
 The dependency direction is
 
-`domain` ← `application` ← `infrastructure` ← `composition` ← daemon / one-shot diagnostics ← executable
+`domain` ← `application` ← `infrastructure` ← `composition/shared` ← `composition/{daemon, diagnostics}` ← executable
 
 with the coroutine runtime and the domain as independent bases that depend on nothing above them. The direction is enforced by the CMake target graph and the `architecture_guard` ctest; the guard's concrete check list lives with its script and is not restated here.
 
@@ -16,8 +16,8 @@ with the coroutine runtime and the domain as independent bases that depend on no
 - `src/infrastructure/`: the implementations of external capabilities —network, HTTP, DNS, IP sources, the plugin host, configuration, logging —each behind the port it serves. A lower module offers its capability upward through injection and never includes a concrete sibling; adapters bind ports to implementations.
 - `src/cli/`: argument parsing and output presentation. It normalizes argv into semantic application requests (choosing between the daemon request and the diagnostic request union) and a separate process-wide logging override without entering composition or daemon modules. User-facing output is presentation, not logging. Presenters consume structured views and do not parse configuration or reach infrastructure; composition owns those translations.
 - `src/composition/shared/`: dependency-assembly recipes and process resources shared by daemon and one-shot diagnostics, with no command-line or process-mode dependency.
-- `src/composition/diagnostics/`: one-shot diagnostic execution. The runner exposes one entry point over the semantic diagnostic request union and owns logging, presentation error boundaries and internal dispatch to grouped handlers.
-- `src/daemon/`: the long-running process mode. It consumes the semantic daemon request and the process-wide logging override, and owns stop signals, the update loop and their lifetimes without depending on the CLI or the one-shot diagnostic execution path.
+- `src/composition/daemon/`: the long-running process composition root. It consumes the semantic daemon request and the process-wide logging override, and owns stop signals, the update loop and their lifetimes without depending on the CLI or the one-shot diagnostic execution path.
+- `src/composition/diagnostics/`: one-shot diagnostic composition root. The runner exposes one entry point over the semantic diagnostic request union and owns logging, presentation error boundaries and internal dispatch to grouped handlers.
 - `src/main.cpp`: the executable entry and process-mode selector. It routes the parsed top-level mode to either the daemon entry or the one-shot diagnostic runner.
 - `src/support/` and `include/yaddnsc/`: shared utilities and the public surface (the plugin SDK). Utilities have a single implementation site; plugins reach them only through SDK re-exports.
 - `driver/`: bundled provider plugins, built against the public SDK only.

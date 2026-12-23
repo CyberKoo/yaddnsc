@@ -1,5 +1,5 @@
-#ifndef YADDNSC_DAEMON_RUN_H
-#define YADDNSC_DAEMON_RUN_H
+#ifndef YADDNSC_COMPOSITION_DAEMON_RUN_H
+#define YADDNSC_COMPOSITION_DAEMON_RUN_H
 
 #include <optional>
 
@@ -20,4 +20,4 @@ namespace internal {
 
 }  // namespace Daemon
 
-#endif  // YADDNSC_DAEMON_RUN_H
+#endif  // YADDNSC_COMPOSITION_DAEMON_RUN_H

@@ -2,8 +2,8 @@
 # Production module targets — static libraries with an explicit dependency
 # direction:
 #
-#   domain ← application ← infrastructure/adapters ← composition
-#   composition ← daemon / diagnostic composition ← executable
+#   domain ← application ← infrastructure/adapters ← composition/shared
+#   composition/shared ← composition/{daemon, diagnostics} ← executable
 #   The CLI adapter handles only input parsing and output presentation.
 #
 # Inter-module links are PUBLIC so tests can link a single module and get
@@ -155,18 +155,20 @@ target_link_libraries(yaddnsc_dns_classic
     PRIVATE spdlog::spdlog magic_enum OpenSSL::Crypto yaddnsc_fmt
 )
 
-# Application layer — the retained use cases and ports. Deliberately free of
-# CLI11, OpenSSL, Glaze, spdlog and dlopen: logging goes through the
-# ports/log.h facade.
+# Application layer — use cases, ports, and coroutine scheduling tasks
+# (src/application/ and src/application/tasks/). Deliberately free of CLI11,
+# OpenSSL, Glaze, spdlog and dlopen: logging goes through ports/log.h and
+# external capabilities go through injected ports.
 add_library(yaddnsc_application STATIC
     src/application/config_validation.cpp
     src/application/diagnostics.cpp
     src/application/environment_validator.cpp
+    src/application/tasks/update_task.cpp
+    src/application/tasks/subdomain_task.cpp
+    src/application/tasks/main_loop.cpp
 )
 yaddnsc_production_module(yaddnsc_application)
 target_link_libraries(yaddnsc_application
-    # PUBLIC yaddnsc_coro: application/diagnostics.h returns a coro::Task, so
-    # every consumer needs the runtime's headers (and its BS_thread_pool path).
     PUBLIC yaddnsc_domain yaddnsc_fmt yaddnsc_coro
 )
 
@@ -239,21 +241,6 @@ target_link_libraries(yaddnsc_plugin_infrastructure
     PRIVATE yaddnsc_http yaddnsc_net spdlog::spdlog yaddnsc_fmt ${CMAKE_DL_LIBS}
 )
 
-# Coroutine application layer — the per-subdomain scheduling coroutines, the run
-# root and the coroutine diagnostic handlers (src/application/tasks/). Built on
-# the coroutine runtime and the domain layer only; it names application ports,
-# never a concrete infrastructure type.
-add_library(yaddnsc_coro_application STATIC
-    src/application/tasks/update_task.cpp
-    src/application/tasks/subdomain_task.cpp
-    src/application/tasks/main_loop.cpp
-)
-yaddnsc_production_module(yaddnsc_coro_application)
-target_link_libraries(yaddnsc_coro_application
-    PUBLIC yaddnsc_domain yaddnsc_coro
-    PRIVATE yaddnsc_application yaddnsc_fmt
-)
-
 # Coroutine IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort
 # adapter. It reuses the interface-enumeration and mDNS response filter from
 # yaddnsc_ip_source_infrastructure.
@@ -291,12 +278,12 @@ target_link_libraries(yaddnsc_cli_adapter
 )
 
 # Shared composition recipes — no command-line or process-mode dependency.
-add_library(yaddnsc_composition STATIC
+add_library(yaddnsc_composition_shared STATIC
     src/composition/shared/assembly.cpp
     src/composition/shared/process_logging.cpp
 )
-yaddnsc_production_module(yaddnsc_composition)
-target_link_libraries(yaddnsc_composition
+yaddnsc_production_module(yaddnsc_composition_shared)
+target_link_libraries(yaddnsc_composition_shared
     PUBLIC
         yaddnsc_domain
         yaddnsc_application
@@ -312,24 +299,24 @@ target_link_libraries(yaddnsc_composition
     PRIVATE yaddnsc_fmt
 )
 
-# Long-running process mode — owns signals, the update loop and its lifecycle.
-add_library(yaddnsc_daemon STATIC src/daemon/run.cpp)
-yaddnsc_production_module(yaddnsc_daemon)
-target_link_libraries(yaddnsc_daemon
-    PUBLIC yaddnsc_composition yaddnsc_coro_application yaddnsc_coro_ip_source
+# Long-running process composition — owns signals, the update loop and its lifecycle.
+add_library(yaddnsc_composition_daemon STATIC src/composition/daemon/run.cpp)
+yaddnsc_production_module(yaddnsc_composition_daemon)
+target_link_libraries(yaddnsc_composition_daemon
+    PUBLIC yaddnsc_composition_shared yaddnsc_coro_ip_source
     PRIVATE spdlog::spdlog yaddnsc_fmt
 )
 
 # One-shot diagnostic composition — output goes through the CLI presenter,
 # while daemon deliberately shares none of this command-line execution path.
-add_library(yaddnsc_diagnostic_composition STATIC
+add_library(yaddnsc_composition_diagnostics STATIC
     src/composition/diagnostics/runner.cpp
     src/composition/diagnostics/commands.cpp
     src/composition/diagnostics/dns.cpp
     src/composition/diagnostics/config.cpp
 )
-yaddnsc_production_module(yaddnsc_diagnostic_composition)
-target_link_libraries(yaddnsc_diagnostic_composition
-    PUBLIC yaddnsc_composition yaddnsc_cli_adapter
+yaddnsc_production_module(yaddnsc_composition_diagnostics)
+target_link_libraries(yaddnsc_composition_diagnostics
+    PUBLIC yaddnsc_composition_shared yaddnsc_cli_adapter
     PRIVATE spdlog::spdlog magic_enum yaddnsc_fmt
 )

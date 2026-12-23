@@ -44,9 +44,6 @@ set(NON_CORO_SRC_GLOBS
     ${PROJECT_SOURCE_DIR}/src/composition/*.h
     ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
     ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp
     ${PROJECT_SOURCE_DIR}/src/domain/*.h
     ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
     ${PROJECT_SOURCE_DIR}/src/domain/*.cpp
@@ -64,9 +61,6 @@ set(CONCURRENCY_GUARDED_GLOBS
     ${PROJECT_SOURCE_DIR}/src/composition/*.h
     ${PROJECT_SOURCE_DIR}/src/composition/*.hpp
     ${PROJECT_SOURCE_DIR}/src/composition/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/*.cpp)
@@ -81,9 +75,6 @@ set(DOWNSTREAM_OF_CLI_GLOBS
     ${PROJECT_SOURCE_DIR}/src/coro/*.h
     ${PROJECT_SOURCE_DIR}/src/coro/*.hpp
     ${PROJECT_SOURCE_DIR}/src/coro/*.cpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp
     ${PROJECT_SOURCE_DIR}/src/domain/*.h
     ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
     ${PROJECT_SOURCE_DIR}/src/domain/*.cpp
@@ -585,25 +576,25 @@ guard_check("command-line parsing belongs to the CLI entry (use semantic applica
 #     each other's unrelated concerns.
 # ------------------------------------------------------------------------------
 guard_check("the CLI adapter must not include execution entry points"
-    "${INC_RE}[<\"](composition/|daemon/)"
+    "${INC_RE}[<\"]composition/"
     ${PROJECT_SOURCE_DIR}/src/cli/*.h
     ${PROJECT_SOURCE_DIR}/src/cli/*.hpp
     ${PROJECT_SOURCE_DIR}/src/cli/*.cpp)
 
 guard_check("the daemon mode must not include CLI or one-shot diagnostic composition"
     "${INC_RE}[<\"](cli/|composition/diagnostics/)"
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.h
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/daemon/*.cpp)
+    ${PROJECT_SOURCE_DIR}/src/composition/daemon/*.h
+    ${PROJECT_SOURCE_DIR}/src/composition/daemon/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/daemon/*.cpp)
 
 guard_check("shared composition must not include CLI, diagnostics or daemon"
-    "${INC_RE}[<\"](cli/|composition/diagnostics/|daemon/)"
+    "${INC_RE}[<\"](cli/|composition/diagnostics/|composition/daemon/)"
     ${PROJECT_SOURCE_DIR}/src/composition/shared/*.h
     ${PROJECT_SOURCE_DIR}/src/composition/shared/*.hpp
     ${PROJECT_SOURCE_DIR}/src/composition/shared/*.cpp)
 
 guard_check("one-shot diagnostics must not include daemon"
-    "${INC_RE}[<\"]daemon/"
+    "${INC_RE}[<\"]composition/daemon/"
     ${PROJECT_SOURCE_DIR}/src/composition/diagnostics/*.h
     ${PROJECT_SOURCE_DIR}/src/composition/diagnostics/*.hpp
     ${PROJECT_SOURCE_DIR}/src/composition/diagnostics/*.cpp)

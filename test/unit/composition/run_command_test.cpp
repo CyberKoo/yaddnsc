@@ -11,9 +11,9 @@
 
 #include "application/services.h"
 #include "application/tasks/main_loop.h"
+#include "composition/daemon/run.h"
 #include "composition/shared/assembly.h"
 #include "composition/shared/process_logging.hpp"
-#include "daemon/run.h"
 
 namespace {
 

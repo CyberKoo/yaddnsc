@@ -70,23 +70,23 @@ add_unit_test(logger_port SOURCE application/logger_port_test.cpp)
 # loop itself: interval/retry_after/force timing, update_task decisions, and
 # supervisor + SIGINT shutdown, all driven by fake ports.
 add_unit_test(main_loop SOURCE application/main_loop_test.cpp)
-target_link_libraries(test_main_loop PRIVATE yaddnsc_coro_application yaddnsc_coro yaddnsc_domain)
+target_link_libraries(test_main_loop PRIVATE yaddnsc_application yaddnsc_coro yaddnsc_domain)
 
 # diagnostics_paths — list_drivers / list_interfaces enumeration shapes and
 # port failures, the dns_resolve record-kind table, the validation sweep's
 # zero/multi-domain and dedup branches
 add_unit_test(diagnostics_paths SOURCE application/diagnostics_paths_test.cpp)
-target_link_libraries(test_diagnostics_paths PRIVATE yaddnsc_coro_application yaddnsc_application yaddnsc_coro yaddnsc_domain)
+target_link_libraries(test_diagnostics_paths PRIVATE yaddnsc_application yaddnsc_coro yaddnsc_domain)
 
 # update_task_paths — a single update cycle's port-failure arms and the three
 # exception arms
 add_unit_test(update_task_paths SOURCE application/update_task_paths_test.cpp)
-target_link_libraries(test_update_task_paths PRIVATE yaddnsc_coro_application yaddnsc_coro yaddnsc_domain)
+target_link_libraries(test_update_task_paths PRIVATE yaddnsc_application yaddnsc_coro yaddnsc_domain)
 
 # subdomain_task_paths — non-positive interval clamping and the force-due
 # equality boundary, on a ManualClock
 add_unit_test(subdomain_task_paths SOURCE application/subdomain_task_paths_test.cpp)
-target_link_libraries(test_subdomain_task_paths PRIVATE yaddnsc_coro_application yaddnsc_coro yaddnsc_domain)
+target_link_libraries(test_subdomain_task_paths PRIVATE yaddnsc_application yaddnsc_coro yaddnsc_domain)
 
 # ============================================================================
 #  cli/  —  argument parsing and output presentation (src/cli/)

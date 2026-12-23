@@ -122,9 +122,9 @@ target_link_libraries(yaddnsc_prod_all INTERFACE
     yaddnsc_logging_adapter
     yaddnsc_plugin_infrastructure
     yaddnsc_cli_adapter
-    yaddnsc_composition
-    yaddnsc_daemon
-    yaddnsc_diagnostic_composition
+    yaddnsc_composition_shared
+    yaddnsc_composition_daemon
+    yaddnsc_composition_diagnostics
     yaddnsc_dns_classic
     yaddnsc_ip_source_infrastructure
     yaddnsc_net
@@ -132,7 +132,6 @@ target_link_libraries(yaddnsc_prod_all INTERFACE
     yaddnsc_dns_bootstrap
     yaddnsc_http
     yaddnsc_coro_dns
-    yaddnsc_coro_application
     yaddnsc_coro_ip_source
 )
 
