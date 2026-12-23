@@ -35,6 +35,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <yaddnsc/sdk/driver_abi.h>
 
 #include "application/ports/log.h"
 #include "coro/cancel_scope.h"
@@ -47,7 +48,6 @@
 #include "infrastructure/http/types.h"
 #include "infrastructure/plugin/sync/bridge.h"
 #include "mocks/allocation_fault.h"
-#include "yaddnsc/sdk/driver_abi.h"
 
 namespace coro {
 class Nursery;

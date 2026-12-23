@@ -6,12 +6,13 @@
 #include <string_view>
 #include <utility>
 
+#include <yaddnsc/util/format.hpp>
+
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/redirect_exchange.h"
 #include "infrastructure/http/wire_request.h"
 #include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace http {
 namespace {
@@ -48,7 +49,8 @@ coro::Task<std::expected<Response, Error>> PersistentClient::exchange(std::strin
     if (!target.empty()) {
         auto parsed = Uri::parse(target);
         if (!parsed) {
-            co_return std::unexpected(Error{ErrorCode::INVALID_URL, fmt::format(R"(invalid URL: "{}")", redacted_url(target))});
+            co_return std::unexpected(
+                Error{ErrorCode::INVALID_URL, fmt::format(R"(invalid URL: "{}")", redacted_url(target))});
         }
         resolved_target = parsed->get_schema().empty() ? target : make_target(*parsed);
     }

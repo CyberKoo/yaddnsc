@@ -42,6 +42,8 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <yaddnsc/sdk/driver_abi.h>
+#include <yaddnsc/util/format.hpp>
 
 #include "coro/coro.h"
 #include "coro/detail/execution_record.h"
@@ -63,8 +65,6 @@
 #include "plugin/plugin_test_doubles.h"
 #include "support/fmt.hpp"
 #include "support/util/fd.hpp"
-#include "yaddnsc/sdk/driver_abi.h"
-#include "yaddnsc/util/format.hpp"
 
 namespace {
 

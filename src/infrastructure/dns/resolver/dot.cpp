@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <spdlog/spdlog.h>
+#include <yaddnsc/util/format.hpp>
 
 #include "coro/cancelled.h"
 #include "coro/scope.hpp"
@@ -30,7 +31,6 @@
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
 #include "support/util/random.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace dns {
 namespace {

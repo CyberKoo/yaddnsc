@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <yaddnsc/sdk/driver_abi.h>
 
 #include "coro/coro.h"
 #include "infrastructure/http/types.h"
@@ -22,7 +23,6 @@
 #include "infrastructure/plugin/async/http.h"
 #include "infrastructure/plugin/async/services.h"
 #include "mocks/allocation_fault.h"
-#include "yaddnsc/sdk/driver_abi.h"
 
 namespace {
 
@@ -88,8 +88,7 @@ struct StreamObservation {
 // path advances the manual clock to the exchange budget instead of hanging.
 class HoldingStream final : public net::Stream {
 public:
-    explicit HoldingStream(std::shared_ptr<StreamObservation> observation)
-        : observation_(std::move(observation)) {}
+    explicit HoldingStream(std::shared_ptr<StreamObservation> observation) : observation_(std::move(observation)) {}
 
     [[nodiscard]] coro::Task<std::expected<void, net::IoError>> ensure_connected() override { co_return {}; }
 
@@ -115,8 +114,7 @@ public:
         co_return std::unexpected(net::IoError::END_OF_STREAM);
     }
 
-    [[nodiscard]] coro::Task<std::expected<void, net::IoError>> send_all(
-        std::span<const std::uint8_t>) override {
+    [[nodiscard]] coro::Task<std::expected<void, net::IoError>> send_all(std::span<const std::uint8_t>) override {
         co_return {};
     }
 
@@ -130,8 +128,7 @@ private:
 
 class HoldingFactory final : public net::StreamFactory {
 public:
-    explicit HoldingFactory(std::shared_ptr<StreamObservation> observation)
-        : observation_(std::move(observation)) {}
+    explicit HoldingFactory(std::shared_ptr<StreamObservation> observation) : observation_(std::move(observation)) {}
 
     [[nodiscard]] std::unique_ptr<net::Stream> create_tls(domain::InetAddress, std::uint16_t,
                                                           const net::ConnectOptions&, const net::TlsOptions&,
@@ -255,9 +252,7 @@ TEST(AsyncHttpPump, QueuedApplyBeforeFinishIsAcknowledgedWithoutStartingHttp) {
                 group.spawn_discard(pump.run());
                 co_await coro::checkpoint();
                 auto commands = start_commands(1);
-                auto apply = [&]() -> coro::Task<void> {
-                    applied = co_await pump.apply(std::move(commands), false);
-                };
+                auto apply = [&]() -> coro::Task<void> { applied = co_await pump.apply(std::move(commands), false); };
                 auto finish = [&]() -> coro::Task<void> { co_await pump.finish(); };
                 auto apply_handle = group.spawn(apply());
                 auto finish_handle = group.spawn(finish());
@@ -303,9 +298,7 @@ TEST(AsyncHttpPump, GlobalCancelBeforeQueuedApplyDoesNotStartHttp) {
                 group.spawn_discard(pump.run());
                 co_await coro::checkpoint();
                 auto commands = start_commands(1);
-                auto apply = [&]() -> coro::Task<void> {
-                    applied = co_await pump.apply(std::move(commands), false);
-                };
+                auto apply = [&]() -> coro::Task<void> { applied = co_await pump.apply(std::move(commands), false); };
                 auto cancel = [&]() -> coro::Task<void> {
                     pump.cancel();
                     co_return;

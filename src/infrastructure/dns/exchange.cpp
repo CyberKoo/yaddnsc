@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include <yaddnsc/util/format.hpp>
+
 #include "coro/scope.hpp"
 #include "coro/sleep.hpp"
 #include "domain/error/dns_error.h"
@@ -23,7 +25,6 @@
 #include "infrastructure/network/transport/tcp_stream.h"
 #include "infrastructure/network/transport/udp_socket.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace dns::detail {
 namespace {

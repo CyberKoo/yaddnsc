@@ -15,6 +15,7 @@
 
 #include <net/if.h>
 #include <spdlog/spdlog.h>
+#include <yaddnsc/util/format.hpp>
 
 #include "coro/offload.hpp"
 #include "coro/scope.hpp"
@@ -35,7 +36,6 @@
 #include "infrastructure/network/transport/multicast.h"
 #include "infrastructure/network/transport/udp_socket.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace ipsource {
 namespace {

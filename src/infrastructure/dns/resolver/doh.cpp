@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <spdlog/spdlog.h>
+#include <yaddnsc/util/format.hpp>
 #include <yaddnsc/util/string_util.hpp>
 
 #include "domain/error/dns_error.h"
@@ -31,7 +32,6 @@
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace dns {
 namespace {

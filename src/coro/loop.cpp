@@ -25,6 +25,7 @@
 #include <poll.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <yaddnsc/util/format.hpp>  // IWYU pragma: keep — fmt::format in the CORO_TRACE macro body
 
 #include "coro/detail/execution_record.h"
 #include "coro/detail/inbox_node.h"
@@ -34,7 +35,6 @@
 #include "coro/detail/time_math.h"
 #include "coro/detail/timer_node.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"  // IWYU pragma: keep — fmt::format in the CORO_TRACE macro body
 
 #include "BS_thread_pool.hpp"
 

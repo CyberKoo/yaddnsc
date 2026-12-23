@@ -400,7 +400,13 @@ auto note = "net::Stream; class NetworkInterfaces;";
         GuardCase{"PluginIncludesConfigAngle", "#include <infrastructure/config/redaction.h>\n", false,
                   "src/infrastructure/plugin/probe.cpp", "must not include the configuration module"},
         GuardCase{"PluginIncludesInfrastructureAllowed", "#include \"infrastructure/plugin/driver_catalog.h\"\n", true,
-                  "src/infrastructure/plugin/probe.cpp"}),
+                  "src/infrastructure/plugin/probe.cpp"},
+        GuardCase{"QuotedPublicUtilInclude", "#include \"yaddnsc/util/format.hpp\"\n", false,
+                  "src/infrastructure/http/probe.cpp", "must use angle brackets"},
+        GuardCase{"AnglePublicUtilInclude", "#include <yaddnsc/util/format.hpp>\n", true,
+                  "src/infrastructure/http/probe.cpp"},
+        GuardCase{"QuotedPublicSdkInclude", "#include \"yaddnsc/sdk/driver_abi.h\"\n", false,
+                  "test/unit/probe.cpp", "must use angle brackets"}),
     [](const ::testing::TestParamInfo<GuardCase>& case_info) { return case_info.param.name; });
 
 // A normative rule states a discipline and links the owner document. Naming a

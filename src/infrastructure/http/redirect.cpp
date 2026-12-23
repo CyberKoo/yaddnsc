@@ -5,9 +5,10 @@
 #include <string_view>
 #include <utility>
 
+#include <yaddnsc/util/string_util.hpp>
+
 #include "infrastructure/http/wire_request.h"
 #include "infrastructure/uri/uri.h"
-#include "yaddnsc/util/string_util.hpp"
 
 namespace http {
 namespace {

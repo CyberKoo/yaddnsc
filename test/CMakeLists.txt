@@ -7,9 +7,9 @@
 #     CMakeLists.txt       ←  this file — defines test_support and the
 #                                 add_unit_test helper
 #     unit/                ←  unit-test targets (pure logic, no I/O); the layout
-#                                 mirrors src/: domain/, application/, coro/,
-#                                 infrastructure/<module>/, support/, plus sdk/
-#                                 (public plugin headers) and plugin_support/
+#                                 mirrors src/: domain/, application/, cli/,
+#                                 composition/, coro/, infrastructure/<module>/,
+#                                 support/, plus sdk/ (public plugin headers)
 #     component/           ←  component tests (real I/O on loopback)
 #     mocks/               ←  mock class headers
 #     fixtures/            ←  shared test-data builders
@@ -26,36 +26,28 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION
 endif()
 
 # ---------------------------------------------------------------------------
-# test_support  —  static library of production .cpp files needed by tests.
+# test_support  —  shared baseline for test and benchmark binaries.
 #
-# These source files have ZERO project-internal dependencies that would
-# require mocking, dlopen, or I/O.  They represent the "pure logic" layer
-# that is fully testable without any production code changes.
+# Links the production domain module (yaddnsc_domain) instead of recompiling
+# its sources separately, so tests share identical warnings, visibility and
+# sanitizer flags with production targets.
 # ---------------------------------------------------------------------------
-add_library(test_support STATIC
-    ${PROJECT_SOURCE_DIR}/src/domain/error/dns_error.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/network/inet_address.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/update/update_decision.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/dns/record_kind.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/driver/capabilities.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/address_policy.cpp
-    ${PROJECT_SOURCE_DIR}/src/domain/fqdn.cpp
-)
+add_library(test_support INTERFACE)
 
-target_include_directories(test_support PUBLIC
+target_include_directories(test_support INTERFACE
     ${PROJECT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/test
     ${PROJECT_BINARY_DIR}/generated
 )
 
-target_compile_definitions(test_support PUBLIC
+target_compile_definitions(test_support INTERFACE
     SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG
     $<$<BOOL:${YADDNSC_USE_STD_FORMAT}>:YADDNSC_USE_STD_FORMAT>
 )
 
-# test_support links against the project's fmt polyfill and GTest.
-target_link_libraries(test_support PUBLIC
+target_link_libraries(test_support INTERFACE
+    yaddnsc_domain
     yaddnsc_fmt
     GTest::gmock
     GTest::gtest

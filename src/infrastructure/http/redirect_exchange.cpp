@@ -6,13 +6,14 @@
 #include <string_view>
 #include <utility>
 
+#include <yaddnsc/util/format.hpp>
+
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/redirect.h"
 #include "infrastructure/http/session.h"
 #include "infrastructure/http/wire_request.h"
 #include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace http::detail {
 namespace {
@@ -47,9 +48,10 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, R
         if (!uri || (uri->get_schema() != "http" && uri->get_schema() != "https") || uri->get_host().empty()) {
             // The query string can carry credentials; the redacted form keeps
             // them out of any log this message is streamed into.
-            co_return std::unexpected(Error{ErrorCode::INVALID_URL, initial_session != nullptr
-                                                                        ? "invalid request URL"
-                                                                        : fmt::format(R"(invalid URL: "{}")", redacted_url(url))});
+            co_return std::unexpected(
+                Error{ErrorCode::INVALID_URL, initial_session != nullptr
+                                                  ? "invalid request URL"
+                                                  : fmt::format(R"(invalid URL: "{}")", redacted_url(url))});
         }
         auto response = co_await exchange_hop(*uri, request, options, initial_session);
         if (!response) {

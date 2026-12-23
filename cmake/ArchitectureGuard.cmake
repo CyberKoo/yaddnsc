@@ -627,10 +627,28 @@ guard_check("the plugin host must not include the configuration module (it is ha
     ${PROJECT_SOURCE_DIR}/src/infrastructure/plugin/*.cpp)
 
 # ------------------------------------------------------------------------------
+# 17. Public headers under include/yaddnsc/ use angle brackets (<yaddnsc/...>),
+#     while host-internal headers under src/ use quotes ("...").
+# ------------------------------------------------------------------------------
+guard_check("public headers under include/yaddnsc/ must use angle brackets (<yaddnsc/...>)"
+    "${INC_RE}\"yaddnsc/"
+    ${PROJECT_SOURCE_DIR}/src/*.h
+    ${PROJECT_SOURCE_DIR}/src/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/*.cpp
+    ${PROJECT_SOURCE_DIR}/include/*.h
+    ${PROJECT_SOURCE_DIR}/include/*.hpp
+    ${PROJECT_SOURCE_DIR}/driver/*.h
+    ${PROJECT_SOURCE_DIR}/driver/*.hpp
+    ${PROJECT_SOURCE_DIR}/driver/*.cpp
+    ${PROJECT_SOURCE_DIR}/test/*.h
+    ${PROJECT_SOURCE_DIR}/test/*.hpp
+    ${PROJECT_SOURCE_DIR}/test/*.cpp)
+
+# ------------------------------------------------------------------------------
 # Verdict
 # ------------------------------------------------------------------------------
 if (violations)
     message(FATAL_ERROR "Architecture guard violations:${violations}\n")
 endif ()
 
-message(STATUS "Architecture guard: OK (domain/coro/application/plugin/SDK/layering/concurrency/token/rules/logging/deprecated-C-header/cli-boundary/plugin-config checks passed)")
+message(STATUS "Architecture guard: OK (domain/coro/application/plugin/SDK/layering/concurrency/token/rules/logging/deprecated-C-header/cli-boundary/plugin-config/public-include checks passed)")

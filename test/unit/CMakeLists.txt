@@ -10,10 +10,9 @@
 # Tests that require real I/O (loopback sockets, filesystem, network) belong
 # in ../component/ instead.
 #
-# The directory layout mirrors src/: domain/, application/, coro/,
-# infrastructure/<module>/ and support/ hold the tests of their namesake
-# source layer; sdk/ covers the public plugin headers under
-# include/yaddnsc/sdk/ and plugin_support/ the crypto helper library.
+# The directory layout mirrors src/: domain/, application/, cli/, composition/,
+# coro/, infrastructure/<module>/ and support/ hold the tests of their namesake
+# source layer; sdk/ covers the public plugin headers under include/yaddnsc/sdk/.
 #
 # Note: test targets link the production module targets (directly or via
 # yaddnsc_prod_all, defined in ../CMakeLists.txt) instead of compiling
@@ -33,17 +32,17 @@
 add_unit_test(address_policy SOURCE domain/address_policy_test.cpp)
 
 # update_decision — domain::decide_update pure decision table
-# (implementation in src/domain/update/update_decision.cpp, via test_support)
-add_unit_test(update_decision SOURCE domain/update_decision_test.cpp)
+# (implementation in src/domain/update/update_decision.cpp, via yaddnsc_domain)
+add_unit_test(update_decision SOURCE domain/update/update_decision_test.cpp)
 
-# inet_address — uses src/domain/network/inet_address.cpp (via test_support)
+# inet_address — uses src/domain/network/inet_address.cpp (via yaddnsc_domain)
 add_unit_test(inet_address SOURCE domain/network/inet_address_test.cpp)
 
 # address_family — the AF_INET/AF_INET6 value type
 add_unit_test(address_family SOURCE domain/network/address_family_test.cpp)
 
 # DNS domain types — record kinds, query types and the shared error vocabulary
-add_unit_test(dns_error    SOURCE domain/dns/dns_error_test.cpp)
+add_unit_test(dns_error    SOURCE domain/error/dns_error_test.cpp)
 add_unit_test(dns_type     SOURCE domain/dns/dns_type_test.cpp)
 add_unit_test(record_kind  SOURCE domain/dns/record_kind_test.cpp)
 
@@ -90,22 +89,6 @@ add_unit_test(subdomain_task_paths SOURCE application/subdomain_task_paths_test.
 target_link_libraries(test_subdomain_task_paths PRIVATE yaddnsc_coro_application yaddnsc_coro yaddnsc_domain)
 
 # ============================================================================
-#  coro/  —  process stop-signal ownership
-# ============================================================================
-
-# stop_signals — one process handler and a latched pipe for startup, runtime
-# and drain; ownership restores handlers between tests/runs.
-add_unit_test(stop_signals SOURCE coro/stop_signals_test.cpp)
-target_link_libraries(test_stop_signals PRIVATE yaddnsc_coro)
-# Inject handler-installation failures without a production test hook.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_options(test_stop_signals PRIVATE
-        "LINKER:--wrap=sigaction" "LINKER:--wrap=poll")
-    target_compile_definitions(test_stop_signals PRIVATE
-        YADDNSC_TEST_WRAP_SIGACTION=1 YADDNSC_TEST_WRAP_STOP_POLL=1)
-endif()
-
-# ============================================================================
 #  cli/  —  argument parsing and output presentation (src/cli/)
 # ============================================================================
 
@@ -125,6 +108,18 @@ target_compile_definitions(test_cli_completion PRIVATE YADDNSC_TEMPLATE_DIR="${P
 # ============================================================================
 #  coro/  —  the coroutine runtime (src/coro/)
 # ============================================================================
+
+# stop_signals — one process handler and a latched pipe for startup, runtime
+# and drain; ownership restores handlers between tests/runs.
+add_unit_test(stop_signals SOURCE coro/stop_signals_test.cpp)
+target_link_libraries(test_stop_signals PRIVATE yaddnsc_coro)
+# Inject handler-installation failures without a production test hook.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(test_stop_signals PRIVATE
+        "LINKER:--wrap=sigaction" "LINKER:--wrap=poll")
+    target_compile_definitions(test_stop_signals PRIVATE
+        YADDNSC_TEST_WRAP_SIGACTION=1 YADDNSC_TEST_WRAP_STOP_POLL=1)
+endif()
 
 # Coroutine runtime core — loop, Task, structured scopes, cancellation
 # combinators, sleeps, clock reads, AsyncMutex, offload and process stop handling. One
@@ -541,13 +536,9 @@ add_unit_test(sdk_async_group SOURCE sdk/sdk_async_group_test.cpp)
 # driver_magic — the YADDNSC_DRIVER_MAGIC constant in the v1 ABI header
 add_unit_test(driver_magic SOURCE sdk/driver_magic_test.cpp)
 
-# ============================================================================
-#  plugin_support/ — tests for SDK signing helpers
-# ============================================================================
-
 # signing — cryptographic primitives (SHA, HMAC, Base64, hex) from the
 # header-only SDK (also used by signing-enabled drivers).
-add_unit_test(signing SOURCE plugin_support/signing_test.cpp)
+add_unit_test(signing SOURCE sdk/signing_test.cpp)
 target_link_libraries(test_signing PRIVATE yaddnsc_plugin_sdk_crypto OpenSSL::Crypto)
 
 if(YADDNSC_HAS_SDK_XML_COMPONENT)

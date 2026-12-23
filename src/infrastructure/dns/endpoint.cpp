@@ -3,9 +3,10 @@
 #include <string_view>
 #include <utility>
 
+#include <yaddnsc/util/format.hpp>
+
 #include "domain/config/dns_config.h"
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 #include "config_cmake.h"
 

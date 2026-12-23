@@ -17,6 +17,7 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -28,13 +29,13 @@
 #include <vector>
 
 #include <arpa/inet.h>
-#include <expected>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <yaddnsc/util/format.hpp>
 
 #include "coro/coro.h"
 #include "domain/config/dns_config.h"
@@ -64,7 +65,6 @@
 #include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
 #include "support/util/fd.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace net {
 struct TlsTrustOptions;
@@ -484,9 +484,8 @@ TEST(NetCoroDns, doh_enforcesResponseSemantics) {
         FAIL() << "dns_server.py did not start — component tests require python3";
     }
     std::vector<std::unique_ptr<dns::Resolver>> resolvers;
-    resolvers.push_back(
-        std::make_unique<dns::DohResolver>(*Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)),
-                                         options));
+    resolvers.push_back(std::make_unique<dns::DohResolver>(
+        *Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options));
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(loopback_v4(), CLASSIC_PORT));
     dns::Dispatcher dispatcher{std::move(resolvers), dns::Strategy::FALLBACK};
     const auto fallback = run_task(dispatcher.resolve("doh-malformed.yaddnsc.test", domain::RecordKind::A));

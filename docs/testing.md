@@ -38,7 +38,7 @@ The driver list behind `test/driver/` is the same one `driver/` builds from (see
 
 `test/sdk_consumer/` is the exception in the table: it is not part of the CTest tree but a standalone CMake project that builds against the *installed* package (see below).
 
-Within `test/unit/`, the layout mirrors the `src/` layering: `domain/`, `application/`, `cli/`, `coro/`, `infrastructure/<module>/` and `support/` hold the tests of their namesake source layer; `src/composition/` has no unit counterpart. Two extra directories have no `src/` counterpart: `sdk/` covers the public plugin headers, and `plugin_support/` tests the SDK signing helpers. CTest target names are stable across moves; only file paths follow the source tree.
+Within `test/unit/`, the layout mirrors the `src/` layering: `domain/`, `application/`, `cli/`, `composition/`, `coro/`, `infrastructure/<module>/` and `support/` hold the tests of their namesake source layer. One extra directory has no `src/` counterpart: `sdk/` covers the public plugin headers under `include/yaddnsc/sdk/`, including the SDK signing helpers. CTest target names are stable across moves; only file paths follow the source tree.
 
 The component tier's wire-protocol helpers live in `test/component/servers/`: small Python DNS/DoH/DoT/TLS echo servers that the test binaries start on loopback ports. They answer single protocol exchanges for in-process clients— unlike `test/integration/sim/server.py`, which emulates a complete provider plus DNS for the real `yaddnsc` binary end to end. When one of those servers cannot start, the affected component cases call `GTEST_SKIP()` instead of failing, so a green component run is not by itself proof they executed.
 

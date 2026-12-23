@@ -1,7 +1,8 @@
 #include "error.h"
 
+#include <yaddnsc/util/format.hpp>
+
 #include "support/fmt.hpp"
-#include "yaddnsc/util/format.hpp"
 
 namespace http {
 

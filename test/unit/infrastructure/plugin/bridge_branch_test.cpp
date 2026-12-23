@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <yaddnsc/sdk/driver_abi.h>
 
 #include "coro/checkpoint.hpp"
 #include "coro/clock.h"
@@ -44,7 +45,6 @@
 #include "infrastructure/plugin/detail/driver_session.h"
 #include "infrastructure/plugin/sync/bridge.h"
 #include "mocks/allocation_fault.h"
-#include "yaddnsc/sdk/driver_abi.h"
 
 static_assert(noexcept(std::declval<plugin::BridgeSession&>().unregister_call(
     std::declval<const std::shared_ptr<plugin::BridgeCall>&>())));

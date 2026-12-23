@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <yaddnsc/sdk/driver_abi.h>
 
 #include "application/ports/log.h"
 #include "coro/coro.h"
@@ -34,7 +35,6 @@
 #include "mocks/allocation_fault.h"
 #include "mocks/null_logger.h"
 #include "plugin/plugin_test_doubles.h"
-#include "yaddnsc/sdk/driver_abi.h"
 
 namespace {
 thread_local bool stop_at_allocation = false;
