@@ -5,7 +5,7 @@
 // it rejects.
 //
 
-#include "infrastructure/dns/factory.h"
+#include "infrastructure/dns/resolver/factory.h"
 
 #include <algorithm>
 #include <expected>
@@ -26,7 +26,7 @@
 #include "domain/network/inet_address.h"
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/static_validator.h"
-#include "infrastructure/dns/endpoint.h"
+#include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/uri/uri.h"
 
 #include "config_cmake.h"

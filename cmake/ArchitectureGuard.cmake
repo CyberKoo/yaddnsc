@@ -381,34 +381,43 @@ foreach (f ${cmake_files})
 endforeach ()
 
 # ------------------------------------------------------------------------------
-# 8. dns_classic (wire format, parser, validator, resolv.conf) stays below the
-#     HTTP/transport layers: it must not pull in OpenSSL or the plugin tree. The
-#     coroutine resolver facades (dns/resolver/) are the layer above and are checked
-#     separately by rule 2's spirit (they may use net/).
+# 8. DNS sub-layers stay strictly ordered:
+#    - endpoint/ and codec/ sit below network/HTTP/coro;
+#    - endpoint/, codec/ and bootstrap/ must not depend on resolver/;
+#    - nothing in dns/ pulls in plugin/ or direct openssl/ headers.
 # ------------------------------------------------------------------------------
-file(GLOB_RECURSE dns_classic_files RELATIVE ${PROJECT_SOURCE_DIR}
+guard_check("shared DNS sub-layers must not depend on resolver facades"
+    "${INC_RE}[<\"]infrastructure/dns/resolver/"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/bootstrap/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/bootstrap/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/bootstrap/*.cpp)
+
+guard_check("DNS endpoint and codec sub-layers must not depend on network/HTTP/coro"
+    "${INC_RE}[<\"](infrastructure/network/|infrastructure/http/|coro/)"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.cpp)
+
+guard_check("DNS module must not depend on plugin/OpenSSL (layering)"
+    "${INC_RE}[<\"](infrastructure/plugin/|openssl/)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/*.cpp)
-foreach (f ${dns_classic_files})
-    if (NOT f MATCHES "^src/infrastructure/dns/(resolver/|dispatcher\\.|factory\\.|resolver_adapter\\.)")
-        file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lower_lines REGEX "${INC_RE}[<\"]infrastructure/dns/resolver/")
-        foreach (line ${lower_lines})
-            if (NOT line MATCHES "^[ \t]*(//|/\\*|\\*)")
-                string(STRIP "${line}" stripped)
-                set(violations "${violations}\n  ${f}: shared DNS must not depend on resolver facades\n      ${stripped}")
-            endif ()
-        endforeach ()
-    endif ()
-    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}[<\"](infrastructure/plugin/|openssl/)")
-    foreach (line ${lines})
-        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
-            continue()
-        endif ()
-        string(STRIP "${line}" stripped)
-        set(violations "${violations}\n  ${f}: dns_classic must not depend on plugin/OpenSSL (layering)\n      ${stripped}")
-    endforeach ()
-endforeach ()
+
+guard_check("system IP-source helpers must not depend on async IP sources, HTTP, or coro"
+    "${INC_RE}[<\"](infrastructure/ip_source/source/|infrastructure/http/|coro/)"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.cpp)
 
 # ------------------------------------------------------------------------------
 # 9. Concurrency is an implementation detail of the coroutine runtime. A direct

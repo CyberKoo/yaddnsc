@@ -18,6 +18,7 @@
 #include <coroutine>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -26,7 +27,6 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
@@ -37,11 +37,11 @@
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/http/types.h"
-#include "infrastructure/ip_source/adapter.h"
-#include "infrastructure/ip_source/http.h"
-#include "infrastructure/ip_source/iface.h"
-#include "infrastructure/ip_source/iface_util.h"
-#include "infrastructure/ip_source/result.h"
+#include "infrastructure/ip_source/source/adapter.h"
+#include "infrastructure/ip_source/source/http.h"
+#include "infrastructure/ip_source/source/iface.h"
+#include "infrastructure/ip_source/source/result.h"
+#include "infrastructure/ip_source/system/iface_util.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/stream.h"

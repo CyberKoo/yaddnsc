@@ -20,12 +20,12 @@
 #include "domain/error/dns_error.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/dns_packet_exception.h"
-#include "infrastructure/dns/query_budget.hpp"
-#include "infrastructure/dns/util.hpp"
-#include "infrastructure/dns/validator.h"
-#include "infrastructure/dns/wire/framing.h"
-#include "infrastructure/dns/wire/query_util.h"
+#include "infrastructure/dns/codec/dns_packet_exception.h"
+#include "infrastructure/dns/codec/framing.h"
+#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/util.hpp"
+#include "infrastructure/dns/codec/validator.h"
+#include "infrastructure/dns/resolver/query_budget.hpp"
 #include "infrastructure/network/factory/default_quic_factory.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/quic_connection.h"
@@ -179,8 +179,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqRe
     }
 }
 
-coro::Task<
-    std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>, domain::DnsErrorInfo>>
+coro::Task<std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>, domain::DnsErrorInfo>>
 DoqResolver::ensure_connection() {
     if (connection_ && connection_->connected()) {
         co_return std::pair{connection_, connection_epoch_};

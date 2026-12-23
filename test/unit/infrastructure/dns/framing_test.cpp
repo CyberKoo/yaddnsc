@@ -6,7 +6,7 @@
 //   - read_length: zero length, the MAX_RESPONSE_SIZE acceptance bound
 // =============================================================================
 
-#include "infrastructure/dns/wire/framing.h"
+#include "infrastructure/dns/codec/framing.h"
 
 #include <array>
 #include <cstdint>

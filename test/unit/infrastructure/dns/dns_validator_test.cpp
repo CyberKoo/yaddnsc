@@ -20,19 +20,19 @@
 // =============================================================================
 
 #include <cstdint>
+#include <expected>
 #include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
-#include "infrastructure/dns/parser.h"
-#include "infrastructure/dns/validator.h"
+#include "infrastructure/dns/codec/parser.h"
+#include "infrastructure/dns/codec/validator.h"
 
 // ===========================================================================
 // Test helpers — build minimal DNS wire-format messages

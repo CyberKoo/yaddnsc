@@ -44,7 +44,7 @@ endfunction()
 # ============================================================================
 
 add_benchmark(dns_parser)
-target_link_libraries(bench_dns_parser PRIVATE yaddnsc_dns_classic)
+target_link_libraries(bench_dns_parser PRIVATE yaddnsc_dns_codec)
 
 # ============================================================================
 #  URI benchmarks (linked against the standalone URI target)
@@ -77,10 +77,10 @@ target_link_libraries(bench_socket_addr PRIVATE yaddnsc_net)
 # ============================================================================
 
 add_benchmark(builder)
-target_link_libraries(bench_builder PRIVATE yaddnsc_dns_classic)
+target_link_libraries(bench_builder PRIVATE yaddnsc_dns_codec)
 
 add_benchmark(coro_offload)
-target_link_libraries(bench_coro_offload PRIVATE yaddnsc_coro yaddnsc_ip_source_infrastructure)
+target_link_libraries(bench_coro_offload PRIVATE yaddnsc_coro yaddnsc_ip_source_system)
 
 # ============================================================================
 #  Coroutine lifecycle benchmarks (the baseline the coro v2 refactoring is

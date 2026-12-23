@@ -80,7 +80,7 @@ endif()
 # ============================================================================
 
 add_unit_test(net_coro_component SOURCE net_coro_component_test.cpp)
-target_link_libraries(test_net_coro_component PRIVATE yaddnsc_dns_bootstrap yaddnsc_coro_dns OpenSSL::SSL OpenSSL::Crypto)
+target_link_libraries(test_net_coro_component PRIVATE yaddnsc_dns_bootstrap yaddnsc_dns OpenSSL::SSL OpenSSL::Crypto)
 target_compile_definitions(test_net_coro_component PRIVATE
     TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/component/servers"
 )
@@ -89,7 +89,7 @@ target_compile_definitions(test_net_coro_component PRIVATE
 # HTTP/1.1 server for plain TCP, and the shared Python dns/doh/dot servers for
 # the classic, DoH and DoT paths.
 add_unit_test(net_coro_io_component SOURCE net_coro_io_component_test.cpp)
-target_link_libraries(test_net_coro_io_component PRIVATE yaddnsc_http yaddnsc_coro_dns OpenSSL::SSL OpenSSL::Crypto)
+target_link_libraries(test_net_coro_io_component PRIVATE yaddnsc_http yaddnsc_dns OpenSSL::SSL OpenSSL::Crypto)
 target_compile_definitions(test_net_coro_io_component PRIVATE
     TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/component/servers"
 )
@@ -103,7 +103,7 @@ target_compile_definitions(test_net_coro_io_component PRIVATE
 # ============================================================================
 
 add_unit_test(mdns_coro SOURCE mdns_coro_test.cpp)
-target_link_libraries(test_mdns_coro PRIVATE yaddnsc_coro_ip_source yaddnsc_coro)
+target_link_libraries(test_mdns_coro PRIVATE yaddnsc_ip_source yaddnsc_coro)
 set_tests_properties(test_mdns_coro PROPERTIES RESOURCE_LOCK "mdns-multicast")
 
 # Architecture guard regression cases use the same script as the CTest gate.
@@ -115,7 +115,7 @@ target_compile_definitions(test_architecture_guard_cases PRIVATE
 
 # getifaddrs rendezvous lives in its own executable to isolate interposition.
 add_unit_test(ip_source_offload SOURCE ip_source_offload_test.cpp)
-target_link_libraries(test_ip_source_offload PRIVATE yaddnsc_coro_ip_source)
+target_link_libraries(test_ip_source_offload PRIVATE yaddnsc_ip_source)
 set_tests_properties(test_ip_source_offload PROPERTIES TIMEOUT 15)
 
 # Upstream GCC libasan's sendmmsg/recvmmsg interceptors assume glibc's 64-bit
@@ -133,6 +133,6 @@ endif ()
 if (YADDNSC_HAS_DOQ AND YADDNSC_HAS_QUIC_SERVER AND NOT YADDNSC_DOQ_MUSL_ASAN)
     # Loopback DNS over QUIC component tests using OpenSSL 3.5's QUIC server.
     add_unit_test(doq_component SOURCE doq_component_test.cpp)
-    target_link_libraries(test_doq_component PRIVATE yaddnsc_coro_dns yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto)
+    target_link_libraries(test_doq_component PRIVATE yaddnsc_dns yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto)
     set_tests_properties(test_doq_component PROPERTIES TIMEOUT 30)
 endif ()

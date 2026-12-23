@@ -7,8 +7,6 @@
 // packets whose answer section violates RFC 1035 length and framing rules.
 // =============================================================================
 
-#include "infrastructure/dns/parser.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -19,8 +17,9 @@
 #include <gtest/gtest.h>
 
 #include "domain/error/dns_error.h"
-#include "infrastructure/dns/dns_lookup_exception.h"
-#include "infrastructure/dns/types.h"
+#include "infrastructure/dns/codec/dns_lookup_exception.h"
+#include "infrastructure/dns/codec/parser.h"
+#include "infrastructure/dns/codec/types.h"
 
 using dns::RecordParser;
 using dns::RecordType;
@@ -194,9 +193,8 @@ TEST(RecordParser, ParseStrings_SoaRdataTruncatedForFixedFields_ThrowsParseError
 
 TEST(RecordParser, ParseStrings_SrvTargetExtendsPastRdata_ThrowsParseError) {
     // rdlen 7 passes the guard; the target label advances the cursor to +9.
-    const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV), {0x00, 0x01, 0x00, 0x02, 0x00,
-                                                                                0x03, 0x01, 't', 0x00},
-                                   7);
+    const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV),
+                                   {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x01, 't', 0x00}, 7);
     EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
 }
 
@@ -277,9 +275,8 @@ TEST(RecordParser, ParseStrings_ValidMx_IsFormatted) {
 
 TEST(RecordParser, ParseStrings_ValidSrv_IsFormatted) {
     // priority 1, weight 2, port 3, target "t."
-    const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV), {0x00, 0x01, 0x00, 0x02, 0x00,
-                                                                                0x03, 0x01, 't', 0x00},
-                                   9);
+    const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV),
+                                   {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x01, 't', 0x00}, 9);
     const auto parsed = RecordParser::parse_strings(buf);
     ASSERT_EQ(parsed.records.size(), 1u);
     EXPECT_EQ(parsed.records.front(), "1 2 3 t");

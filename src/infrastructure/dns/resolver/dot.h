@@ -23,7 +23,7 @@
 #include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
-#include "infrastructure/dns/endpoint_options.h"
+#include "infrastructure/dns/resolver/endpoint_options.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
 namespace net {

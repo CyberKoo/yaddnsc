@@ -14,7 +14,7 @@
 #include "domain/fqdn.h"
 #include "infrastructure/config/bootstrap_dns.h"
 #include "infrastructure/config/config.h"
-#include "infrastructure/dns/endpoint.h"
+#include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/uri/uri.h"
 #include "support/fmt.hpp"
 #include "support/util/validation.hpp"

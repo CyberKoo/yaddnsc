@@ -15,9 +15,9 @@
 
 #include <gtest/gtest.h>
 
-#include "infrastructure/dns/types.h"
-#include "infrastructure/dns/wire/builder.h"
-#include "infrastructure/dns/wire/query_util.h"
+#include "infrastructure/dns/codec/builder.h"
+#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/types.h"
 
 // ===========================================================================
 // Helper: verify the DNS header of any query packet (12 bytes).

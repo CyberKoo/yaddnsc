@@ -51,7 +51,7 @@
 #include "domain/error/dns_error_info.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/exchange.h"
+#include "infrastructure/dns/bootstrap/exchange.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/tls/stream.h"
 #include "infrastructure/network/tls/trust_store.h"

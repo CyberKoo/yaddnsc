@@ -21,7 +21,7 @@
 #include "infrastructure/config/static_validator.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
-#include "infrastructure/dns/factory.h"
+#include "infrastructure/dns/resolver/factory.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/plugin/driver_loader.h"

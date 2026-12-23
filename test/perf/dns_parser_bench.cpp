@@ -13,7 +13,7 @@
 
 #include <benchmark/benchmark.h>
 
-#include "infrastructure/dns/parser.h"
+#include "infrastructure/dns/codec/parser.h"
 
 // =============================================================================
 // Helpers — minimal DNS wire-format construction

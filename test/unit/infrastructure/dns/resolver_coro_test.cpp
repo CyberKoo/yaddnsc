@@ -21,6 +21,7 @@
 #include <coroutine>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -32,7 +33,6 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
@@ -43,14 +43,14 @@
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/dispatcher.h"
-#include "infrastructure/dns/policy.h"
+#include "infrastructure/dns/codec/builder.h"
+#include "infrastructure/dns/codec/types.h"
+#include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/classic.h"
+#include "infrastructure/dns/resolver/dispatcher.h"
 #include "infrastructure/dns/resolver/doh.h"
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
-#include "infrastructure/dns/types.h"
-#include "infrastructure/dns/wire/builder.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/address/host_resolver.h"
 #include "infrastructure/network/transport/io_error.h"

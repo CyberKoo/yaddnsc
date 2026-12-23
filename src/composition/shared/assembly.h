@@ -8,7 +8,7 @@
 
 #include "application/services.h"
 #include "domain/config/runtime_config.h"
-#include "infrastructure/dns/policy.h"
+#include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/plugin/driver_catalog.h"

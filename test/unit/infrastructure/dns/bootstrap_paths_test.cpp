@@ -22,6 +22,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <map>
 #include <optional>
 #include <span>
@@ -30,7 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
@@ -40,10 +40,10 @@
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/exchange.h"
-#include "infrastructure/dns/parser.h"
-#include "infrastructure/dns/policy.h"
-#include "infrastructure/dns/types.h"
+#include "infrastructure/dns/bootstrap/exchange.h"
+#include "infrastructure/dns/codec/parser.h"
+#include "infrastructure/dns/codec/types.h"
+#include "infrastructure/dns/endpoint/policy.h"
 
 namespace {
 

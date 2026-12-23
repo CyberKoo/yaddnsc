@@ -12,6 +12,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -20,19 +21,18 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
-#include "infrastructure/dns/dispatcher.h"
-#include "infrastructure/dns/policy.h"
-#include "infrastructure/dns/query_budget.hpp"
+#include "infrastructure/dns/codec/types.h"
+#include "infrastructure/dns/codec/util.hpp"
+#include "infrastructure/dns/endpoint/policy.h"
+#include "infrastructure/dns/resolver/dispatcher.h"
+#include "infrastructure/dns/resolver/query_budget.hpp"
 #include "infrastructure/dns/resolver/resolver.h"
-#include "infrastructure/dns/types.h"
-#include "infrastructure/dns/util.hpp"
 
 namespace {
 
@@ -539,9 +539,10 @@ TEST(DnsDispatcher, concurrent_freedSlotLaunchesTheNextBackendImmediately) {
 
     coro::ManualClock clock;
     coro::Loop loop{clock};
-    const auto result = coro::run(loop, [&dispatcher]() -> coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> {
-        co_return co_await dispatcher.resolve("yaddnsc.test", domain::RecordKind::A);
-    }());
+    const auto result =
+        coro::run(loop, [&dispatcher]() -> coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> {
+            co_return co_await dispatcher.resolve("yaddnsc.test", domain::RecordKind::A);
+        }());
 
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, (std::vector<std::string>{"198.51.100.7"}));

@@ -6,8 +6,8 @@
 
 #include <benchmark/benchmark.h>
 
-#include "infrastructure/dns/types.h"
-#include "infrastructure/dns/wire/builder.h"
+#include "infrastructure/dns/codec/builder.h"
+#include "infrastructure/dns/codec/types.h"
 
 // =============================================================================
 // QueryBuilder — simple single-question query

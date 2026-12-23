@@ -4,7 +4,7 @@
 #include "application/requests.h"
 #include "cli/presenter.h"
 #include "composition/shared/assembly.h"
-#include "infrastructure/ip_source/system_network_interfaces.h"
+#include "infrastructure/ip_source/system/system_network_interfaces.h"
 #include "infrastructure/plugin/driver_catalog.h"
 
 namespace Composition::detail {

@@ -17,6 +17,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <initializer_list>
 #include <memory>
 #include <stdexcept>
@@ -25,15 +26,14 @@
 #include <utility>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
-#include "infrastructure/dns/dispatcher.h"
-#include "infrastructure/dns/policy.h"
+#include "infrastructure/dns/endpoint/policy.h"
+#include "infrastructure/dns/resolver/dispatcher.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
 namespace {

@@ -21,7 +21,7 @@
 #include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
-#include "infrastructure/dns/endpoint_options.h"
+#include "infrastructure/dns/resolver/endpoint_options.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
 #include "config_cmake.h"
@@ -92,8 +92,8 @@ private:
         std::string host, domain::RecordKind kind);
     void drop_connection() noexcept;
 
-    [[nodiscard]] coro::Task<std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>,
-                                           domain::DnsErrorInfo>>
+    [[nodiscard]] coro::Task<
+        std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>, domain::DnsErrorInfo>>
     ensure_connection();
 
     std::string host_;

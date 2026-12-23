@@ -18,7 +18,7 @@
 
 #include "domain/error/dns_error.h"
 #include "infrastructure/config/config_exception.h"
-#include "infrastructure/dns/dns_lookup_exception.h"
+#include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/plugin/plugin_load_exception.h"
 
 // ── Base ─────────────────────────────────────────────────────────────────────

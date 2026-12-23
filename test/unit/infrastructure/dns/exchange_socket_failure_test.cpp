@@ -16,22 +16,22 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <expected>
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/exchange.h"
-#include "infrastructure/dns/types.h"
-#include "infrastructure/dns/wire/query_util.h"
+#include "infrastructure/dns/bootstrap/exchange.h"
+#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/types.h"
 
 namespace {
 

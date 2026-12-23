@@ -13,7 +13,7 @@
 #include "coro/run.hpp"
 #include "domain/config/dns_config.h"
 #include "infrastructure/config/config.h"
-#include "infrastructure/dns/resolver_adapter.h"
+#include "infrastructure/dns/resolver/resolver_adapter.h"
 #include "infrastructure/uri/uri.h"
 
 namespace coro {

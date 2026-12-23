@@ -10,7 +10,7 @@
 //   - Raw QCLASS (mDNS QU bit)
 // =============================================================================
 
-#include "infrastructure/dns/wire/builder.h"
+#include "infrastructure/dns/codec/builder.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -22,9 +22,9 @@
 
 #include <gtest/gtest.h>
 
-#include "infrastructure/dns/dns_packet_exception.h"
-#include "infrastructure/dns/parser.h"
-#include "infrastructure/dns/types.h"
+#include "infrastructure/dns/codec/dns_packet_exception.h"
+#include "infrastructure/dns/codec/parser.h"
+#include "infrastructure/dns/codec/types.h"
 
 // ===========================================================================
 //  Helper: decode a 2-byte big-endian value at offset

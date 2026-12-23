@@ -5,7 +5,7 @@
 // that RecordParser correctly extracts A, AAAA, TXT, CNAME, NS record types.
 // =============================================================================
 
-#include "infrastructure/dns/parser.h"
+#include "infrastructure/dns/codec/parser.h"
 
 #include <array>
 #include <cstddef>
@@ -19,8 +19,8 @@
 
 #include <gtest/gtest.h>
 
-#include "infrastructure/dns/dns_lookup_exception.h"
-#include "infrastructure/dns/types.h"
+#include "infrastructure/dns/codec/dns_lookup_exception.h"
+#include "infrastructure/dns/codec/types.h"
 
 // ===========================================================================
 // Helpers for constructing DNS response packets

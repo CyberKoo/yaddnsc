@@ -19,12 +19,12 @@
 #include <yaddnsc/util/string_util.hpp>
 
 #include "domain/error/dns_error.h"
-#include "infrastructure/dns/dns_packet_exception.h"
-#include "infrastructure/dns/query_budget.hpp"
-#include "infrastructure/dns/util.hpp"
-#include "infrastructure/dns/validator.h"
-#include "infrastructure/dns/wire/framing.h"
-#include "infrastructure/dns/wire/query_util.h"
+#include "infrastructure/dns/codec/dns_packet_exception.h"
+#include "infrastructure/dns/codec/framing.h"
+#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/util.hpp"
+#include "infrastructure/dns/codec/validator.h"
+#include "infrastructure/dns/resolver/query_budget.hpp"
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/persistent_client.h"
 #include "infrastructure/http/types.h"

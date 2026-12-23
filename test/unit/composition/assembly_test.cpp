@@ -28,7 +28,7 @@
 #include "domain/config/dns_config.h"
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
-#include "infrastructure/dns/policy.h"
+#include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/http/types.h"
 
 #include "version.h"

@@ -16,7 +16,7 @@
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/config_exception.h"
 #include "infrastructure/config/redaction.h"
-#include "infrastructure/ip_source/system_network_interfaces.h"
+#include "infrastructure/ip_source/system/system_network_interfaces.h"
 #include "infrastructure/logging/spdlog_logger.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "support/exception.h"

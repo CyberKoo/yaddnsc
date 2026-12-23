@@ -12,8 +12,8 @@
 # exists anywhere in the tree, so plain static archives link correctly.
 #
 # The coroutine network module is grouped by responsibility under address/,
-# transport/ (including its detail/ helpers), tls/ and factory/; HTTP and the
-# shared URI codec have their own targets.
+# transport/, tls/, quic/ and factory/; HTTP and the shared URI codec have
+# their own targets.
 # ==============================================================================
 
 # Coroutine runtime core — the loop (poll fd table, timer heap, ready queue,
@@ -45,8 +45,8 @@ add_library(yaddnsc_uri STATIC
 yaddnsc_production_module(yaddnsc_uri)
 target_link_libraries(yaddnsc_uri PUBLIC yaddnsc_domain)
 
-# Pure DNS endpoint grammar shared by config checks and resolver construction.
-add_library(yaddnsc_dns_endpoint STATIC src/infrastructure/dns/endpoint.cpp)
+# Pure DNS endpoint grammar and policy shared by config checks and resolvers.
+add_library(yaddnsc_dns_endpoint STATIC src/infrastructure/dns/endpoint/endpoint.cpp)
 yaddnsc_production_module(yaddnsc_dns_endpoint)
 target_link_libraries(yaddnsc_dns_endpoint PUBLIC yaddnsc_uri yaddnsc_domain PRIVATE yaddnsc_fmt)
 
@@ -75,16 +75,18 @@ target_link_libraries(yaddnsc_net
     PRIVATE spdlog::spdlog yaddnsc_fmt
 )
 
-# Low-level DNS exchange and bootstrap lookup. Assembly binds this policy to
-# the HTTP hostname resolver; HTTP itself has no concrete DNS dependency.
+# Low-level DNS exchange, bootstrap lookup and /etc/resolv.conf discovery.
+# Assembly binds this policy to the HTTP hostname resolver; HTTP itself has no
+# concrete DNS dependency.
 add_library(yaddnsc_dns_bootstrap STATIC
-    src/infrastructure/dns/exchange.cpp
+    src/infrastructure/dns/bootstrap/exchange.cpp
     src/infrastructure/dns/bootstrap/bootstrap.cpp
+    src/infrastructure/dns/bootstrap/resolv_conf.cpp
 )
 yaddnsc_production_module(yaddnsc_dns_bootstrap)
 target_link_libraries(yaddnsc_dns_bootstrap
-    PUBLIC yaddnsc_net yaddnsc_domain
-    PRIVATE yaddnsc_dns_classic spdlog::spdlog magic_enum yaddnsc_fmt
+    PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
+    PRIVATE yaddnsc_dns_codec spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Coroutine HTTP client and protocol implementation.
@@ -107,21 +109,22 @@ target_link_libraries(yaddnsc_http
     PRIVATE picohttpparser spdlog::spdlog yaddnsc_fmt
 )
 
-# Full coroutine DNS resolvers, including DoH (built on yaddnsc_http) and DoQ (OpenSSL >= 3.2).
-add_library(yaddnsc_coro_dns STATIC
+# Full DNS resolvers (classic, DoT, DoH on yaddnsc_http, DoQ on OpenSSL >= 3.2),
+# dispatcher, factory and resolver port adapter.
+add_library(yaddnsc_dns STATIC
     src/infrastructure/dns/resolver/classic.cpp
     src/infrastructure/dns/resolver/dot.cpp
     src/infrastructure/dns/resolver/doh.cpp
-    src/infrastructure/dns/dispatcher.cpp
-    src/infrastructure/dns/factory.cpp
+    src/infrastructure/dns/resolver/dispatcher.cpp
+    src/infrastructure/dns/resolver/factory.cpp
 )
 if (YADDNSC_HAS_DOQ)
-    target_sources(yaddnsc_coro_dns PRIVATE src/infrastructure/dns/resolver/doq.cpp)
+    target_sources(yaddnsc_dns PRIVATE src/infrastructure/dns/resolver/doq.cpp)
 endif ()
-yaddnsc_production_module(yaddnsc_coro_dns)
-target_link_libraries(yaddnsc_coro_dns
+yaddnsc_production_module(yaddnsc_dns)
+target_link_libraries(yaddnsc_dns
     PUBLIC yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_domain
-    PRIVATE yaddnsc_dns_classic yaddnsc_dns_endpoint spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec yaddnsc_dns_endpoint spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Domain layer — pure rules and value types (no I/O, threading, or clock reads).
@@ -139,17 +142,16 @@ add_library(yaddnsc_domain STATIC
 yaddnsc_production_module(yaddnsc_domain)
 # Domain has no third-party or infrastructure dependency.
 
-# Classic DNS wire logic — wire format, response parser/validator and the
-# resolv.conf reader. The coroutine exchanges and bootstrap lookup are in
+# Pure DNS wire codec — wire builder, framing, response parser and validator.
+# The coroutine exchanges, bootstrap lookup and resolv.conf reader live in
 # yaddnsc_dns_bootstrap.
-add_library(yaddnsc_dns_classic STATIC
-    src/infrastructure/dns/validator.cpp
-    src/infrastructure/dns/parser.cpp
-    src/infrastructure/dns/wire/builder.cpp
-    src/infrastructure/dns/bootstrap/resolv_conf.cpp
+add_library(yaddnsc_dns_codec STATIC
+    src/infrastructure/dns/codec/validator.cpp
+    src/infrastructure/dns/codec/parser.cpp
+    src/infrastructure/dns/codec/builder.cpp
 )
-yaddnsc_production_module(yaddnsc_dns_classic)
-target_link_libraries(yaddnsc_dns_classic
+yaddnsc_production_module(yaddnsc_dns_codec)
+target_link_libraries(yaddnsc_dns_codec
     PUBLIC yaddnsc_domain
     # OpenSSL::Crypto: the wire builder draws random query IDs via RAND_bytes.
     PRIVATE spdlog::spdlog magic_enum OpenSSL::Crypto yaddnsc_fmt
@@ -196,18 +198,18 @@ target_link_libraries(yaddnsc_config_infrastructure
     PRIVATE yaddnsc_dns_endpoint spdlog::spdlog
 )
 
-# IP-source infrastructure — live interface enumeration, the mDNS response
-# filter and the NetworkInterfaces port implementation.
-add_library(yaddnsc_ip_source_infrastructure STATIC
-    src/infrastructure/ip_source/iface_util.cpp
-    src/infrastructure/ip_source/ipv6_flags.cpp
-    src/infrastructure/ip_source/mdns_response.cpp
-    src/infrastructure/ip_source/system_network_interfaces.cpp
+# System IP-source helpers — live interface enumeration, the mDNS response
+# filter and the NetworkInterfaces port implementation (no coroutine/HTTP deps).
+add_library(yaddnsc_ip_source_system STATIC
+    src/infrastructure/ip_source/system/iface_util.cpp
+    src/infrastructure/ip_source/system/ipv6_flags.cpp
+    src/infrastructure/ip_source/system/mdns_response.cpp
+    src/infrastructure/ip_source/system/system_network_interfaces.cpp
 )
-yaddnsc_production_module(yaddnsc_ip_source_infrastructure)
-target_link_libraries(yaddnsc_ip_source_infrastructure
+yaddnsc_production_module(yaddnsc_ip_source_system)
+target_link_libraries(yaddnsc_ip_source_system
     PUBLIC yaddnsc_domain
-    PRIVATE yaddnsc_dns_classic spdlog::spdlog yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec spdlog::spdlog yaddnsc_fmt
 )
 
 # Plugin host — loading, immutable packages, catalog, ABI adapters and both
@@ -241,19 +243,19 @@ target_link_libraries(yaddnsc_plugin_infrastructure
     PRIVATE yaddnsc_http yaddnsc_net spdlog::spdlog yaddnsc_fmt ${CMAKE_DL_LIBS}
 )
 
-# Coroutine IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort
-# adapter. It reuses the interface-enumeration and mDNS response filter from
-# yaddnsc_ip_source_infrastructure.
-add_library(yaddnsc_coro_ip_source STATIC
-    src/infrastructure/ip_source/iface.cpp
-    src/infrastructure/ip_source/http.cpp
-    src/infrastructure/ip_source/mdns.cpp
-    src/infrastructure/ip_source/adapter.cpp
+# Async IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort
+# adapter. Reuses interface enumeration and mDNS filtering from
+# yaddnsc_ip_source_system.
+add_library(yaddnsc_ip_source STATIC
+    src/infrastructure/ip_source/source/iface.cpp
+    src/infrastructure/ip_source/source/http.cpp
+    src/infrastructure/ip_source/source/mdns.cpp
+    src/infrastructure/ip_source/source/adapter.cpp
 )
-yaddnsc_production_module(yaddnsc_coro_ip_source)
-target_link_libraries(yaddnsc_coro_ip_source
-    PUBLIC yaddnsc_domain yaddnsc_coro_dns yaddnsc_coro
-    PRIVATE yaddnsc_ip_source_infrastructure spdlog::spdlog yaddnsc_fmt
+yaddnsc_production_module(yaddnsc_ip_source)
+target_link_libraries(yaddnsc_ip_source
+    PUBLIC yaddnsc_domain yaddnsc_dns yaddnsc_coro
+    PRIVATE yaddnsc_ip_source_system spdlog::spdlog yaddnsc_fmt
 )
 
 add_library(yaddnsc_logging_adapter STATIC
@@ -288,9 +290,9 @@ target_link_libraries(yaddnsc_composition_shared
         yaddnsc_domain
         yaddnsc_application
         yaddnsc_config_infrastructure
-        yaddnsc_dns_classic
-        yaddnsc_coro_dns
-        yaddnsc_ip_source_infrastructure
+        yaddnsc_dns_codec
+        yaddnsc_dns
+        yaddnsc_ip_source_system
         yaddnsc_plugin_infrastructure
         yaddnsc_logging_adapter
         yaddnsc_net
@@ -303,7 +305,7 @@ target_link_libraries(yaddnsc_composition_shared
 add_library(yaddnsc_composition_daemon STATIC src/composition/daemon/run.cpp)
 yaddnsc_production_module(yaddnsc_composition_daemon)
 target_link_libraries(yaddnsc_composition_daemon
-    PUBLIC yaddnsc_composition_shared yaddnsc_coro_ip_source
+    PUBLIC yaddnsc_composition_shared yaddnsc_ip_source
     PRIVATE spdlog::spdlog yaddnsc_fmt
 )
 

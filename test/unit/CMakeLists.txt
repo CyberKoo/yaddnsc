@@ -282,84 +282,84 @@ target_link_libraries(test_bridge_branch PRIVATE yaddnsc_prod_all test_allocatio
 # dns_util — label/name helpers
 add_unit_test(dns_util     SOURCE infrastructure/dns/dns_util_test.cpp)
 
-# dns_validator — the response validator (in yaddnsc_dns_classic)
+# dns_validator — the response validator (in yaddnsc_dns_codec)
 add_unit_test(dns_validator SOURCE infrastructure/dns/dns_validator_test.cpp)
-target_link_libraries(test_dns_validator PRIVATE yaddnsc_dns_classic)
+target_link_libraries(test_dns_validator PRIVATE yaddnsc_dns_codec)
 
 # wire-format builders and queries
 add_unit_test(builder SOURCE infrastructure/dns/builder_test.cpp)
-target_link_libraries(test_builder PRIVATE yaddnsc_dns_classic OpenSSL::Crypto)
+target_link_libraries(test_builder PRIVATE yaddnsc_dns_codec OpenSSL::Crypto)
 
 # build_query tests
 add_unit_test(mkquery SOURCE infrastructure/dns/mkquery_test.cpp)
-target_link_libraries(test_mkquery PRIVATE yaddnsc_dns_classic OpenSSL::Crypto)
+target_link_libraries(test_mkquery PRIVATE yaddnsc_dns_codec OpenSSL::Crypto)
 
 # RecordParser — self-contained wire-format parser (no libresolv)
 add_unit_test(dns_parser SOURCE infrastructure/dns/parser_test.cpp)
 add_unit_test(dns_parser_malformed SOURCE infrastructure/dns/parser_malformed_test.cpp)
-target_link_libraries(test_dns_parser PRIVATE yaddnsc_dns_classic)
-target_link_libraries(test_dns_parser_malformed PRIVATE yaddnsc_dns_classic)
+target_link_libraries(test_dns_parser PRIVATE yaddnsc_dns_codec)
+target_link_libraries(test_dns_parser_malformed PRIVATE yaddnsc_dns_codec)
 
 # wire framing — the TCP length-prefix codec and its size bounds
 add_unit_test(dns_framing SOURCE infrastructure/dns/framing_test.cpp)
-target_link_libraries(test_dns_framing PRIVATE yaddnsc_dns_classic)
+target_link_libraries(test_dns_framing PRIVATE yaddnsc_dns_codec)
 
 # resolv_conf — /etc/resolv.conf nameserver discovery
 add_unit_test(resolv_conf SOURCE infrastructure/dns/resolv_conf_test.cpp)
-target_link_libraries(test_resolv_conf PRIVATE yaddnsc_dns_classic)
+target_link_libraries(test_resolv_conf PRIVATE yaddnsc_dns_bootstrap)
 
 # Dispatcher strategies (fallback / shuffle / concurrent), retry policy and
 # error classification, driven by scripted in-memory resolvers.
 add_unit_test(dns_coro_dispatcher SOURCE infrastructure/dns/dispatcher_coro_test.cpp)
-target_link_libraries(test_dns_coro_dispatcher PRIVATE yaddnsc_coro_dns)
+target_link_libraries(test_dns_coro_dispatcher PRIVATE yaddnsc_dns)
 
 # dns_coro_dispatcher_paths — the concurrency guard, the negative-answer
 # summary, the single-candidate recovery round and the race that ends without
 # a diagnosis, on scripted in-memory resolvers
 add_unit_test(dns_coro_dispatcher_paths SOURCE infrastructure/dns/dispatcher_paths_test.cpp)
-target_link_libraries(test_dns_coro_dispatcher_paths PRIVATE yaddnsc_coro_dns)
+target_link_libraries(test_dns_coro_dispatcher_paths PRIVATE yaddnsc_dns)
 
 # dns_coro_bootstrap_paths — the bootstrap server-entry policy and one server's
 # response, driven by an in-memory replacement for dns::detail::query_classic
-# (see the file header). Links ONLY yaddnsc_coro_dns: anything else defining
+# (see the file header). Links ONLY yaddnsc_dns: anything else defining
 # query_classic would collide with the stand-in at link time.
 add_unit_test(dns_coro_bootstrap_paths SOURCE infrastructure/dns/bootstrap_paths_test.cpp)
-target_link_libraries(test_dns_coro_bootstrap_paths PRIVATE yaddnsc_coro_dns)
+target_link_libraries(test_dns_coro_bootstrap_paths PRIVATE yaddnsc_dns)
 
 # Server-address → backend mapping (bare / bracketed IPv6, IPv4, schemas).
 # Builds backend objects only — no sockets, no queries.
 add_unit_test(dns_factory SOURCE infrastructure/dns/factory_test.cpp)
-target_link_libraries(test_dns_factory PRIVATE yaddnsc_coro_dns yaddnsc_config_infrastructure)
+target_link_libraries(test_dns_factory PRIVATE yaddnsc_dns yaddnsc_config_infrastructure)
 
 # DoT / DoH budgets and error mapping, driven by an injected in-memory
 # StreamFactory on a manual clock: the DoT connect budget, the catch-all
 # UNKNOWN mapping of both resolvers, the DoH per-address connect timeout and
 # the bootstrap server policy. No sockets.
 add_unit_test(dns_coro_resolver SOURCE infrastructure/dns/resolver_coro_test.cpp)
-target_link_libraries(test_dns_coro_resolver PRIVATE yaddnsc_coro_dns yaddnsc_coro)
+target_link_libraries(test_dns_coro_resolver PRIVATE yaddnsc_dns yaddnsc_coro)
 
 # dns_coro_doh_paths — DoH close() idempotence / keep-alive release and the
 # INVALID_URL → CONFIG error mapping, on an injected in-memory StreamFactory
 add_unit_test(dns_coro_doh_paths SOURCE infrastructure/dns/doh_paths_test.cpp)
-target_link_libraries(test_dns_coro_doh_paths PRIVATE yaddnsc_coro_dns yaddnsc_coro)
+target_link_libraries(test_dns_coro_doh_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 
 # dns_coro_dot_paths — the DoT endpoint contract enforced at construction, the
 # SNI default, and close() on a resolver that owns a connection
 add_unit_test(dns_coro_dot_paths SOURCE infrastructure/dns/dot_paths_test.cpp)
-target_link_libraries(test_dns_coro_dot_paths PRIVATE yaddnsc_coro_dns yaddnsc_coro)
+target_link_libraries(test_dns_coro_dot_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 
 if (YADDNSC_HAS_DOQ)
     # dns_coro_doq_paths — DoQ RFC 9250 framing (ID=0, 128B padding), ALPN/SNI,
     # connection reuse, reconnect repair and malformed response handling.
     add_unit_test(dns_coro_doq_paths SOURCE infrastructure/dns/doq_paths_test.cpp)
-    target_link_libraries(test_dns_coro_doq_paths PRIVATE yaddnsc_coro_dns yaddnsc_coro)
+    target_link_libraries(test_dns_coro_doq_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 endif ()
 
 # dns_coro_exchange_socket_failure — the classic UDP exchange's
 # connection_error() arm, reached by replacing socket(2); own executable
 # because the replacement is process-wide
 add_unit_test(dns_coro_exchange_socket_failure SOURCE infrastructure/dns/exchange_socket_failure_test.cpp)
-target_link_libraries(test_dns_coro_exchange_socket_failure PRIVATE yaddnsc_coro_dns yaddnsc_coro)
+target_link_libraries(test_dns_coro_exchange_socket_failure PRIVATE yaddnsc_dns yaddnsc_coro)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(test_dns_coro_exchange_socket_failure PRIVATE YADDNSC_TEST_WRAP_SOCKET=1)
     target_link_options(test_dns_coro_exchange_socket_failure PRIVATE "LINKER:--wrap=socket")
@@ -383,7 +383,7 @@ target_link_libraries(test_net_coro_unit PRIVATE yaddnsc_net OpenSSL::SSL OpenSS
 # paths and the shuffle-safe CA-bundle discovery invariants. The loopback
 # interface name comes from the ipsource getifaddrs snapshot ("lo" vs "lo0").
 add_unit_test(net_socket_paths SOURCE infrastructure/network/tls_socket_paths_test.cpp)
-target_link_libraries(test_net_socket_paths PRIVATE yaddnsc_net yaddnsc_ip_source_infrastructure OpenSSL::Crypto)
+target_link_libraries(test_net_socket_paths PRIVATE yaddnsc_net yaddnsc_ip_source_system OpenSSL::Crypto)
 
 # net_stream_paths — TcpStream/TlsStream paths over loopback that an echo
 # round-trip never reaches: SNI/ALPN session construction and the health probe
@@ -460,14 +460,14 @@ add_unit_test(level_enabled SOURCE infrastructure/logging/level_enabled_test.cpp
 # mdns_response — datagram parsing/filtering is pure logic; the coroutine
 # socket lifecycle is covered by the component test.
 add_unit_test(mdns_response SOURCE infrastructure/ip_source/mdns_response_test.cpp)
-target_link_libraries(test_mdns_response PRIVATE yaddnsc_ip_source_infrastructure)
+target_link_libraries(test_mdns_response PRIVATE yaddnsc_ip_source_system)
 
 # mdns_query — the socket setup (interface metadata, multicast options, group
 # join) reached through MdnsIpSource::resolve(), with setsockopt fault
 # injection; the rejected group join ends every lookup before it is sent.
 add_unit_test(mdns_query SOURCE infrastructure/ip_source/mdns_query_test.cpp)
-target_link_libraries(test_mdns_query PRIVATE yaddnsc_coro_ip_source yaddnsc_coro
-                                              yaddnsc_ip_source_infrastructure yaddnsc_net)
+target_link_libraries(test_mdns_query PRIVATE yaddnsc_ip_source yaddnsc_coro
+                                              yaddnsc_ip_source_system yaddnsc_net)
 # Fault injection for setsockopt; the cases compile only under this macro.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(test_mdns_query PRIVATE YADDNSC_TEST_WRAP_SETSOCKOPT=1)
@@ -479,8 +479,8 @@ endif()
 # construction, and the HTTP response grammar, all on in-memory injection points
 # (net::StreamFactory + hostname resolver) and a getifaddrs snapshot. No sockets.
 add_unit_test(ip_source_paths SOURCE infrastructure/ip_source/ip_source_paths_test.cpp)
-target_link_libraries(test_ip_source_paths PRIVATE yaddnsc_coro_ip_source yaddnsc_coro
-                                                   yaddnsc_ip_source_infrastructure yaddnsc_net)
+target_link_libraries(test_ip_source_paths PRIVATE yaddnsc_ip_source yaddnsc_coro
+                                                   yaddnsc_ip_source_system yaddnsc_net)
 
 # ============================================================================
 #  support/  —  algorithms, containers, formatting, platform wrappers
@@ -498,7 +498,7 @@ add_unit_test(random        SOURCE support/random_test.cpp)
 target_link_libraries(test_random PRIVATE OpenSSL::Crypto)
 # RAND_bytes is replaced only in this executable to exercise fail-closed paths.
 add_unit_test(random_failure SOURCE support/random_failure_test.cpp)
-target_link_libraries(test_random_failure PRIVATE yaddnsc_coro_dns)
+target_link_libraries(test_random_failure PRIVATE yaddnsc_dns)
 add_unit_test(string_util   SOURCE support/string_util_test.cpp)
 add_unit_test(validation    SOURCE support/validation_test.cpp)
 

@@ -19,16 +19,15 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_BOOTSTRAP_H
 #define YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_BOOTSTRAP_H
 
+#include <expected>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include <expected>
-
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/policy.h"  // IWYU pragma: keep — Policy default argument requires the complete type
+#include "infrastructure/dns/endpoint/policy.h"  // IWYU pragma: keep — Policy default argument requires the complete type
 #include "infrastructure/network/address/host_resolver.h"
 
 namespace domain {

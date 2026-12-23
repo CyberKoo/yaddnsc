@@ -11,7 +11,7 @@
 #include <string_view>
 
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/policy.h"
+#include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
 namespace dns {

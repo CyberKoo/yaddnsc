@@ -13,8 +13,8 @@
 #include <gtest/gtest.h>
 
 #include "domain/dns/record_kind.h"
-#include "infrastructure/dns/types.h"
-#include "infrastructure/dns/util.hpp"
+#include "infrastructure/dns/codec/types.h"
+#include "infrastructure/dns/codec/util.hpp"
 #include "support/util/bytes.hpp"
 
 // ── read_u16_be ──────────────────────────────────────────────────────────────

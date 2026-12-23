@@ -34,9 +34,9 @@
 #include "domain/error/error.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/ip_source/iface_util.h"
-#include "infrastructure/ip_source/mdns.h"
-#include "infrastructure/ip_source/result.h"
+#include "infrastructure/ip_source/source/mdns.h"
+#include "infrastructure/ip_source/source/result.h"
+#include "infrastructure/ip_source/system/iface_util.h"
 #include "infrastructure/network/transport/socket_ops.h"
 #include "support/util/fd.hpp"
 
