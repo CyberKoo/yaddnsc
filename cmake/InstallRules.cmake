@@ -20,9 +20,9 @@ endif ()
 # Native packages always use /etc/yaddnsc. DEB and RPM both preserve modified
 # configuration files on upgrade through their package-specific metadata.
 if (YADDNSC_LINUX_PACKAGING)
-    install(FILES ${CMAKE_SOURCE_DIR}/template/deb/yaddnsc_config.json DESTINATION /etc/yaddnsc RENAME config.json COMPONENT runtime)
+    install(FILES ${CMAKE_SOURCE_DIR}/packaging/config/config.json DESTINATION /etc/yaddnsc RENAME config.json COMPONENT runtime)
 else ()
-    install(FILES ${CMAKE_SOURCE_DIR}/template/deb/yaddnsc_config.json DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/yaddnsc RENAME config.json COMPONENT runtime)
+    install(FILES ${CMAKE_SOURCE_DIR}/packaging/config/config.json DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/yaddnsc RENAME config.json COMPONENT runtime)
 endif ()
 
 if (YADDNSC_LINUX_PACKAGING)
@@ -65,7 +65,7 @@ if (SYSTEMD_UNIT_DIR)
         set(YADDNSC_UNIT_BINDIR "${CMAKE_INSTALL_FULL_BINDIR}")
     endif ()
     configure_file(
-            "${CMAKE_SOURCE_DIR}/template/deb/yaddnsc.service.in"
+            "${CMAKE_SOURCE_DIR}/packaging/systemd/yaddnsc.service.in"
             "${CMAKE_BINARY_DIR}/generated/yaddnsc.service"
             @ONLY
     )
@@ -86,7 +86,7 @@ else ()
 endif ()
 
 install(
-    FILES ${CMAKE_SOURCE_DIR}/template/zsh/_yaddnsc
+    FILES ${CMAKE_SOURCE_DIR}/packaging/completions/zsh/_yaddnsc
     DESTINATION ${YADDNSC_ZSH_COMPLETION_DIR}
     COMPONENT runtime
 )
@@ -96,7 +96,7 @@ install(
 # layout that is the standard on all major distros, so the same path
 # works for both DEB and non-DEB builds.
 install(
-    FILES ${CMAKE_SOURCE_DIR}/template/bash/yaddnsc
+    FILES ${CMAKE_SOURCE_DIR}/packaging/completions/bash/yaddnsc
     DESTINATION "share/bash-completion/completions"
     COMPONENT runtime
 )
@@ -109,7 +109,7 @@ else ()
 endif ()
 
 install(
-    FILES ${CMAKE_SOURCE_DIR}/template/fish/yaddnsc.fish
+    FILES ${CMAKE_SOURCE_DIR}/packaging/completions/fish/yaddnsc.fish
     DESTINATION ${YADDNSC_FISH_COMPLETION_DIR}
     COMPONENT runtime
 )
@@ -217,6 +217,8 @@ install(
     COMPONENT dev
 )
 
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/test/sdk_consumer/
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/examples/sdk_consumer/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/yaddnsc/examples COMPONENT dev
-    FILES_MATCHING PATTERN "*.cpp" PATTERN "*.c" PATTERN "CMakeLists.txt" PATTERN "README.md" PATTERN "verify.cmake")
+    FILES_MATCHING PATTERN "*.cpp" PATTERN "*.c" PATTERN "CMakeLists.txt" PATTERN "README.md")
+install(FILES ${PROJECT_SOURCE_DIR}/test/sdk_consumer/verify.cmake
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/yaddnsc/examples COMPONENT dev)

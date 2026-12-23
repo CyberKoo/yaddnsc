@@ -147,7 +147,7 @@ The SDK can be installed independently of the host so third-party drivers can bu
 
 The set of bundled drivers is an explicit, auditable list —`YADDNSC_DRIVERS` in `cmake/Drivers.cmake`, the single source of truth shared with the driver tests. `driver/CMakeLists.txt` includes that file and loops over it; it does not hold the list itself. Adding a bundled driver takes two changes: the name in `YADDNSC_DRIVERS`, and a `driver/<name>/` directory with a `CMakeLists.txt` that creates a target of the same name — the loop skips a subdirectory that defines no target (an unsatisfied optional dependency). It sets the `PREFIX ""` output name, warning flags, LTO, and the install rule above. Runtime auto-discovery (skipping foreign libraries in the driver directory) is unaffected.
 
-Standalone consumer examples that build against the installed package live in `test/sdk_consumer/` (`c_abi_driver.c`, `http_driver.cpp`, `xml_driver.cpp`, `crypto_driver.cpp`).
+Standalone consumer examples that build against the installed package live in `examples/sdk_consumer/` (`c_abi_driver.c`, `http_driver.cpp`, `xml_driver.cpp`, `crypto_driver.cpp`).
 
 ## Driver responsibilities
 

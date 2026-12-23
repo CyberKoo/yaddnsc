@@ -14,10 +14,10 @@ set(CPACK_DEBIAN_RUNTIME_PACKAGE_DEPENDS "libstdc++6 (>= 14)")
 # CMake 4.x no longer supports CPACK_DEBIAN_PACKAGE_CONFFILES. CPack copies each
 # control file into the control archive using its original basename.
 set(CPACK_DEBIAN_RUNTIME_PACKAGE_CONTROL_EXTRA
-        "${CMAKE_SOURCE_DIR}/template/deb/conffiles"
-        "${CMAKE_SOURCE_DIR}/template/deb/postinst"
-        "${CMAKE_SOURCE_DIR}/template/deb/postrm"
-        "${CMAKE_SOURCE_DIR}/template/deb/prerm"
+        "${CMAKE_SOURCE_DIR}/packaging/deb/conffiles"
+        "${CMAKE_SOURCE_DIR}/packaging/deb/postinst"
+        "${CMAKE_SOURCE_DIR}/packaging/deb/postrm"
+        "${CMAKE_SOURCE_DIR}/packaging/deb/prerm"
 )
 
 set(CPACK_DEBIAN_DEVEL_PACKAGE_NAME "yaddnsc-dev")

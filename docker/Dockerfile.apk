@@ -31,8 +31,8 @@ RUN apk add --no-cache \
 WORKDIR /build/apk
 COPY . /src
 
-RUN cp /src/template/apk/APKBUILD /src/template/apk/yaddnsc.pre-install \
-        /src/template/apk/yaddnsc.pre-deinstall . && \
+RUN cp /src/packaging/apk/APKBUILD /src/packaging/apk/yaddnsc.pre-install \
+        /src/packaging/apk/yaddnsc.pre-deinstall . && \
     abuild-keygen -a -n && \
     cp /root/.config/abuild/*.rsa.pub /etc/apk/keys/ && \
     abuild -F -P /apk-out

@@ -42,8 +42,8 @@ dev() {
 
 openrc() {
     depends="$pkgname=$pkgver-r$pkgrel openrc"
-    install -Dm755 "$builddir/template/apk/yaddnsc.initd" \
+    install -Dm755 "$builddir/packaging/apk/yaddnsc.initd" \
         "$subpkgdir/etc/init.d/yaddnsc"
-    install -Dm644 "$builddir/template/apk/yaddnsc.confd" \
+    install -Dm644 "$builddir/packaging/apk/yaddnsc.confd" \
         "$subpkgdir/etc/conf.d/yaddnsc"
 }

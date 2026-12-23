@@ -90,13 +90,13 @@ fabric.properties
 
 # Local, machine-specific configuration files.
 # yaddnsc looks for ./config.json by default (see README "Configuration");
-# the packaged config template is template/deb/yaddnsc_config.json.
+# the packaged default configuration lives at packaging/config/config.json.
 config.json
 config*.json
 
-# Exception: keep a template/config.json example tracked even though it matches
+# Exception: keep packaging/config/config.json tracked even though it matches
 # `config*.json` above (gitignore patterns match at any directory depth).
-!template/config.json
+!packaging/config/config.json
 
 # Editor/LSP tool caches (clangd, neocmakelsp, ...)
 .cache/

@@ -100,10 +100,10 @@ target_link_libraries(test_cli_parser PRIVATE yaddnsc_cli_adapter)
 add_unit_test(cli_presenter SOURCE cli/presenter_test.cpp)
 target_link_libraries(test_cli_presenter PRIVATE yaddnsc_cli_adapter)
 
-# completion — the shell scripts under template/ stay in sync with the
-# parser's command/alias set; reads files only, links no production code
+# completion — the shell scripts under packaging/completions/ stay in sync with
+# the parser's command/alias set; reads files only, links no production code
 add_unit_test(cli_completion SOURCE cli/completion_test.cpp)
-target_compile_definitions(test_cli_completion PRIVATE YADDNSC_TEMPLATE_DIR="${PROJECT_SOURCE_DIR}/template")
+target_compile_definitions(test_cli_completion PRIVATE YADDNSC_COMPLETIONS_DIR="${PROJECT_SOURCE_DIR}/packaging/completions")
 
 # ============================================================================
 #  coro/  —  the coroutine runtime (src/coro/)

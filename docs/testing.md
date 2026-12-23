@@ -30,13 +30,13 @@ Tests use GoogleTest/GoogleMock as the project's fixed framework pair; a test na
 | Unit        | `test/unit/`                         | No — no external network or real provider; loopback sockets and temp files do occur |
 | Driver      | `test/driver/`                       | No — each driver is compiled into its test binary and driven through the C ABI with fake host services |
 | Component   | `test/component/`                    | Real loopback sockets, multicast, TLS |
-| Plugin ABI  | `test/plugin/`, `test/sdk_consumer/` | Loads a real `.so` via dlopen         |
+| Plugin ABI  | `test/plugin/`, `examples/sdk_consumer/` | Loads a real `.so` via dlopen         |
 | Integration | `test/integration/`                  | Yes — the built `yaddnsc` binary      |
 | Benchmarks  | `test/perf/`                         | No — Google Benchmark                 |
 
 The driver list behind `test/driver/` is the same one `driver/` builds from (see [custom-drivers.md](custom-drivers.md#sdk-distribution)), so a new bundled driver gets its test target automatically — except for libxml2-based drivers such as `namecheap` and `route53`, whose test targets are skipped when libxml2 was not found.
 
-`test/sdk_consumer/` is the exception in the table: it is not part of the CTest tree but a standalone CMake project that builds against the *installed* package (see below).
+`examples/sdk_consumer/` is the exception in the table: it is not part of the CTest tree but a standalone CMake project installed with the development package and verified via `test/sdk_consumer/` (see below).
 
 Within `test/unit/`, the layout mirrors the `src/` layering: `domain/`, `application/`, `cli/`, `composition/`, `coro/`, `infrastructure/<module>/` and `support/` hold the tests of their namesake source layer. One extra directory has no `src/` counterpart: `sdk/` covers the public plugin headers under `include/yaddnsc/sdk/`, including the SDK signing helpers. CTest target names are stable across moves; only file paths follow the source tree.
 

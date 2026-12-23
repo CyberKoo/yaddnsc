@@ -50,7 +50,7 @@ DEB and RPM must use separate build directories because their native systemd pat
 
 ### APK package build
 
-Alpine uses `template/apk/APKBUILD` and abuild rather than CPack. The container entry point builds `yaddnsc`, `yaddnsc-dev`, and `yaddnsc-openrc` packages into `apk-out/`:
+Alpine uses `packaging/apk/APKBUILD` and abuild rather than CPack. The container entry point builds `yaddnsc`, `yaddnsc-dev`, and `yaddnsc-openrc` packages into `apk-out/`:
 
 ```bash
 ./docker/build-apk.sh alpine:3 --jobs 2
