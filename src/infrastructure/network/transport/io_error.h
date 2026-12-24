@@ -19,10 +19,6 @@ enum class IoError {
                            ///< from CONNECTION_FAILED so the layer above can
                            ///< tell a peer that would not complete a
                            ///< negotiation from an unreachable socket.
-    RESPONSE_TOO_LARGE,    ///< The peer sent more bytes than the caller's
-                           ///< framing/response budget allows. Distinct from
-                           ///< CONNECTION_FAILED so callers fail fast instead
-                           ///< of treating an oversized reply as a lost link.
     END_OF_STREAM,         ///< An orderly peer close ended the stream. Distinct
                            ///< from CONNECTION_FAILED so framing code can
                            ///< accept EOF only where the protocol allows it.

@@ -50,8 +50,9 @@ public:
     /// @param context       Pre-built QUIC trust context; null fails closed.
     /// @param options       Outbound interface binding.
     /// @param tls_options   SNI / ALPN policy (ALPN is required by QUIC).
+    /// @param app_errors    Outbound QUIC application error codes for graceful close and stream cancel.
     OpenSslQuicConnection(domain::InetAddress address, std::uint16_t port, std::shared_ptr<const QuicContext> context,
-                          ConnectOptions options = {}, TlsOptions tls_options = {});
+                          ConnectOptions options = {}, TlsOptions tls_options = {}, QuicAppErrorCodes app_errors = {});
 
     ~OpenSslQuicConnection() noexcept override;
 
@@ -62,7 +63,7 @@ public:
 
     [[nodiscard]] coro::Task<std::expected<void, IoError>> ensure_connected() override;
 
-    [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, IoError>> exchange_stream(
+    [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> exchange_stream(
         std::span<const std::uint8_t> request, std::size_t max_response_bytes) override;
 
     void close() noexcept override;
@@ -70,7 +71,7 @@ public:
     [[nodiscard]] bool connected() const noexcept override;
 
 private:
-    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, FAILED };
+    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, CLOSING, FAILED };
 
     struct SslDeleter {
         void operator()(SSL* ssl) const noexcept;
@@ -82,7 +83,15 @@ private:
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_for_io();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> pump_io();
+    [[nodiscard]] std::expected<SslPtr, QuicStreamError> open_stream();
+    [[nodiscard]] coro::Task<std::expected<void, QuicStreamError>> write_request(SSL* stream,
+                                                                                 std::span<const std::uint8_t> request);
+    [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> read_response(
+        SSL* stream, std::size_t max_response_bytes);
+    [[nodiscard]] QuicStreamError handle_write_failure(SSL* stream);
+    [[nodiscard]] QuicStreamError connection_failed_error() const noexcept;
     void drive_events() noexcept;
+    void wake_all_io() noexcept;
     void notify_all_waiters() noexcept;
     void finish_stream() noexcept;
     void teardown_now() noexcept;
@@ -93,6 +102,7 @@ private:
     std::uint16_t port_{0};
     ConnectOptions connect_options_;
     TlsOptions tls_options_;
+    QuicAppErrorCodes app_errors_;
     std::vector<unsigned char> alpn_proto_;
     std::shared_ptr<const QuicContext> context_;
     // Declaration order matters: conn_ borrows fd_, so conn_ must be destroyed first.
@@ -101,7 +111,6 @@ private:
     ConnectionState state_{ConnectionState::CLOSED};
     coro::AsyncMutex connect_mutex_;
     std::size_t active_streams_{0};
-    bool close_requested_{false};
     bool io_pump_active_{false};
     coro::CancelScope* pump_scope_{nullptr};
     std::vector<coro::Notification*> io_waiters_;

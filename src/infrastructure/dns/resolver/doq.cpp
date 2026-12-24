@@ -37,6 +37,94 @@ namespace {
 constexpr unsigned char ALPN_DOQ[] = {3, 'd', 'o', 'q'};
 constexpr std::size_t MAX_FRAMED_DOQ_RESPONSE = MAX_RESPONSE_SIZE + 2;
 
+// RFC 9250 §4.3 DoQ application error codes.
+constexpr std::uint64_t DOQ_NO_ERROR = 0x00;
+constexpr std::uint64_t DOQ_INTERNAL_ERROR = 0x01;
+constexpr std::uint64_t DOQ_PROTOCOL_ERROR = 0x02;
+constexpr std::uint64_t DOQ_REQUEST_CANCELLED = 0x03;
+constexpr std::uint64_t DOQ_EXCESSIVE_LOAD = 0x04;
+constexpr std::uint64_t DOQ_UNSPECIFIED_ERROR = 0x05;
+
+constexpr net::QuicAppErrorCodes DOQ_APP_ERRORS{
+    .graceful_close = DOQ_NO_ERROR,
+    .stream_cancel = DOQ_REQUEST_CANCELLED,
+};
+
+enum class ConnectionAction { KEEP, DROP, DROP_AND_REPAIR };
+
+struct ExchangeFailure {
+    domain::DnsErrorInfo error;
+    ConnectionAction action{ConnectionAction::KEEP};
+};
+
+[[nodiscard]] std::string format_doq_app_error(const std::uint64_t code) {
+    switch (code) {
+        case DOQ_NO_ERROR:
+            return "DOQ_NO_ERROR";
+        case DOQ_INTERNAL_ERROR:
+            return "DOQ_INTERNAL_ERROR";
+        case DOQ_PROTOCOL_ERROR:
+            return "DOQ_PROTOCOL_ERROR";
+        case DOQ_REQUEST_CANCELLED:
+            return "DOQ_REQUEST_CANCELLED";
+        case DOQ_EXCESSIVE_LOAD:
+            return "DOQ_EXCESSIVE_LOAD";
+        case DOQ_UNSPECIFIED_ERROR:
+            return "DOQ_UNSPECIFIED_ERROR";
+        default:
+            return fmt::format("error code 0x{:x}", code);
+    }
+}
+
+/// Single-source RFC 9250 §4.3 mapping shared by stream resets and connection closes.
+[[nodiscard]] std::pair<domain::DnsError, ConnectionAction> classify_doq_app_error(
+    const std::uint64_t app_code, const bool is_connection_close) noexcept {
+    if (app_code == DOQ_PROTOCOL_ERROR) {
+        return {domain::DnsError::PARSE, is_connection_close ? ConnectionAction::DROP : ConnectionAction::KEEP};
+    }
+    if (app_code == DOQ_EXCESSIVE_LOAD) {
+        return {domain::DnsError::RETRY, is_connection_close ? ConnectionAction::DROP : ConnectionAction::KEEP};
+    }
+    if (is_connection_close) {
+        return {domain::DnsError::CONNECTION, ConnectionAction::DROP_AND_REPAIR};
+    }
+    return {domain::DnsError::RETRY, ConnectionAction::KEEP};
+}
+
+[[nodiscard]] ExchangeFailure map_quic_stream_error(const net::QuicStreamError& error) {
+    switch (error.code()) {
+        case net::QuicStreamErrorCode::RESPONSE_TOO_LARGE:
+            return {.error = {domain::DnsError::PARSE, "DoQ server response exceeded framing limit"},
+                    .action = ConnectionAction::KEEP};
+        case net::QuicStreamErrorCode::STREAM_LIMIT:
+            return {.error = {domain::DnsError::RETRY, "DoQ connection reached peer stream concurrency limit"},
+                    .action = ConnectionAction::KEEP};
+        case net::QuicStreamErrorCode::STREAM_RESET: {
+            if (!error.app_error_code()) {
+                return {.error = {domain::DnsError::RETRY, "DoQ stream reset by peer"},
+                        .action = ConnectionAction::KEEP};
+            }
+            const std::uint64_t app_code = *error.app_error_code();
+            const auto [dns_code, action] = classify_doq_app_error(app_code, /*is_connection_close=*/false);
+            return {.error = {dns_code, fmt::format("DoQ server reset stream with {}", format_doq_app_error(app_code))},
+                    .action = action};
+        }
+        case net::QuicStreamErrorCode::CONNECTION_FAILED: {
+            if (!error.app_error_code()) {
+                return {.error = {domain::DnsError::CONNECTION, "DoQ stream exchange failed"},
+                        .action = ConnectionAction::DROP_AND_REPAIR};
+            }
+            const std::uint64_t app_code = *error.app_error_code();
+            const auto [dns_code, action] = classify_doq_app_error(app_code, /*is_connection_close=*/true);
+            return {.error = {dns_code,
+                              fmt::format("DoQ server closed connection with {}", format_doq_app_error(app_code))},
+                    .action = action};
+        }
+    }
+    return {.error = {domain::DnsError::CONNECTION, "DoQ stream exchange failed"},
+            .action = ConnectionAction::DROP_AND_REPAIR};
+}
+
 [[nodiscard]] coro::Task<std::expected<void, domain::DnsErrorInfo>> connect_with_budget(net::QuicConnection& connection,
                                                                                         const Policy& policy) {
     auto connected =
@@ -45,39 +133,38 @@ constexpr std::size_t MAX_FRAMED_DOQ_RESPONSE = MAX_RESPONSE_SIZE + 2;
         co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::RETRY, "DoQ connection timed out"});
     }
     if (!*connected) {
+        if (connected->error() == net::IoError::TLS_HANDSHAKE_FAILED) {
+            co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoQ TLS handshake failed"});
+        }
         co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoQ connection failed"});
     }
     co_return {};
 }
 
 /// One framed DoQ exchange on a fresh bidirectional stream; no retry or recovery here.
-[[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> exchange_dns(
+[[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, ExchangeFailure>> exchange_dns(
     net::QuicConnection& connection, const std::span<const std::uint8_t> query,
     const std::span<const std::uint8_t> framed) {
     auto raw = co_await connection.exchange_stream(framed, MAX_FRAMED_DOQ_RESPONSE);
     if (!raw) {
-        if (raw.error() == net::IoError::RESPONSE_TOO_LARGE) {
-            co_return std::unexpected(
-                domain::DnsErrorInfo{domain::DnsError::PARSE, "DoQ server response exceeded framing limit"});
-        }
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoQ stream exchange failed"});
+        co_return std::unexpected(map_quic_stream_error(raw.error()));
     }
     if (raw->size() < 2) {
         co_return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::PARSE, "DoQ server returned a truncated length prefix"});
+            ExchangeFailure{.error = {domain::DnsError::PARSE, "DoQ server returned a truncated length prefix"}});
     }
     const auto length = read_length(std::span<const std::uint8_t, 2>{raw->data(), 2});
     if (!length || raw->size() != static_cast<std::size_t>(*length) + 2) {
-        co_return std::unexpected(domain::DnsErrorInfo{
-            domain::DnsError::PARSE, "DoQ server announced an invalid or mismatched response length"});
+        co_return std::unexpected(ExchangeFailure{
+            .error = {domain::DnsError::PARSE, "DoQ server announced an invalid or mismatched response length"}});
     }
     std::vector<std::uint8_t> response(raw->begin() + 2, raw->end());
     if (auto valid = Validator::validate_response(query, response); !valid) {
-        co_return std::unexpected(std::move(valid.error()));
+        co_return std::unexpected(ExchangeFailure{.error = std::move(valid.error())});
     }
     if (detail::is_truncated(response)) {
         co_return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::PARSE, "DoQ server returned a truncated (TC) answer"});
+            ExchangeFailure{.error = {domain::DnsError::PARSE, "DoQ server returned a truncated (TC) answer"}});
     }
     co_return response;
 }
@@ -141,12 +228,13 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqRe
         const auto epoch = ready->second;
         auto response = co_await exchange_dns(*conn, query_bytes, *framed);
         if (!response) {
-            const bool repair = reused && response.error().code == domain::DnsError::CONNECTION;
-            if (response.error().code == domain::DnsError::CONNECTION && connection_epoch_ == epoch) {
+            const ConnectionAction action = response.error().action;
+            const bool repair = reused && action == ConnectionAction::DROP_AND_REPAIR;
+            if (action != ConnectionAction::KEEP && connection_epoch_ == epoch) {
                 drop_connection();
             }
             if (!repair) {
-                co_return std::unexpected(std::move(response.error()));
+                co_return std::unexpected(std::move(response.error().error));
             }
             auto retry_ready = co_await ensure_connection();
             if (!retry_ready) {
@@ -156,10 +244,10 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqRe
             const auto retry_epoch = retry_ready->second;
             response = co_await exchange_dns(*retry_conn, query_bytes, *framed);
             if (!response) {
-                if (response.error().code == domain::DnsError::CONNECTION && connection_epoch_ == retry_epoch) {
+                if (response.error().action != ConnectionAction::KEEP && connection_epoch_ == retry_epoch) {
                     drop_connection();
                 }
-                co_return std::unexpected(std::move(response.error()));
+                co_return std::unexpected(std::move(response.error().error));
             }
         }
         SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), response->size(), host);
@@ -204,7 +292,7 @@ DoqResolver::ensure_connection() {
     domain::DnsErrorInfo last{domain::DnsError::CONNECTION, "No DoQ address"};
     for (const auto& address : *resolved) {
         auto connection = std::shared_ptr<net::QuicConnection>(
-            factory.create_quic(address, port_, options_.connect, options_.tls, options_.quic_context));
+            factory.create_quic(address, port_, options_.connect, options_.tls, options_.quic_context, DOQ_APP_ERRORS));
         auto connected = co_await connect_with_budget(*connection, options_.policy);
         if (connected) {
             ++connection_epoch_;

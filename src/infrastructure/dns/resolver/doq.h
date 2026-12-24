@@ -56,10 +56,14 @@ struct DoqEndpointOptions : TransportEndpointOptions {
 /// concurrent in-flight streams, and a mutex that serializes connection setup.
 /// Failure: expected<raw response, DnsErrorInfo>. Each attempt bounds bootstrap
 /// and I/O via the injected policy. Cancelling one query resets only its stream
-/// and propagates without dropping sibling queries. Malformed, oversized, or
-/// truncated replies become PARSE; transport/bootstrap failures become
-/// CONNECTION. A lost reused connection may be repaired once within the same
-/// attempt budget.
+/// and propagates without dropping sibling queries; peer stream resets and
+/// stream-limit refusals are isolated to the failing query without dropping the
+/// shared connection, and RFC 9250 §4.3 error codes are mapped by category
+/// (DOQ_PROTOCOL_ERROR -> PARSE; DOQ_EXCESSIVE_LOAD / DOQ_INTERNAL_ERROR /
+/// DOQ_REQUEST_CANCELLED -> RETRY). Malformed, oversized, or truncated replies
+/// become PARSE; transport/bootstrap/TLS failures become CONNECTION. A lost
+/// reused connection may be repaired once within the same attempt budget unless
+/// the peer closed it with DOQ_PROTOCOL_ERROR or DOQ_EXCESSIVE_LOAD.
 /// Thread safety: loop thread only; multiple queries may execute concurrently
 /// on the same connection.
 class DoqResolver final : public Resolver {

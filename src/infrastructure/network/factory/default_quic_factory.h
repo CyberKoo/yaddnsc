@@ -23,7 +23,8 @@ public:
     [[nodiscard]] std::unique_ptr<QuicConnection> create_quic(domain::InetAddress address, std::uint16_t port,
                                                               const ConnectOptions& options,
                                                               const TlsOptions& tls_options,
-                                                              std::shared_ptr<const QuicContext> quic_context) override;
+                                                              std::shared_ptr<const QuicContext> quic_context,
+                                                              const QuicAppErrorCodes& app_errors = {}) override;
 };
 
 #endif  // YADDNSC_HAS_DOQ
