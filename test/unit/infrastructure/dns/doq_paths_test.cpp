@@ -82,25 +82,30 @@ namespace {
     return resp;
 }
 
-using ExchangeHandler =
-    std::function<std::expected<std::vector<std::uint8_t>, net::IoError>(std::span<const std::uint8_t>, std::size_t)>;
+using ExchangeHandler = std::function<std::expected<std::vector<std::uint8_t>, net::QuicStreamError>(
+    std::span<const std::uint8_t>, std::size_t)>;
 
 class FakeQuicConnection final : public net::QuicConnection {
 public:
-    explicit FakeQuicConnection(ExchangeHandler handler) : handler_(std::move(handler)) {}
+    explicit FakeQuicConnection(ExchangeHandler handler, std::optional<net::IoError> connect_error = std::nullopt)
+        : handler_(std::move(handler)), connect_error_(connect_error) {}
 
     coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
+        if (connect_error_) {
+            connected_ = false;
+            co_return std::unexpected(*connect_error_);
+        }
         connected_ = true;
         co_return {};
     }
 
-    coro::Task<std::expected<std::vector<std::uint8_t>, net::IoError>> exchange_stream(
+    coro::Task<std::expected<std::vector<std::uint8_t>, net::QuicStreamError>> exchange_stream(
         const std::span<const std::uint8_t> request, const std::size_t max_response_bytes) override {
         if (!connected_) {
-            co_return std::unexpected(net::IoError::CONNECTION_FAILED);
+            co_return std::unexpected(net::QuicStreamError::connection_failed());
         }
         auto result = handler_(request, max_response_bytes);
-        if (!result) {
+        if (!result && result.error().code() == net::QuicStreamErrorCode::CONNECTION_FAILED) {
             connected_ = false;
         }
         co_return result;
@@ -112,22 +117,26 @@ public:
 
 private:
     ExchangeHandler handler_;
+    std::optional<net::IoError> connect_error_;
     bool connected_{false};
 };
 
 class FakeQuicFactory final : public net::QuicConnectionFactory {
 public:
-    explicit FakeQuicFactory(ExchangeHandler handler) : handler_(std::move(handler)) {}
+    explicit FakeQuicFactory(ExchangeHandler handler, std::optional<net::IoError> connect_error = std::nullopt)
+        : handler_(std::move(handler)), connect_error_(connect_error) {}
 
     std::unique_ptr<net::QuicConnection> create_quic(const domain::InetAddress address, const std::uint16_t port,
                                                      const net::ConnectOptions&, const net::TlsOptions& tls_options,
-                                                     std::shared_ptr<const net::QuicContext>) override {
+                                                     std::shared_ptr<const net::QuicContext>,
+                                                     const net::QuicAppErrorCodes& app_errors) override {
         ++created_count;
         last_address = address;
         last_port = port;
         last_sni = tls_options.sni_hostname;
         last_alpn.assign(tls_options.alpn_proto.begin(), tls_options.alpn_proto.end());
-        return std::make_unique<FakeQuicConnection>(handler_);
+        last_app_errors = app_errors;
+        return std::make_unique<FakeQuicConnection>(handler_, connect_error_);
     }
 
     int created_count{0};
@@ -135,9 +144,11 @@ public:
     std::uint16_t last_port{0};
     std::optional<std::string> last_sni;
     std::vector<unsigned char> last_alpn;
+    net::QuicAppErrorCodes last_app_errors{};
 
 private:
     ExchangeHandler handler_;
+    std::optional<net::IoError> connect_error_;
 };
 
 [[nodiscard]] net::HostResolver static_resolver(const std::string_view ip) {
@@ -160,7 +171,7 @@ TEST(DoqResolverTest, SendsRfc9250ZeroIdPaddedFramedQueryAndReusesConnection) {
     std::vector<std::vector<std::uint8_t>> captured_queries;
     auto factory = std::make_shared<FakeQuicFactory>(
         [&captured_queries](const std::span<const std::uint8_t> framed,
-                            const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::IoError> {
+                            const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
             EXPECT_GE(framed.size(), 14U);
             const auto declared_len = Utils::Bytes::read_u16_be(framed);
             EXPECT_EQ(framed.size(), static_cast<std::size_t>(declared_len) + 2U);
@@ -193,6 +204,8 @@ TEST(DoqResolverTest, SendsRfc9250ZeroIdPaddedFramedQueryAndReusesConnection) {
     EXPECT_EQ(factory->last_sni, "doq.example");
     const std::vector<unsigned char> expected_alpn{3, 'd', 'o', 'q'};
     EXPECT_EQ(factory->last_alpn, expected_alpn);
+    EXPECT_EQ(factory->last_app_errors.graceful_close, 0x00U);
+    EXPECT_EQ(factory->last_app_errors.stream_cancel, 0x03U);
 
     const auto parsed = dns::RecordParser::parse_strings(*first, "example.com", dns::RecordType::A);
     ASSERT_EQ(parsed.records.size(), 1U);
@@ -203,10 +216,10 @@ TEST(DoqResolverTest, RepairsLostReusedConnectionOnce) {
     int attempts = 0;
     auto factory = std::make_shared<FakeQuicFactory>(
         [&attempts](const std::span<const std::uint8_t> framed,
-                    const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::IoError> {
+                    const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
             ++attempts;
             if (attempts == 2) {
-                return std::unexpected(net::IoError::CONNECTION_FAILED);
+                return std::unexpected(net::QuicStreamError::connection_failed());
             }
             const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 7});
             return *dns::frame_message(response);
@@ -232,7 +245,7 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
     {
         auto factory = std::make_shared<FakeQuicFactory>(
             [](const std::span<const std::uint8_t>,
-               const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::IoError> {
+               const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
                 return std::vector<std::uint8_t>{0x00, 0x20, 0x01, 0x02};
             });
         dns::DoqEndpointOptions options;
@@ -250,7 +263,7 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
     {
         auto factory = std::make_shared<FakeQuicFactory>(
             [](const std::span<const std::uint8_t> framed,
-               const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::IoError> {
+               const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
                 const auto response = build_a_response(framed.subspan(2), {192, 0, 2, 1}, /*truncated=*/true);
                 return *dns::frame_message(response);
             });
@@ -270,10 +283,10 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
         int calls = 0;
         auto factory = std::make_shared<FakeQuicFactory>(
             [&calls](const std::span<const std::uint8_t> framed,
-                     const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::IoError> {
+                     const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
                 ++calls;
                 if (calls == 2) {
-                    return std::unexpected(net::IoError::RESPONSE_TOO_LARGE);
+                    return std::unexpected(net::QuicStreamError::response_too_large());
                 }
                 const auto response = build_a_response(framed.subspan(2), {192, 0, 2, 2});
                 return *dns::frame_message(response);
@@ -288,7 +301,8 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
         const auto oversized = coro::run(loop, resolver.query("big.example", domain::RecordKind::A));
         ASSERT_FALSE(oversized.has_value());
         EXPECT_EQ(oversized.error().code, domain::DnsError::PARSE);
-        EXPECT_EQ(calls, 2);
+        ASSERT_TRUE(coro::run(loop, resolver.query("after.example", domain::RecordKind::A)).has_value());
+        EXPECT_EQ(calls, 3);
         EXPECT_EQ(factory->created_count, 1);
     }
 }
@@ -310,7 +324,7 @@ TEST(DoqResolverTest, MultiplexesConcurrentQueriesOverSingleConnection) {
             co_return {};
         }
 
-        coro::Task<std::expected<std::vector<std::uint8_t>, net::IoError>> exchange_stream(
+        coro::Task<std::expected<std::vector<std::uint8_t>, net::QuicStreamError>> exchange_stream(
             const std::span<const std::uint8_t> framed, const std::size_t) override {
             const std::vector<std::uint8_t> query(framed.begin() + 2, framed.end());
             ++state_.in_flight;
@@ -345,7 +359,8 @@ TEST(DoqResolverTest, MultiplexesConcurrentQueriesOverSingleConnection) {
 
         std::unique_ptr<net::QuicConnection> create_quic(domain::InetAddress, std::uint16_t, const net::ConnectOptions&,
                                                          const net::TlsOptions&,
-                                                         std::shared_ptr<const net::QuicContext>) override {
+                                                         std::shared_ptr<const net::QuicContext>,
+                                                         const net::QuicAppErrorCodes&) override {
             ++state_.created;
             return std::make_unique<BarrierQuicConnection>(state_);
         }
@@ -380,6 +395,280 @@ TEST(DoqResolverTest, MultiplexesConcurrentQueriesOverSingleConnection) {
     ASSERT_TRUE(second.has_value());
     EXPECT_EQ(state.created, 1);
     EXPECT_EQ(state.max_in_flight, 2U);
+}
+
+TEST(DoqResolverTest, IsolatesPeerStreamResetAndMapsRfc9250ErrorCodes) {
+    struct Case {
+        net::QuicStreamError stream_error;
+        domain::DnsError expected_code;
+        std::string_view expected_substring;
+    };
+
+    const std::vector<Case> cases{
+        {net::QuicStreamError::stream_reset(0x00U), domain::DnsError::RETRY, "DOQ_NO_ERROR"},
+        {net::QuicStreamError::stream_reset(0x01U), domain::DnsError::RETRY, "DOQ_INTERNAL_ERROR"},
+        {net::QuicStreamError::stream_reset(0x02U), domain::DnsError::PARSE, "DOQ_PROTOCOL_ERROR"},
+        {net::QuicStreamError::stream_reset(0x03U), domain::DnsError::RETRY, "DOQ_REQUEST_CANCELLED"},
+        {net::QuicStreamError::stream_reset(0x04U), domain::DnsError::RETRY, "DOQ_EXCESSIVE_LOAD"},
+        {net::QuicStreamError::stream_reset(0x05U), domain::DnsError::RETRY, "DOQ_UNSPECIFIED_ERROR"},
+        {net::QuicStreamError::stream_reset(0xd098ea5eU), domain::DnsError::RETRY, "0xd098ea5e"},
+        {net::QuicStreamError::stream_reset(), domain::DnsError::RETRY, "reset by peer"},
+        {net::QuicStreamError::stream_limit(), domain::DnsError::RETRY, "stream concurrency limit"},
+    };
+
+    std::optional<net::QuicStreamError> injected;
+    auto factory = std::make_shared<FakeQuicFactory>(
+        [&injected](const std::span<const std::uint8_t> framed,
+                    const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
+            if (injected) {
+                return std::unexpected(*injected);
+            }
+            const auto response = build_a_response(framed.subspan(2), {203, 0, 113, 55});
+            return *dns::frame_message(response);
+        });
+
+    dns::DoqEndpointOptions options;
+    options.resolve = static_resolver("127.0.0.1");
+    options.factory = factory;
+    dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
+
+    coro::Loop loop;
+    ASSERT_TRUE(coro::run(loop, resolver.query("warmup.example", domain::RecordKind::A)).has_value());
+    EXPECT_EQ(factory->created_count, 1);
+
+    for (const auto& test_case : cases) {
+        injected = test_case.stream_error;
+        const auto res = coro::run(loop, resolver.query("reset.example", domain::RecordKind::A));
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, test_case.expected_code);
+        EXPECT_NE(res.error().message.find(test_case.expected_substring), std::string::npos) << res.error().message;
+        EXPECT_EQ(factory->created_count, 1);
+    }
+
+    // The shared connection must remain usable without reconnecting.
+    injected.reset();
+    ASSERT_TRUE(coro::run(loop, resolver.query("after.example", domain::RecordKind::A)).has_value());
+    EXPECT_EQ(factory->created_count, 1);
+}
+
+TEST(DoqResolverTest, MapsPeerConnectionCloseAppErrorsAndControlsRepair) {
+    // 1. Graceful peer CONNECTION_CLOSE (DOQ_NO_ERROR) on a reused connection repairs once.
+    {
+        int calls = 0;
+        auto factory = std::make_shared<FakeQuicFactory>(
+            [&calls](const std::span<const std::uint8_t> framed,
+                     const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
+                ++calls;
+                if (calls == 2) {
+                    return std::unexpected(net::QuicStreamError::connection_failed(0x00U));
+                }
+                const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 10});
+                return *dns::frame_message(response);
+            });
+        dns::DoqEndpointOptions options;
+        options.resolve = static_resolver("127.0.0.1");
+        options.factory = factory;
+        dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("one.example", domain::RecordKind::A)).has_value());
+        ASSERT_TRUE(coro::run(loop, resolver.query("two.example", domain::RecordKind::A)).has_value());
+        EXPECT_EQ(calls, 3);
+        EXPECT_EQ(factory->created_count, 2);
+    }
+
+    // 2. Peer CONNECTION_CLOSE (DOQ_EXCESSIVE_LOAD) drops the dead connection and returns RETRY without immediate
+    // repair.
+    {
+        int calls = 0;
+        auto factory = std::make_shared<FakeQuicFactory>(
+            [&calls](const std::span<const std::uint8_t> framed,
+                     const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
+                ++calls;
+                if (calls == 2) {
+                    return std::unexpected(net::QuicStreamError::connection_failed(0x04U));
+                }
+                const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 11});
+                return *dns::frame_message(response);
+            });
+        dns::DoqEndpointOptions options;
+        options.resolve = static_resolver("127.0.0.1");
+        options.factory = factory;
+        dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("one.example", domain::RecordKind::A)).has_value());
+        const auto overloaded = coro::run(loop, resolver.query("two.example", domain::RecordKind::A));
+        ASSERT_FALSE(overloaded.has_value());
+        EXPECT_EQ(overloaded.error().code, domain::DnsError::RETRY);
+        EXPECT_NE(overloaded.error().message.find("DOQ_EXCESSIVE_LOAD"), std::string::npos);
+        EXPECT_EQ(factory->created_count, 1);
+
+        // Next caller establishes a fresh connection.
+        ASSERT_TRUE(coro::run(loop, resolver.query("three.example", domain::RecordKind::A)).has_value());
+        EXPECT_EQ(factory->created_count, 2);
+    }
+
+    // 3. Peer CONNECTION_CLOSE (DOQ_PROTOCOL_ERROR) drops the dead connection and returns PARSE without repair.
+    {
+        int calls = 0;
+        auto factory = std::make_shared<FakeQuicFactory>(
+            [&calls](const std::span<const std::uint8_t> framed,
+                     const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
+                ++calls;
+                if (calls == 2) {
+                    return std::unexpected(net::QuicStreamError::connection_failed(0x02U));
+                }
+                const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 12});
+                return *dns::frame_message(response);
+            });
+        dns::DoqEndpointOptions options;
+        options.resolve = static_resolver("127.0.0.1");
+        options.factory = factory;
+        dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("one.example", domain::RecordKind::A)).has_value());
+        const auto proto_err = coro::run(loop, resolver.query("two.example", domain::RecordKind::A));
+        ASSERT_FALSE(proto_err.has_value());
+        EXPECT_EQ(proto_err.error().code, domain::DnsError::PARSE);
+        EXPECT_NE(proto_err.error().message.find("DOQ_PROTOCOL_ERROR"), std::string::npos);
+        EXPECT_EQ(factory->created_count, 1);
+    }
+}
+
+TEST(DoqResolverTest, DistinguishesTlsHandshakeFailureFromGenericConnectionFailure) {
+    auto empty_handler = [](const std::span<const std::uint8_t>,
+                            const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
+        return std::unexpected(net::QuicStreamError::connection_failed());
+    };
+
+    {
+        auto factory = std::make_shared<FakeQuicFactory>(empty_handler, net::IoError::TLS_HANDSHAKE_FAILED);
+        dns::DoqEndpointOptions options;
+        options.resolve = static_resolver("127.0.0.1");
+        options.factory = factory;
+        dns::DoqResolver resolver("doq.example", 853, std::move(options));
+
+        coro::Loop loop;
+        const auto res = coro::run(loop, resolver.query("a.example", domain::RecordKind::A));
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, domain::DnsError::CONNECTION);
+        EXPECT_NE(res.error().message.find("TLS handshake"), std::string::npos);
+    }
+
+    {
+        auto factory = std::make_shared<FakeQuicFactory>(empty_handler, net::IoError::CONNECTION_FAILED);
+        dns::DoqEndpointOptions options;
+        options.resolve = static_resolver("127.0.0.1");
+        options.factory = factory;
+        dns::DoqResolver resolver("doq.example", 853, std::move(options));
+
+        coro::Loop loop;
+        const auto res = coro::run(loop, resolver.query("a.example", domain::RecordKind::A));
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, domain::DnsError::CONNECTION);
+        EXPECT_EQ(res.error().message.find("TLS handshake"), std::string::npos);
+    }
+}
+
+TEST(DoqResolverTest, IsolatesConcurrentStreamResetWithoutInterruptingSiblingQuery) {
+    struct SharedState {
+        std::size_t calls{0};
+        coro::Notification both_entered;
+        int created{0};
+        bool closed{false};
+    };
+
+    class IsolationQuicConnection final : public net::QuicConnection {
+    public:
+        explicit IsolationQuicConnection(SharedState& state) : state_(state) {}
+
+        coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
+            connected_ = true;
+            co_return {};
+        }
+
+        coro::Task<std::expected<std::vector<std::uint8_t>, net::QuicStreamError>> exchange_stream(
+            const std::span<const std::uint8_t> framed, const std::size_t) override {
+            const std::vector<std::uint8_t> query(framed.begin() + 2, framed.end());
+            const std::size_t call_index = ++state_.calls;
+            if (call_index == 1) {
+                co_await state_.both_entered.wait();
+                if (!connected_) {
+                    co_return std::unexpected(net::QuicStreamError::connection_failed());
+                }
+                const auto response = build_a_response(query, {203, 0, 113, 77});
+                co_return *dns::frame_message(response);
+            }
+            if (call_index == 2) {
+                state_.both_entered.notify();
+                co_return std::unexpected(net::QuicStreamError::stream_reset(0x01U));
+            }
+            const auto response = build_a_response(query, {203, 0, 113, 78});
+            co_return *dns::frame_message(response);
+        }
+
+        void close() noexcept override {
+            connected_ = false;
+            state_.closed = true;
+        }
+
+        [[nodiscard]] bool connected() const noexcept override { return connected_; }
+
+    private:
+        SharedState& state_;
+        bool connected_{false};
+    };
+
+    class IsolationQuicFactory final : public net::QuicConnectionFactory {
+    public:
+        explicit IsolationQuicFactory(SharedState& state) : state_(state) {}
+
+        std::unique_ptr<net::QuicConnection> create_quic(domain::InetAddress, std::uint16_t, const net::ConnectOptions&,
+                                                         const net::TlsOptions&,
+                                                         std::shared_ptr<const net::QuicContext>,
+                                                         const net::QuicAppErrorCodes&) override {
+            ++state_.created;
+            return std::make_unique<IsolationQuicConnection>(state_);
+        }
+
+    private:
+        SharedState& state_;
+    };
+
+    SharedState state;
+    auto factory = std::make_shared<IsolationQuicFactory>(state);
+    dns::DoqEndpointOptions options;
+    options.resolve = static_resolver("127.0.0.1");
+    options.factory = factory;
+    dns::DoqResolver resolver("doq.example", 853, std::move(options));
+
+    auto run_query = [](dns::DoqResolver& r, std::string h,
+                        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+    };
+
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> sibling;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> failed;
+    coro::Loop loop;
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_query(resolver, "sibling.example", sibling));
+            group.spawn(run_query(resolver, "reset.example", failed));
+            co_return;
+        });
+    }());
+
+    ASSERT_TRUE(sibling.has_value());
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(failed.error().code, domain::DnsError::RETRY);
+    EXPECT_FALSE(state.closed);
+    EXPECT_EQ(state.created, 1);
+
+    const auto followup = coro::run(loop, resolver.query("after.example", domain::RecordKind::A));
+    ASSERT_TRUE(followup.has_value());
+    EXPECT_EQ(state.created, 1);
 }
 
 }  // namespace
