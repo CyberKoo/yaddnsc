@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -33,6 +34,7 @@
 
 #include "coro/loop.h"
 #include "coro/run.hpp"
+#include "coro/scope.hpp"
 #include "coro/task.hpp"
 #include "coro/with_nursery.hpp"
 #include "domain/dns/record_kind.h"
@@ -43,9 +45,11 @@
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/doq.h"
+#include "infrastructure/network/factory/default_quic_factory.h"
 #include "infrastructure/network/quic/context.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
+#include "infrastructure/network/transport/quic_connection.h"
 #include "infrastructure/network/transport/socket_ops.h"
 #include "support/bytes.hpp"
 #include "support/platform/fd.hpp"
@@ -191,9 +195,42 @@ int select_doq_alpn(SSL*, const unsigned char** out, unsigned char* outlen, cons
     return resp;
 }
 
+[[nodiscard]] std::string extract_qname(const std::span<const std::uint8_t> query) {
+    std::string name;
+    std::size_t pos = 12;
+    while (pos < query.size() && query[pos] != 0) {
+        const std::size_t len = query[pos];
+        ++pos;
+        if (pos + len > query.size()) {
+            break;
+        }
+        if (!name.empty()) {
+            name.push_back('.');
+        }
+        name.append(reinterpret_cast<const char*>(query.data() + pos), len);
+        pos += len;
+    }
+    return name;
+}
+
+enum class StreamActionKind { ANSWER, RESET_STREAM, SEND_OVERSIZED, CLOSE_CONN, SILENT };
+
+struct ServerAction {
+    StreamActionKind kind{StreamActionKind::ANSWER};
+    std::uint64_t error_code{0};
+    /// Hold until a sibling stream marked as a waiting/silent peer has arrived.
+    bool wait_for_sibling{false};
+    /// Hold until another stream has completed a non-ANSWER action (reset/oversized).
+    bool wait_for_peer_action{false};
+};
+
 class LoopbackDoqServer {
 public:
-    LoopbackDoqServer(const EphemeralCert& cert, const std::array<std::uint8_t, 4> answer_ip) : answer_ip_(answer_ip) {
+    using ActionHook = std::function<ServerAction(std::string_view qname, int request_index)>;
+
+    LoopbackDoqServer(const EphemeralCert& cert, const std::array<std::uint8_t, 4> answer_ip,
+                      ActionHook action_hook = {})
+        : answer_ip_(answer_ip), action_hook_(std::move(action_hook)) {
         ctx_.reset(SSL_CTX_new(OSSL_QUIC_server_method()));
         EXPECT_NE(ctx_, nullptr);
         EXPECT_EQ(SSL_CTX_use_certificate(ctx_.get(), cert.cert.get()), 1);
@@ -241,6 +278,9 @@ private:
         SslPtr stream;
         std::vector<std::uint8_t> request;
         bool read_done{false};
+        bool action_chosen{false};
+        ServerAction action{};
+        std::size_t oversized_written{0};
     };
 
     struct ActiveConn {
@@ -250,6 +290,9 @@ private:
 
     void run(const std::stop_token& stop) {
         std::vector<ActiveConn> conns;
+        int request_index = 0;
+        int completed_peer_actions = 0;
+        int waiting_siblings = 0;
         while (!stop.stop_requested()) {
             pollfd pfd{.fd = fd_.get(), .events = POLLIN, .revents = 0};
             (void) ::poll(&pfd, 1, 10);
@@ -270,6 +313,8 @@ private:
                         PendingStream{.stream = SslPtr{raw_stream}, .request = {}, .read_done = false});
                 }
 
+                bool close_conn = false;
+                std::uint64_t close_error_code = 0;
                 for (auto it = active.streams.begin(); it != active.streams.end();) {
                     if (!it->read_done) {
                         std::array<std::uint8_t, 4096> buf{};
@@ -285,6 +330,81 @@ private:
                     }
 
                     if (it->read_done) {
+                        if (!it->action_chosen) {
+                            it->action_chosen = true;
+                            if (action_hook_ && it->request.size() >= 14) {
+                                const auto query = std::span<const std::uint8_t>(it->request).subspan(2);
+                                it->action = action_hook_(extract_qname(query), ++request_index);
+                            }
+                            if (it->action.wait_for_peer_action || it->action.kind == StreamActionKind::SILENT) {
+                                ++waiting_siblings;
+                            }
+                        }
+
+                        if (it->action.kind == StreamActionKind::SILENT) {
+                            ++it;
+                            continue;
+                        }
+
+                        if (it->action.wait_for_peer_action && completed_peer_actions == 0) {
+                            ++it;
+                            continue;
+                        }
+
+                        if (it->action.wait_for_sibling && waiting_siblings == 0) {
+                            ++it;
+                            continue;
+                        }
+
+                        if (it->action.kind == StreamActionKind::RESET_STREAM) {
+                            const SSL_STREAM_RESET_ARGS reset_args{.quic_error_code = it->action.error_code};
+                            [[maybe_unused]] const int reset_ok =
+                                SSL_stream_reset(it->stream.get(), &reset_args, sizeof(reset_args));
+                            SSL_handle_events(active.conn.get());
+                            it = active.streams.erase(it);
+                            SSL_handle_events(active.conn.get());
+                            ++completed_peer_actions;
+                            continue;
+                        }
+
+                        if (it->action.kind == StreamActionKind::SEND_OVERSIZED) {
+                            // Stream > 65537 bytes across poll iterations so QUIC flow control never truncates it.
+                            static const std::vector<std::uint8_t> oversized(70000U, std::uint8_t{0xAA});
+                            bool done = false;
+                            while (it->oversized_written < oversized.size()) {
+                                std::size_t written = 0;
+                                const int ok = SSL_write_ex(it->stream.get(), oversized.data() + it->oversized_written,
+                                                            oversized.size() - it->oversized_written, &written);
+                                SSL_handle_events(active.conn.get());
+                                if (ok == 1 && written > 0) {
+                                    it->oversized_written += written;
+                                    continue;
+                                }
+                                const int ssl_err = SSL_get_error(it->stream.get(), ok);
+                                if (ssl_err != SSL_ERROR_WANT_WRITE && ssl_err != SSL_ERROR_WANT_READ) {
+                                    done = true;
+                                }
+                                break;
+                            }
+                            if (done || it->oversized_written >= oversized.size()) {
+                                if (it->oversized_written >= oversized.size()) {
+                                    [[maybe_unused]] const int concluded = SSL_stream_conclude(it->stream.get(), 0);
+                                }
+                                it = active.streams.erase(it);
+                                SSL_handle_events(active.conn.get());
+                                ++completed_peer_actions;
+                            } else {
+                                ++it;
+                            }
+                            continue;
+                        }
+
+                        if (it->action.kind == StreamActionKind::CLOSE_CONN) {
+                            close_conn = true;
+                            close_error_code = it->action.error_code;
+                            break;
+                        }
+
                         if (it->request.size() >= 14) {
                             const auto declared = Utils::Bytes::read_u16_be(it->request);
                             if (it->request.size() == static_cast<std::size_t>(declared) + 2U) {
@@ -311,11 +431,22 @@ private:
                         ++it;
                     }
                 }
+
+                if (close_conn) {
+                    active.streams.clear();
+                    const SSL_SHUTDOWN_EX_ARGS shutdown_args{.quic_error_code = close_error_code,
+                                                             .quic_reason = nullptr};
+                    [[maybe_unused]] const int shutdown_ok =
+                        SSL_shutdown_ex(active.conn.get(), SSL_SHUTDOWN_FLAG_RAPID | SSL_SHUTDOWN_FLAG_NO_BLOCK,
+                                        &shutdown_args, sizeof(shutdown_args));
+                    SSL_handle_events(active.conn.get());
+                }
             }
         }
     }
 
     std::array<std::uint8_t, 4> answer_ip_;
+    ActionHook action_hook_;
     Utils::UniqueFd fd_;
     std::uint16_t port_{0};
     SslCtxPtr ctx_;
@@ -384,6 +515,7 @@ TEST(DoqComponentTest, FailsClosedWhenHostnameDoesNotMatchCertificate) {
     const auto result = coro::run(loop, resolver.query("a.example.com", domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::CONNECTION);
+    EXPECT_NE(result.error().message.find("TLS handshake"), std::string::npos);
 }
 
 TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
@@ -454,6 +586,356 @@ TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {
     EXPECT_EQ(parsed2.records[0], "203.0.113.88");
     EXPECT_EQ(server.connection_count(), 1);
     EXPECT_EQ(server.stream_count(), 2);
+}
+
+TEST(DoqComponentTest, IsolatesPeerStreamResetWithoutDroppingConcurrentQueryOrConnection) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    LoopbackDoqServer server(cert, {203, 0, 113, 66}, [](const std::string_view qname, const int) -> ServerAction {
+        if (qname == "keep.example.com") {
+            return {.kind = StreamActionKind::ANSWER, .wait_for_peer_action = true};
+        }
+        if (qname == "reset-proto.example.com") {
+            return {
+                .kind = StreamActionKind::RESET_STREAM,
+                .error_code = 0x02U,  // DOQ_PROTOCOL_ERROR
+                .wait_for_sibling = true,
+            };
+        }
+        if (qname == "reset-load.example.com") {
+            return {.kind = StreamActionKind::RESET_STREAM, .error_code = 0x04U};  // DOQ_EXCESSIVE_LOAD
+        }
+        return {.kind = StreamActionKind::ANSWER};
+    });
+
+    auto tls_ctx =
+        net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+    ASSERT_TRUE(tls_ctx.has_value());
+    auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+    ASSERT_TRUE(quic_ctx.has_value());
+
+    dns::DoqEndpointOptions options;
+    options.quic_context = *quic_ctx;
+    options.resolve = loopback_resolver();
+    dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+    coro::Loop loop;
+    // Establish the shared connection first so both concurrent streams multiplex on it.
+    ASSERT_TRUE(coro::run(loop, resolver.query("warmup.example.com", domain::RecordKind::A)).has_value());
+    EXPECT_EQ(server.connection_count(), 1);
+
+    auto run_query = [](dns::DoqResolver& r, std::string h,
+                        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+    };
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> kept;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> reset_proto;
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_query(resolver, "keep.example.com", kept));
+            group.spawn(run_query(resolver, "reset-proto.example.com", reset_proto));
+            co_return;
+        });
+    }());
+
+    ASSERT_FALSE(reset_proto.has_value());
+    EXPECT_EQ(reset_proto.error().code, domain::DnsError::PARSE);
+    EXPECT_NE(reset_proto.error().message.find("DOQ_PROTOCOL_ERROR"), std::string::npos) << reset_proto.error().message;
+
+    ASSERT_TRUE(kept.has_value()) << kept.error().message;
+    const auto parsed_kept = dns::RecordParser::parse_strings(*kept, "keep.example.com", dns::RecordType::A);
+    ASSERT_EQ(parsed_kept.records.size(), 1U);
+    EXPECT_EQ(parsed_kept.records[0], "203.0.113.66");
+
+    // A second peer stream reset with DOQ_EXCESSIVE_LOAD maps to RETRY while keeping the connection alive.
+    const auto reset_load = coro::run(loop, resolver.query("reset-load.example.com", domain::RecordKind::A));
+    ASSERT_FALSE(reset_load.has_value());
+    EXPECT_EQ(reset_load.error().code, domain::DnsError::RETRY);
+    EXPECT_NE(reset_load.error().message.find("DOQ_EXCESSIVE_LOAD"), std::string::npos) << reset_load.error().message;
+
+    // Subsequent query must still reuse the exact same QUIC connection.
+    const auto after = coro::run(loop, resolver.query("after.example.com", domain::RecordKind::A));
+    ASSERT_TRUE(after.has_value()) << after.error().message;
+    const auto parsed_after = dns::RecordParser::parse_strings(*after, "after.example.com", dns::RecordType::A);
+    ASSERT_EQ(parsed_after.records.size(), 1U);
+    EXPECT_EQ(parsed_after.records[0], "203.0.113.66");
+
+    EXPECT_EQ(server.connection_count(), 1);
+    EXPECT_EQ(server.stream_count(), 3);
+}
+
+TEST(DoqComponentTest, DistinguishesPeerConnectionCloseFromStreamResetOverLoopbackQuic) {
+    const EphemeralCert cert = generate_self_signed_cert();
+
+    // 1. Peer closes a reused connection gracefully with DOQ_NO_ERROR -> client reconnects once and succeeds.
+    {
+        LoopbackDoqServer server(cert, {203, 0, 113, 71}, [](const std::string_view, const int idx) -> ServerAction {
+            if (idx == 2) {
+                return {.kind = StreamActionKind::CLOSE_CONN, .error_code = 0x00U};  // DOQ_NO_ERROR
+            }
+            return {.kind = StreamActionKind::ANSWER};
+        });
+
+        auto tls_ctx =
+            net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+        ASSERT_TRUE(tls_ctx.has_value());
+        auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+        ASSERT_TRUE(quic_ctx.has_value());
+
+        dns::DoqEndpointOptions options;
+        options.quic_context = *quic_ctx;
+        options.resolve = loopback_resolver();
+        dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("one.example.com", domain::RecordKind::A)).has_value());
+        const auto repaired = coro::run(loop, resolver.query("two.example.com", domain::RecordKind::A));
+        ASSERT_TRUE(repaired.has_value()) << repaired.error().message;
+        EXPECT_EQ(server.connection_count(), 2);
+        EXPECT_EQ(server.stream_count(), 2);
+    }
+
+    // 2. Peer closes connection with DOQ_EXCESSIVE_LOAD -> client drops dead connection and returns RETRY
+    //    without immediate repair; the next query opens a fresh connection and succeeds.
+    {
+        LoopbackDoqServer server(cert, {203, 0, 113, 72}, [](const std::string_view, const int idx) -> ServerAction {
+            if (idx == 2) {
+                return {.kind = StreamActionKind::CLOSE_CONN, .error_code = 0x04U};  // DOQ_EXCESSIVE_LOAD
+            }
+            return {.kind = StreamActionKind::ANSWER};
+        });
+
+        auto tls_ctx =
+            net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+        ASSERT_TRUE(tls_ctx.has_value());
+        auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+        ASSERT_TRUE(quic_ctx.has_value());
+
+        dns::DoqEndpointOptions options;
+        options.quic_context = *quic_ctx;
+        options.resolve = loopback_resolver();
+        dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("one.example.com", domain::RecordKind::A)).has_value());
+        const auto overloaded = coro::run(loop, resolver.query("two.example.com", domain::RecordKind::A));
+        ASSERT_FALSE(overloaded.has_value());
+        EXPECT_EQ(overloaded.error().code, domain::DnsError::RETRY);
+        EXPECT_NE(overloaded.error().message.find("DOQ_EXCESSIVE_LOAD"), std::string::npos)
+            << overloaded.error().message;
+        EXPECT_EQ(server.connection_count(), 1);
+
+        const auto recovered = coro::run(loop, resolver.query("three.example.com", domain::RecordKind::A));
+        ASSERT_TRUE(recovered.has_value()) << recovered.error().message;
+        EXPECT_EQ(server.connection_count(), 2);
+        EXPECT_EQ(server.stream_count(), 2);
+    }
+}
+
+TEST(DoqComponentTest, OversizedAndCancelledStreamsDoNotPoisonSiblingStreams) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    LoopbackDoqServer server(cert, {203, 0, 113, 67}, [](const std::string_view qname, const int) -> ServerAction {
+        if (qname == "keep.example.com") {
+            return {.kind = StreamActionKind::ANSWER, .wait_for_peer_action = true};
+        }
+        if (qname == "oversized.example.com") {
+            return {.kind = StreamActionKind::SEND_OVERSIZED, .wait_for_sibling = true};
+        }
+        if (qname == "cancel-me.example.com") {
+            return {.kind = StreamActionKind::SILENT};
+        }
+        return {.kind = StreamActionKind::ANSWER};
+    });
+
+    auto tls_ctx =
+        net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+    ASSERT_TRUE(tls_ctx.has_value());
+    auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+    ASSERT_TRUE(quic_ctx.has_value());
+
+    dns::DoqEndpointOptions options;
+    options.quic_context = *quic_ctx;
+    options.resolve = loopback_resolver();
+    dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+    coro::Loop loop;
+    ASSERT_TRUE(coro::run(loop, resolver.query("warmup.example.com", domain::RecordKind::A)).has_value());
+    EXPECT_EQ(server.connection_count(), 1);
+
+    // 1. Concurrent oversized stream must abort only itself without poisoning sibling SSL_get_error() state.
+    auto run_query = [](dns::DoqResolver& r, std::string h,
+                        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+    };
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> kept;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> oversized;
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_query(resolver, "keep.example.com", kept));
+            group.spawn(run_query(resolver, "oversized.example.com", oversized));
+            co_return;
+        });
+    }());
+
+    ASSERT_FALSE(oversized.has_value());
+    EXPECT_EQ(oversized.error().code, domain::DnsError::PARSE);
+    ASSERT_TRUE(kept.has_value()) << kept.error().message;
+    EXPECT_EQ(server.connection_count(), 1);
+
+    // 2. Cancelling a stream after send-side FIN must not poison the OpenSSL error queue for subsequent streams.
+    bool cancel_triggered = false;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> trigger_result;
+    auto run_cancellable = [](dns::DoqResolver& r, coro::CancelScope*& scope_slot,
+                              bool& cancelled) -> coro::Task<void> {
+        const auto outcome = co_await coro::with_cancel_scope(
+            [&r, &scope_slot](coro::CancelScope& scope)
+                -> coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> {
+                scope_slot = &scope;
+                co_return co_await r.query("cancel-me.example.com", domain::RecordKind::A);
+            });
+        cancelled = outcome.cancelled;
+    };
+    auto run_trigger = [](dns::DoqResolver& r, coro::CancelScope*& scope_slot,
+                          std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        out = co_await r.query("trigger.example.com", domain::RecordKind::A);
+        if (scope_slot != nullptr) {
+            scope_slot->cancel();
+        }
+    };
+    coro::run(loop, [&]() -> coro::Task<void> {
+        coro::CancelScope* cancel_scope = nullptr;
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_cancellable(resolver, cancel_scope, cancel_triggered));
+            group.spawn(run_trigger(resolver, cancel_scope, trigger_result));
+            co_return;
+        });
+    }());
+
+    EXPECT_TRUE(cancel_triggered);
+    ASSERT_TRUE(trigger_result.has_value()) << trigger_result.error().message;
+
+    const auto after_cancel = coro::run(loop, resolver.query("after-cancel.example.com", domain::RecordKind::A));
+    ASSERT_TRUE(after_cancel.has_value()) << after_cancel.error().message;
+    EXPECT_EQ(server.connection_count(), 1);
+}
+
+TEST(DoqComponentTest, ConnectionFailureAndCloseWakeSiblingParkedInIoPump) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    std::atomic<bool> parked_once_seen{false};
+    LoopbackDoqServer server(cert, {203, 0, 113, 68},
+                             [&parked_once_seen](const std::string_view qname, const int) -> ServerAction {
+                                 if (qname == "parked.example.com") {
+                                     return {.kind = StreamActionKind::SILENT};
+                                 }
+                                 if (qname == "parked-once.example.com") {
+                                     if (!parked_once_seen.exchange(true, std::memory_order_acq_rel)) {
+                                         return {.kind = StreamActionKind::SILENT};
+                                     }
+                                     return {.kind = StreamActionKind::ANSWER};
+                                 }
+                                 if (qname == "close-conn.example.com") {
+                                     return {
+                                         .kind = StreamActionKind::CLOSE_CONN,
+                                         .error_code = 0x04U,  // DOQ_EXCESSIVE_LOAD
+                                         .wait_for_sibling = true,
+                                     };
+                                 }
+                                 return {.kind = StreamActionKind::ANSWER};
+                             });
+
+    auto tls_ctx =
+        net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+    ASSERT_TRUE(tls_ctx.has_value());
+    auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+    ASSERT_TRUE(quic_ctx.has_value());
+
+    auto run_query = [](dns::DoqResolver& r, std::string h,
+                        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+    };
+
+    // 1. Peer CONNECTION_CLOSE wakes both the failing stream and a silent sibling parked in pump_io().
+    {
+        dns::DoqEndpointOptions options;
+        options.quic_context = *quic_ctx;
+        options.resolve = loopback_resolver();
+        dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("warmup.example.com", domain::RecordKind::A)).has_value());
+
+        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> parked;
+        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> closer;
+        coro::run(loop, [&]() -> coro::Task<void> {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn(run_query(resolver, "parked.example.com", parked));
+                group.spawn(run_query(resolver, "close-conn.example.com", closer));
+                co_return;
+            });
+        }());
+
+        ASSERT_FALSE(parked.has_value());
+        ASSERT_FALSE(closer.has_value());
+        EXPECT_EQ(parked.error().code, domain::DnsError::RETRY);
+        EXPECT_EQ(closer.error().code, domain::DnsError::RETRY);
+    }
+
+    // 2. Local QuicConnection::close() wakes a sibling stream parked in pump_io() without waiting for attempt timeout.
+    {
+        class ObservingQuicFactory final : public net::QuicConnectionFactory {
+        public:
+            std::unique_ptr<net::QuicConnection> create_quic(const domain::InetAddress address,
+                                                             const std::uint16_t port,
+                                                             const net::ConnectOptions& options,
+                                                             const net::TlsOptions& tls_options,
+                                                             std::shared_ptr<const net::QuicContext> quic_context,
+                                                             const net::QuicAppErrorCodes& app_errors) override {
+                ++created_count;
+                auto conn =
+                    inner_.create_quic(address, port, options, tls_options, std::move(quic_context), app_errors);
+                last_connection = conn.get();
+                return conn;
+            }
+
+            int created_count{0};
+            net::QuicConnection* last_connection{nullptr};
+
+        private:
+            net::DefaultQuicConnectionFactory inner_;
+        };
+
+        auto factory = std::make_shared<ObservingQuicFactory>();
+        dns::DoqEndpointOptions options;
+        options.quic_context = *quic_ctx;
+        options.resolve = loopback_resolver();
+        options.factory = factory;
+        dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+        coro::Loop loop;
+        ASSERT_TRUE(coro::run(loop, resolver.query("warmup.example.com", domain::RecordKind::A)).has_value());
+        ASSERT_NE(factory->last_connection, nullptr);
+        EXPECT_EQ(factory->created_count, 1);
+
+        auto run_ping_then_close =
+            [](dns::DoqResolver& r, net::QuicConnection* conn,
+               std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+            out = co_await r.query("ping.example.com", domain::RecordKind::A);
+            conn->close();
+        };
+
+        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> parked;
+        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> ping;
+        coro::run(loop, [&]() -> coro::Task<void> {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn(run_query(resolver, "parked-once.example.com", parked));
+                group.spawn(run_ping_then_close(resolver, factory->last_connection, ping));
+                co_return;
+            });
+        }());
+
+        ASSERT_TRUE(ping.has_value()) << ping.error().message;
+        ASSERT_TRUE(parked.has_value()) << parked.error().message;
+        EXPECT_EQ(factory->created_count, 2);
+    }
 }
 
 }  // namespace
