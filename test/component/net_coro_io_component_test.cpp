@@ -94,19 +94,13 @@ constexpr int BOOTSTRAP_SECOND_PORT = 21685;
     return context.value_or(nullptr);
 }
 
-/// Run a task on a fresh loop with the system clock.
+/// Run a task on a fresh loop with the system clock. Real loopback I/O and
+/// local stage budgets must share the real clock: a ManualClock can jump past
+/// a pending budget before asynchronous loopback delivery (e.g. macOS netisr)
+/// makes the peer socket readable.
 template<typename T>
 T run_task(coro::Task<T> task) {
     coro::Loop loop;
-    return coro::run(loop, std::move(task));
-}
-
-/// Run a task on a fresh loop with a ManualClock so timeout and retry-window
-/// tests advance virtual time deterministically without wall-clock sleeps.
-template<typename T>
-T run_manual_task(coro::Task<T> task) {
-    coro::ManualClock clock;
-    coro::Loop loop{clock};
     return coro::run(loop, std::move(task));
 }
 
@@ -814,7 +808,7 @@ TEST(NetCoroDns, udpDistinguishesInvalidLocalMalformedRemoteAndStrayPackets) {
     EXPECT_EQ(local.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-coro::Task<void> flood_unrelated_replies(net::UdpSocket& server) {
+coro::Task<void> flood_unrelated_replies(net::UdpSocket& server, std::size_t& sent_count) {
     std::array<std::uint8_t, 4096> buffer{};
     const auto received = co_await server.recv_from(buffer);
     if (!received)
@@ -826,6 +820,7 @@ coro::Task<void> flood_unrelated_replies(net::UdpSocket& server) {
         for (unsigned i = 0; i < 64; ++i) {
             if (!(co_await server.send_to(received->from, received->port, reply)))
                 co_return;
+            ++sent_count;
         }
         co_await coro::sleep_for(1ms);
     }
@@ -836,14 +831,16 @@ TEST(NetCoroDns, strayFloodCannotResetTheUdpBudgetOrStarveItsTimer) {
     ASSERT_TRUE(server.bind(loopback_v4(), 0));
     const auto port = *server.local_port();
     const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
+    const dns::Policy test_policy{.wire_budget = 300ms};
     bool timed_out = true;
+    std::size_t stray_sent = 0;
     std::optional<std::expected<dns::detail::UdpAnswer, domain::DnsErrorInfo>> result;
-    run_manual_task([&]() -> coro::Task<void> {
+    run_task([&]() -> coro::Task<void> {
         co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
             co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-                group.spawn(flood_unrelated_replies(server));
+                group.spawn(flood_unrelated_replies(server, stray_sent));
                 auto outcome = co_await coro::with_timeout(
-                    1300ms, [&]() { return dns::detail::query_udp(loopback_v4(), port, query); });
+                    5s, [&]() { return dns::detail::query_udp(loopback_v4(), port, query, test_policy); });
                 timed_out = outcome.timed_out;
                 if (!timed_out)
                     result.emplace(std::move(*outcome));
@@ -851,14 +848,14 @@ TEST(NetCoroDns, strayFloodCannotResetTheUdpBudgetOrStarveItsTimer) {
             });
         });
     }());
+    EXPECT_GT(stray_sent, 0U);
     ASSERT_FALSE(timed_out);
     ASSERT_TRUE(result);
     ASSERT_FALSE(*result);
     EXPECT_EQ(result->error().code, domain::DnsError::RETRY);
     EXPECT_NE(result->error().message.find("UDP query"), std::string::npos);
-    // The reported budget is the constant, not a literal spelled into the message.
-    EXPECT_NE(result->error().message.find(std::to_string(dns::Policy{}.wire_budget.count()) + "ms"),
-              std::string::npos);
+    // The reported budget is the policy value, not a literal spelled into the message.
+    EXPECT_NE(result->error().message.find(std::to_string(test_policy.wire_budget.count()) + "ms"), std::string::npos);
 }
 
 TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
@@ -878,7 +875,7 @@ TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
     const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
     std::optional<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> result;
     const dns::Policy test_policy{.attempt_budget = 1500ms, .connect_budget = 500ms, .wire_budget = 1000ms};
-    run_manual_task([&]() -> coro::Task<void> {
+    run_task([&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             group.spawn(answer_udp(server, UdpReplyCase::LATE_TC));
             result.emplace(co_await dns::detail::query_classic(loopback_v4(), port, query, test_policy));
@@ -943,17 +940,18 @@ TEST(NetCoroDns, bootstrap_classifiesServerErrorsAndRejectsWrongAddressLength) {
 }
 
 TEST(NetCoroDns, bootstrap_returnsAvailableFamilyInsteadOfWaitingForSilentSibling) {
+    const dns::Policy test_policy{.attempt_budget = 5000ms, .wire_budget = 3000ms, .family_collection_window = 50ms};
     for (const bool ipv6 : {false, true}) {
         net::UdpSocket server;
         ASSERT_TRUE(server.bind(loopback_v4(), 0).has_value());
         const std::vector<domain::DnsServer> servers{{"127.0.0.1", *server.local_port()}};
         bool timed_out = true;
         std::vector<domain::InetAddress> addresses;
-        run_manual_task([&]() -> coro::Task<void> {
+        run_task([&]() -> coro::Task<void> {
             co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
                 group.spawn(answer_bootstrap(server, 0, ipv6 ? 16 : 4, ipv6 ? 28 : 1));
                 auto outcome = co_await coro::with_timeout(
-                    1s, [&]() { return dns::bootstrap_resolve("x.test", std::nullopt, servers); });
+                    1s, [&]() { return dns::bootstrap_resolve("x.test", std::nullopt, servers, test_policy); });
                 timed_out = outcome.timed_out;
                 if (outcome.has_value() && *outcome)
                     addresses = **outcome;
@@ -981,7 +979,7 @@ TEST(NetCoroDns, Bootstrap_TwoSilentServers_StillReachesHealthyThirdWithinAttemp
     };
     std::optional<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>> result;
     bool timed_out = true;
-    run_manual_task([&]() -> coro::Task<void> {
+    run_task([&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             group.spawn(answer_bootstrap(healthy, 0, 4, 1));
             const auto outcome = co_await coro::with_timeout(dns::Policy{}.attempt_budget, [&]() {
