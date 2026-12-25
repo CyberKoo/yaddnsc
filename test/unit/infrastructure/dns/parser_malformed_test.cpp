@@ -1,6 +1,6 @@
 //
 // Unit tests for the malformed-packet rejection paths of
-// dns::RecordParser (src/infrastructure/dns/parser.cpp).
+// dns::RecordParser (src/infrastructure/dns/codec/parser.cpp).
 //
 // The RDATA formatters are private, so every case is driven through the
 // public parse_strings()/parse_message() entry points using hand-built
@@ -17,7 +17,6 @@
 #include <gtest/gtest.h>
 
 #include "domain/error/dns_error.h"
-#include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
 
@@ -56,18 +55,16 @@ void append_name(std::vector<std::uint8_t>& buf, std::initializer_list<const cha
     buf.push_back(0);
 }
 
-/// parse_strings()/parse_message() are [[nodiscard]]; these wrappers consume
-/// the result so the EXPECT_THROW call sites stay readable.
-void parse_strings_consume(const std::vector<std::uint8_t>& buf) {
+void expect_parse_strings_error(const std::vector<std::uint8_t>& buf) {
     const auto parsed = RecordParser::parse_strings(buf);
-    static_cast<void>(parsed);
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_EQ(parsed.error().code, domain::DnsError::PARSE);
 }
 
-/// parse_message() is private; the public constructor performs the same
-/// full-message parse and throws on malformed packets.
-void parse_message_consume(const std::vector<std::uint8_t>& buf) {
-    const RecordParser parser(buf);
-    static_cast<void>(parser.message());
+void expect_parse_message_error(const std::vector<std::uint8_t>& buf) {
+    const auto parsed = RecordParser::create(buf);
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_EQ(parsed.error().code, domain::DnsError::PARSE);
 }
 
 /// Standard 12-byte header: QR + RD + RA, RCODE 0.
@@ -114,111 +111,107 @@ std::vector<std::uint8_t> make_response(std::uint16_t type, std::vector<std::uin
 // RDLENGTH guards in rdata_to_string
 // =============================================================================
 
-TEST(RecordParser, ParseStrings_MxRdlenBelow3_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_MxRdlenBelow3_ReturnsParseError) {
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::MX), {0x00, 0x0A}, 2);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
-TEST(RecordParser, ParseStrings_SoaRdlenBelow22_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_SoaRdlenBelow22_ReturnsParseError) {
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SOA), std::vector<std::uint8_t>(21, 0), 21);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
-TEST(RecordParser, ParseStrings_SrvRdlenBelow7_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_SrvRdlenBelow7_ReturnsParseError) {
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV), std::vector<std::uint8_t>(6, 0), 6);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
-TEST(RecordParser, ParseStrings_ARdlenNot4_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_ARdlenNot4_ReturnsParseError) {
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::A), {0x01, 0x02, 0x03}, 3);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
-TEST(RecordParser, ParseStrings_AaaaRdlenNot16_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_AaaaRdlenNot16_ReturnsParseError) {
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::AAAA), std::vector<std::uint8_t>(15, 0), 15);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
 // =============================================================================
 // RDATA overruns (length passes the guard, name then runs past RDATA)
 // =============================================================================
 
-TEST(RecordParser, ParseStrings_MxNameExtendsPastRdata_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_MxNameExtendsPastRdata_ReturnsParseError) {
     // rdlen 3 passes the guard; the 2-byte compression pointer at the end of
     // the name position advances the cursor to rdata_offset+4.
     const std::vector<std::uint8_t> rdata{0x00, 0x0A, 0xC0, 0x0C};
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::MX), rdata, 3);
-    try {
-        parse_strings_consume(buf);
-        FAIL() << "expected an MX RDATA boundary error";
-    } catch (const DnsLookupException& error) {
-        EXPECT_EQ(error.get_error(), domain::DnsError::PARSE);
-        EXPECT_STREQ(error.what(), "Invalid MX record: name extends past RDATA");
-    }
+    const auto failed = RecordParser::parse_strings(buf);
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(failed.error().code, domain::DnsError::PARSE);
+    EXPECT_EQ(failed.error().message, "Invalid MX record: name extends past RDATA");
 
     const auto valid = make_response(static_cast<std::uint16_t>(RecordType::MX), rdata, 4);
     const auto parsed = RecordParser::parse_strings(valid);
-    ASSERT_EQ(parsed.records.size(), 1u);
-    EXPECT_EQ(parsed.records.front(), "10 example.com");
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_EQ(parsed->records.size(), 1u);
+    EXPECT_EQ(parsed->records.front(), "10 example.com");
 }
 
-TEST(RecordParser, ParseStrings_SoaNamesExtendPastRdata_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_SoaNamesExtendPastRdata_ReturnsParseError) {
     // Both names decode successfully, but their 25 wire bytes exceed rdlen 22.
     std::vector<std::uint8_t> rdata;
     append_name(rdata, {"abcdefghijklmnopqrst"});
     append_name(rdata, {"b"});
     rdata.resize(45, 0);  // Five 32-bit fields follow the two names.
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 22);
-    try {
-        parse_strings_consume(buf);
-        FAIL() << "expected an SOA RDATA boundary error";
-    } catch (const DnsLookupException& error) {
-        EXPECT_EQ(error.get_error(), domain::DnsError::PARSE);
-        EXPECT_STREQ(error.what(), "Invalid SOA record: names extend past RDATA");
-    }
+    const auto failed = RecordParser::parse_strings(buf);
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(failed.error().code, domain::DnsError::PARSE);
+    EXPECT_EQ(failed.error().message, "Invalid SOA record: names extend past RDATA");
 
     const auto valid = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 45);
     const auto parsed = RecordParser::parse_strings(valid);
-    ASSERT_EQ(parsed.records.size(), 1u);
-    EXPECT_EQ(parsed.records.front(), "abcdefghijklmnopqrst b 0 0 0 0 0");
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_EQ(parsed->records.size(), 1u);
+    EXPECT_EQ(parsed->records.front(), "abcdefghijklmnopqrst b 0 0 0 0 0");
 }
 
-TEST(RecordParser, ParseStrings_SoaRdataTruncatedForFixedFields_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_SoaRdataTruncatedForFixedFields_ReturnsParseError) {
     // rdlen 22, names consume 6 -> only 16 left for five 32-bit fields.
     std::vector<std::uint8_t> rdata{1, 'a', 0, 1, 'b', 0};
     rdata.resize(22, 0);
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 22);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
-TEST(RecordParser, ParseStrings_SrvTargetExtendsPastRdata_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_SrvTargetExtendsPastRdata_ReturnsParseError) {
     // rdlen 7 passes the guard; the target label advances the cursor to +9.
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV),
                                    {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x01, 't', 0x00}, 7);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
 // =============================================================================
 // Unsupported record types
 // =============================================================================
 
-TEST(RecordParser, ParseStrings_UnknownRecordType_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_UnknownRecordType_ReturnsParseError) {
     const auto buf = make_response(999, {0x01, 0x02}, 2);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
-TEST(RecordParser, ParseStrings_PrivateUseType_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_PrivateUseType_ReturnsParseError) {
     // Unknown types (including the private-use range) are rejected outright:
     // rdata_to_string has no generic fallback.
     const auto buf = make_response(65280, {0xDE, 0xAD, 0xBE, 0xEF}, 4);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
 // =============================================================================
 // Name decompression limits
 // =============================================================================
 
-TEST(RecordParser, ParseMessage_ExpandedNameOver255Bytes_ThrowsParseError) {
+TEST(RecordParser, ParseMessage_ExpandedNameOver255Bytes_ReturnsParseError) {
     // Five 63-byte labels decode to 315 characters, past the RFC 1035 §2.3.4 cap.
     std::vector<std::uint8_t> buf(12, 0);
     append_header(buf, 1, 0);
@@ -232,10 +225,10 @@ TEST(RecordParser, ParseMessage_ExpandedNameOver255Bytes_ThrowsParseError) {
     append_u16_be(buf, static_cast<std::uint16_t>(RecordType::A));
     append_u16_be(buf, 1);
 
-    EXPECT_THROW(parse_message_consume(buf), DnsLookupException);
+    expect_parse_message_error(buf);
 }
 
-TEST(RecordParser, ParseMessage_TruncatedRrHeader_ThrowsParseError) {
+TEST(RecordParser, ParseMessage_TruncatedRrHeader_ReturnsParseError) {
     std::vector<std::uint8_t> buf(12, 0);
     append_header(buf, 1, 1);
     append_label(buf, 'q');
@@ -244,10 +237,10 @@ TEST(RecordParser, ParseMessage_TruncatedRrHeader_ThrowsParseError) {
     // Answer owner name, then nothing: the 10-octet RR header is absent.
     append_label(buf, 'a');
 
-    EXPECT_THROW(parse_message_consume(buf), DnsLookupException);
+    expect_parse_message_error(buf);
 }
 
-TEST(RecordParser, ParseMessage_TruncatedRrBody_ThrowsParseError) {
+TEST(RecordParser, ParseMessage_TruncatedRrBody_ReturnsParseError) {
     std::vector<std::uint8_t> buf(12, 0);
     append_header(buf, 1, 1);
     append_label(buf, 'q');
@@ -258,7 +251,7 @@ TEST(RecordParser, ParseMessage_TruncatedRrBody_ThrowsParseError) {
     append_u16_be(buf, static_cast<std::uint16_t>(RecordType::A));
     append_u16_be(buf, 1);
 
-    EXPECT_THROW(parse_message_consume(buf), DnsLookupException);
+    expect_parse_message_error(buf);
 }
 
 // =============================================================================
@@ -269,8 +262,9 @@ TEST(RecordParser, ParseStrings_ValidMx_IsFormatted) {
     // preference 10 + a root-terminated name
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::MX), {0x00, 0x0A, 0x00}, 3);
     const auto parsed = RecordParser::parse_strings(buf);
-    ASSERT_EQ(parsed.records.size(), 1u);
-    EXPECT_EQ(parsed.records.front(), "10 ");
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_EQ(parsed->records.size(), 1u);
+    EXPECT_EQ(parsed->records.front(), "10 ");
 }
 
 TEST(RecordParser, ParseStrings_ValidSrv_IsFormatted) {
@@ -278,16 +272,17 @@ TEST(RecordParser, ParseStrings_ValidSrv_IsFormatted) {
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV),
                                    {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x01, 't', 0x00}, 9);
     const auto parsed = RecordParser::parse_strings(buf);
-    ASSERT_EQ(parsed.records.size(), 1u);
-    EXPECT_EQ(parsed.records.front(), "1 2 3 t");
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_EQ(parsed->records.size(), 1u);
+    EXPECT_EQ(parsed->records.front(), "1 2 3 t");
 }
 
-TEST(RecordParser, ParseStrings_CnameExceedingRdlen_ThrowsParseError) {
+TEST(RecordParser, ParseStrings_CnameExceedingRdlen_ReturnsParseError) {
     // RDLENGTH declares 2 bytes, but the uncompressed label "ab." spans 4 bytes
     // into trailing packet bytes. format_domain_name must reject crossing RDATA.
     std::vector<std::uint8_t> rdata{2, 'a', 'b', 0};
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::CNAME), rdata, 2);
-    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+    expect_parse_strings_error(buf);
 }
 
 TEST(RecordParser, ParseStrings_ValidSoa_IsFormatted) {
@@ -295,8 +290,9 @@ TEST(RecordParser, ParseStrings_ValidSoa_IsFormatted) {
     rdata.resize(26, 0);
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 26);
     const auto parsed = RecordParser::parse_strings(buf);
-    ASSERT_EQ(parsed.records.size(), 1u);
-    EXPECT_EQ(parsed.records.front(), "a b 0 0 0 0 0");
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_EQ(parsed->records.size(), 1u);
+    EXPECT_EQ(parsed->records.front(), "a b 0 0 0 0 0");
 }
 
 }  // namespace

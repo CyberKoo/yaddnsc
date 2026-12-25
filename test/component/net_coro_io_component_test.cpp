@@ -787,7 +787,7 @@ coro::Task<void> answer_udp(net::UdpSocket& server, const UdpReplyCase kind) {
 }
 
 TEST(NetCoroDns, udpDistinguishesInvalidLocalMalformedRemoteAndStrayPackets) {
-    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build();
+    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
     for (const auto kind : {UdpReplyCase::MALFORMED, UdpReplyCase::STRAY_THEN_VALID}) {
         net::UdpSocket server;
         ASSERT_TRUE(server.bind(loopback_v4(), 0));
@@ -835,7 +835,7 @@ TEST(NetCoroDns, strayFloodCannotResetTheUdpBudgetOrStarveItsTimer) {
     net::UdpSocket server;
     ASSERT_TRUE(server.bind(loopback_v4(), 0));
     const auto port = *server.local_port();
-    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build();
+    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
     bool timed_out = true;
     std::optional<std::expected<dns::detail::UdpAnswer, domain::DnsErrorInfo>> result;
     run_manual_task([&]() -> coro::Task<void> {
@@ -875,7 +875,7 @@ TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
     const auto port = ntohs(address.sin_port);
     net::UdpSocket server;
     ASSERT_TRUE(server.bind(loopback_v4(), port));
-    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build();
+    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
     std::optional<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> result;
     const dns::Policy test_policy{.attempt_budget = 1500ms, .connect_budget = 500ms, .wire_budget = 1000ms};
     run_manual_task([&]() -> coro::Task<void> {
@@ -901,7 +901,7 @@ coro::Task<void> answer_bootstrap(net::UdpSocket& server, const std::uint8_t rco
         if (!received)
             co_return;
         const auto packet = std::span(buffer).first(received->size);
-        const auto question = dns::RecordParser::parse_question(packet);
+        const auto question = dns::RecordParser::parse_question(packet).value();
         if (question.qtype != wanted_type)
             continue;
         std::vector<std::uint8_t> response(packet.begin(), packet.end() - 11);  // Remove the empty query OPT.

@@ -13,7 +13,6 @@
 #include "domain/driver/capabilities.h"
 #include "domain/error/error.h"
 #include "infrastructure/plugin/driver_loader.h"
-#include "infrastructure/plugin/driver_not_found_exception.h"
 #include "infrastructure/plugin/plugin_package.h"
 #include "support/fmt.hpp"
 
@@ -38,11 +37,15 @@ void DriverCatalog::register_package(std::shared_ptr<const plugin::PluginPackage
                  descriptor.author, descriptor.version);
 }
 
-void DriverCatalog::unload_driver(const std::string& name) {
-    if (modules_.erase(name) == 0) {
-        throw DriverNotFoundException(fmt::format("Driver '{}' is not loaded, cannot unload", name));
+std::expected<void, domain::DriverError> DriverCatalog::unload_driver(const std::string_view name) {
+    const auto it = modules_.find(name);
+    if (it == modules_.end()) {
+        return std::unexpected(domain::DriverError{domain::DriverError::Code::NOT_FOUND,
+                                                   fmt::format("Driver '{}' is not loaded, cannot unload", name)});
     }
+    modules_.erase(it);
     SPDLOG_INFO("Unloaded driver '{}'", name);
+    return {};
 }
 
 std::shared_ptr<const plugin::PluginPackage> DriverCatalog::find(const std::string_view name) const {

@@ -66,7 +66,7 @@ namespace {
            R"(","load":[]},"resolver":{"use_custom_servers":false},)" + one_http_domain() + "}";
 }
 
-/// Config that loads a driver file that does not exist → PluginLoadException.
+/// Config that loads a driver file that does not exist → plugin load failure.
 [[nodiscard]] std::string config_bad_driver() {
     return std::string(R"({"drivers":{"auto_discover":false,"driver_dir":")") + TEST_DRIVER_DIR +
            R"(","load":["definitely_missing_driver.so"]},"resolver":{"use_custom_servers":false},)" +
@@ -297,7 +297,7 @@ TEST(CliConfigTest, RunTest_GlobalLogLevel_EnablesDebugLogging) {
 }
 
 TEST(CliConfigTest, RunTest_EmptyDriverDir_ReturnsFailure) {
-    // driver_dir set but empty → ConfigException at load time.
+    // driver_dir set but empty → configuration verification failure at load time.
     TempConfigFile cfg(
         R"({"drivers":{"auto_discover":false,"driver_dir":"","load":["simple/simple.so"]},"resolver":{"use_custom_servers":false},"domains":[]})");
     StreamCapture err{STDERR_FILENO};
@@ -306,7 +306,7 @@ TEST(CliConfigTest, RunTest_EmptyDriverDir_ReturnsFailure) {
 }
 
 TEST(CliConfigTest, RunTest_BadDriver_ReturnsFailure) {
-    // A driver file that does not exist → PluginLoadException (YaddnscException).
+    // A driver file that does not exist → fatal plugin load failure.
     TempConfigFile cfg(config_bad_driver());
     StreamCapture err{STDERR_FILENO};
     EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);

@@ -225,7 +225,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query
     domain::InetAddress server, std::uint16_t port, std::span<const std::uint8_t> query, Policy policy) {
     (void) port;
     (void) policy;
-    const auto asked = static_cast<std::uint16_t>(RecordParser::parse_question(query).qtype);
+    const auto asked = static_cast<std::uint16_t>(RecordParser::parse_question(query).value().qtype);
     calls().push_back(ExchangeCall{server.to_string(), asked});
 
     const auto& installed = script();

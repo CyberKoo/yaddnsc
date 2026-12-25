@@ -7,8 +7,8 @@
 
 #include <yaddnsc/util/format.hpp>
 
+#include "domain/error/dns_error.h"
 #include "infrastructure/crypto/random.hpp"
-#include "infrastructure/dns/codec/dns_packet_exception.h"
 #include "support/fmt.hpp"
 
 namespace dns {
@@ -17,6 +17,11 @@ namespace dns {
 // ===========================================================================
 
 namespace {
+
+[[nodiscard]] std::unexpected<domain::DnsErrorInfo> invalid_query(std::string message) {
+    return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, std::move(message)});
+}
+
 class WireWriter {
 public:
     WireWriter() { buf_.reserve(512); }
@@ -34,9 +39,6 @@ public:
     }
 
     // Encode a domain name into DNS label sequence (RFC 1035 §4.1.2).
-    //
-    // The grammar lives here and nowhere else: validate_query_name() reads the
-    // same rules without throwing, and encode_name() is this throwing façade.
     //
     // Returns the wire-format reason if:
     //   - the name carries an embedded NUL
@@ -93,12 +95,6 @@ public:
         return {};
     }
 
-    void encode_name(std::string_view name) {
-        if (auto encoded = try_encode_name(name); !encoded) {
-            throw DnsPacketException(encoded.error());
-        }
-    }
-
     void write_bytes(std::span<const std::uint8_t> bytes) { buf_.insert(buf_.end(), bytes.begin(), bytes.end()); }
 
     [[nodiscard]] std::vector<std::uint8_t> finish() && { return std::move(buf_); }
@@ -117,15 +113,6 @@ constexpr std::uint16_t FLAG_RA = 0x0080;  // bit 7
 // EDNS0 OPT record constants (RFC 6891).
 constexpr std::uint16_t OPT_RR_TYPE = 41;
 
-/// Build the 16-bit DNS header flags field (RFC 1035 §4.1.1).
-/// @param qr      QR flag (0 = query, 1 = response).
-/// @param opcode  Operation code (4 bits, typically 0 = QUERY).
-/// @param aa      Authoritative Answer flag.
-/// @param tc      Truncation flag.
-/// @param rd      Recursion Desired flag.
-/// @param ra      Recursion Available flag.
-/// @param rcode   Response code (4 bits, 0 = NOERROR).
-/// @return        The packed 16-bit flags field value.
 [[nodiscard]] std::uint16_t build_flags(bool qr, std::uint8_t opcode, bool aa, bool tc, bool rd, bool ra,
                                         std::uint16_t rcode) noexcept {
     return static_cast<std::uint16_t>((qr ? FLAG_QR : 0) | (static_cast<std::uint16_t>(opcode & 0x0F) << 11) |
@@ -136,25 +123,25 @@ constexpr std::uint16_t OPT_RR_TYPE = 41;
 /// Serialize the additional section's EDNS0 OPT pseudo-record (RFC 6891):
 /// the validated version and payload size, the extended-RCODE/version/DO TTL,
 /// and the RDLENGTH-prefixed options.
-/// @param rcode  Query RCODE; bits 4..11 hold the upper eight bits of the
-///               12-bit extended RCODE and travel in the OPT TTL.
-/// @throws DnsPacketException on an unsupported EDNS version, a UDP payload
-///         size below 512, or options that overflow the 16-bit RDLENGTH field.
-void build_edns_opt(WireWriter& w, std::uint16_t udp_payload_size, std::uint8_t version, bool dnssec_ok,
-                    std::span<const EdnsOption> options, std::uint16_t rcode) {
+[[nodiscard]] std::expected<void, domain::DnsErrorInfo> build_edns_opt(WireWriter& w, std::uint16_t udp_payload_size,
+                                                                       std::uint8_t version, bool dnssec_ok,
+                                                                       std::span<const EdnsOption> options,
+                                                                       std::uint16_t rcode) {
     // RFC 6891 §4: EDNS version MUST be 0.
     if (version != 0) {
-        throw DnsPacketException(
+        return invalid_query(
             fmt::format("EDNS version {} is not supported (only version 0 is valid)", static_cast<unsigned>(version)));
     }
 
     // RFC 6891 §6.1: UDP payload size MUST be ≥ 512.
     if (udp_payload_size < 512) {
-        throw DnsPacketException(fmt::format("EDNS UDP payload size {} is too small (minimum 512)", udp_payload_size));
+        return invalid_query(fmt::format("EDNS UDP payload size {} is too small (minimum 512)", udp_payload_size));
     }
 
     // Name: root (single zero byte).
-    w.encode_name("");
+    if (auto encoded = w.try_encode_name(""); !encoded) {
+        return invalid_query(std::move(encoded.error()));
+    }
 
     // Type: OPT (41).
     w.write_uint16(OPT_RR_TYPE);
@@ -180,20 +167,21 @@ void build_edns_opt(WireWriter& w, std::uint16_t udp_payload_size, std::uint8_t 
         rdlength += 4 + opt.data.size();
     }
     if (rdlength > 0xFFFF) {
-        throw DnsPacketException(fmt::format("EDNS options are too large ({} octets, max 65535)", rdlength));
+        return invalid_query(fmt::format("EDNS options are too large ({} octets, max 65535)", rdlength));
     }
     w.write_uint16(static_cast<std::uint16_t>(rdlength));
 
     // Write each option: code(2) + length(2) + data.
     for (const auto& opt : options) {
         if (opt.data.size() > 0xFFFF) {
-            throw DnsPacketException(
+            return invalid_query(
                 fmt::format("EDNS option {} data is too large ({} octets, max 65535)", opt.code, opt.data.size()));
         }
         w.write_uint16(opt.code);
         w.write_uint16(static_cast<std::uint16_t>(opt.data.size()));
         w.write_bytes(opt.data);
     }
+    return {};
 }
 }  // anonymous namespace
 
@@ -282,16 +270,16 @@ QueryBuilder& QueryBuilder::add_edns(std::uint16_t udp_payload_size, std::uint8_
     return *this;
 }
 
-std::vector<std::uint8_t> QueryBuilder::build() const {
+std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> QueryBuilder::build() const {
     if (questions_.empty()) {
-        throw DnsPacketException("Query must have at least one question");
+        return invalid_query("Query must have at least one question");
     }
 
     if (std::to_underlying(rcode_) > 0x0fff || (std::to_underlying(rcode_) > 15 && !edns_)) {
-        throw DnsPacketException("Extended DNS RCODE requires EDNS and must fit 12 bits");
+        return invalid_query("Extended DNS RCODE requires EDNS and must fit 12 bits");
     }
     if (questions_.size() > 0xffff) {
-        throw DnsPacketException("Too many DNS questions");
+        return invalid_query("Too many DNS questions");
     }
     WireWriter w;
 
@@ -308,7 +296,9 @@ std::vector<std::uint8_t> QueryBuilder::build() const {
 
     // ---- Question section ----
     for (const auto& q : questions_) {
-        w.encode_name(q.qname);
+        if (auto encoded = w.try_encode_name(q.qname); !encoded) {
+            return invalid_query(std::move(encoded.error()));
+        }
         w.write_uint16(static_cast<std::uint16_t>(q.qtype));
         w.write_uint16(q.qclass);  // raw 16-bit value (QU bit may be set)
     }
@@ -316,8 +306,11 @@ std::vector<std::uint8_t> QueryBuilder::build() const {
     // ---- Additional section: EDNS0 OPT pseudo-record ----
     if (edns_.has_value()) {
         const auto& edns = *edns_;
-        build_edns_opt(w, edns.udp_payload_size, edns.version, edns.dnssec_ok, edns.options,
-                       std::to_underlying(rcode_));
+        if (auto built = build_edns_opt(w, edns.udp_payload_size, edns.version, edns.dnssec_ok, edns.options,
+                                        std::to_underlying(rcode_));
+            !built) {
+            return std::unexpected(std::move(built.error()));
+        }
     }
 
     return std::move(w).finish();

@@ -1,6 +1,7 @@
 #ifndef YADDNSC_INFRASTRUCTURE_CONFIG_CONFIG_H
 #define YADDNSC_INFRASTRUCTURE_CONFIG_CONFIG_H
 
+#include <expected>
 #include <optional>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 #include <glaze/json/generic_fwd.hpp>
 
 #include "domain/config/dns_config.h"
+#include "domain/error/error.h"
 
 namespace domain {
 enum class RecordKind;
@@ -75,9 +77,9 @@ struct AppConfig {
 
 /// Load the application configuration from a JSON file.
 /// @param config_path  Path to the JSON configuration file.
-/// @return             Parsed AppConfig struct.
-/// @throws ConfigException if the file is missing or cannot be parsed.
-[[nodiscard]] AppConfig load_config(const std::string& config_path);
+/// @return             Parsed AppConfig struct, or a ConfigError if the file is
+///                     missing, unreadable, or cannot be parsed.
+[[nodiscard]] std::expected<AppConfig, domain::ConfigError> load_config(const std::string& config_path);
 }  // namespace Config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_CONFIG_H

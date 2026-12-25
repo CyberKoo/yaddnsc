@@ -1,6 +1,7 @@
 #ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_DRIVER_CATALOG_H
 #define YADDNSC_INFRASTRUCTURE_PLUGIN_DRIVER_CATALOG_H
 
+#include <expected>
 #include <map>
 #include <memory>
 #include <string>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "application/ports/driver_catalog.h"
+#include "domain/error/error.h"
 
 namespace plugin {
 class PluginPackage;
@@ -30,8 +32,8 @@ public:
     void register_package(std::shared_ptr<const plugin::PluginPackage> package);
 
     /// Remove a package from the registry. In-flight sessions retain a lease.
-    /// @throws DriverNotFoundException if no package has the given name.
-    void unload_driver(const std::string& name);
+    /// Returns NOT_FOUND if no package has the given name.
+    [[nodiscard]] std::expected<void, domain::DriverError> unload_driver(std::string_view name);
 
     /// Look up a loaded package; nullptr when absent.
     [[nodiscard]] std::shared_ptr<const plugin::PluginPackage> find(std::string_view name) const;

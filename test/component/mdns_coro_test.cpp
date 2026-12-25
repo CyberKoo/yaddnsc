@@ -147,8 +147,13 @@ protected:
             GTEST_SKIP() << "Loopback mDNS source port unavailable";
         }
         ASSERT_TRUE(stray_sender_.bind(address_, 0).has_value());
-        question_ =
-            dns::QueryBuilder{0}.qr(true).aa(true).rd(false).add_question(hostname_, dns::RecordType::A).build();
+        question_ = dns::QueryBuilder{0}
+                        .qr(true)
+                        .aa(true)
+                        .rd(false)
+                        .add_question(hostname_, dns::RecordType::A)
+                        .build()
+                        .value();
         answer_ = question_;
         answer_[7] = 1;
         answer_.insert(answer_.end(), {0xc0, 0x0c, 0, 1, 0x80, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42});

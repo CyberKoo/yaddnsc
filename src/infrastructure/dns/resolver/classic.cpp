@@ -30,7 +30,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> Class
                      static_cast<std::uint16_t>(record_type), server_.to_string(), port_);
     }
 
-    auto query_bytes = dns::try_build_query(host, record_type);
+    auto query_bytes = dns::build_query(host, record_type);
     if (!query_bytes) {
         co_return std::unexpected(std::move(query_bytes.error()));
     }

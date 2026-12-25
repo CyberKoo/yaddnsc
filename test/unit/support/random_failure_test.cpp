@@ -74,7 +74,7 @@ TEST(QueryBuilderTest, SourceFailure_AbortsRandomIdConstruction) {
 
 TEST(QueryBuilderTest, ExplicitId_DoesNotAcquireEntropy) {
     const int before = rand_calls;
-    const auto query = dns::QueryBuilder{0}.rd(false).add_question("printer.local", dns::RecordType::A).build();
+    const auto query = dns::QueryBuilder{0}.rd(false).add_question("printer.local", dns::RecordType::A).build().value();
     ASSERT_GE(query.size(), 12U);
     EXPECT_EQ(query[0], 0);
     EXPECT_EQ(query[1], 0);

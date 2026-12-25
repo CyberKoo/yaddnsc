@@ -472,7 +472,6 @@ target_link_libraries(test_ip_source_paths PRIVATE yaddnsc_ip_source yaddnsc_cor
 
 add_unit_test(algorithm     SOURCE support/algorithm_test.cpp)
 add_unit_test(bytes         SOURCE support/bytes_test.cpp)
-add_unit_test(exception     SOURCE support/exception_test.cpp)
 add_unit_test(fd            SOURCE support/fd_test.cpp)
 # The MakePipe_* cases cover the runtime's wake-pipe factory, which returns
 # UniqueFd pairs and lives in yaddnsc_coro.

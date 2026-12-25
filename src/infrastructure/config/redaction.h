@@ -1,8 +1,10 @@
 #ifndef YADDNSC_INFRASTRUCTURE_CONFIG_REDACTION_H
 #define YADDNSC_INFRASTRUCTURE_CONFIG_REDACTION_H
 
+#include <expected>
 #include <string>
 
+#include "domain/error/error.h"
 #include "infrastructure/config/config.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 
 namespace Config {
@@ -17,9 +19,9 @@ namespace Config {
 ///
 /// @param config  Parsed configuration, consumed by value so the caller's copy
 ///                stays intact.
-/// @return        JSON text safe to display.
-/// @throws ConfigException if the redacted copy cannot be serialized.
-[[nodiscard]] std::string redacted_json(AppConfig config);
+/// @return        JSON text safe to display, or a ConfigError on serialization
+///                failure.
+[[nodiscard]] std::expected<std::string, domain::ConfigError> redacted_json(AppConfig config);
 
 }  // namespace Config
 

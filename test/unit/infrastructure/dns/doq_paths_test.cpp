@@ -208,8 +208,9 @@ TEST(DoqResolverTest, SendsRfc9250ZeroIdPaddedFramedQueryAndReusesConnection) {
     EXPECT_EQ(factory->last_app_errors.stream_cancel, 0x03U);
 
     const auto parsed = dns::RecordParser::parse_strings(*first, "example.com", dns::RecordType::A);
-    ASSERT_EQ(parsed.records.size(), 1U);
-    EXPECT_EQ(parsed.records[0], "203.0.113.42");
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_EQ(parsed->records.size(), 1U);
+    EXPECT_EQ(parsed->records[0], "203.0.113.42");
 }
 
 TEST(DoqResolverTest, RepairsLostReusedConnectionOnce) {

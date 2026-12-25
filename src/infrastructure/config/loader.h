@@ -29,26 +29,23 @@ struct RawResolverView {
     const AppConfig& raw);
 
 /// Load, statically validate, and normalize a full runtime configuration.
-/// @throws ConfigException if the file is missing or cannot be parsed.
 [[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_and_validate_runtime_config(
     const std::string& config_path);
 
 /// Load, statically validate, and normalize only the resolver/bootstrap slice.
-/// @throws ConfigException if the file is missing or cannot be parsed.
 [[nodiscard]] std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>>
 load_and_validate_resolver_settings(const std::string& config_path);
 
 /// Load and normalize only the driver-loading slice (for `driver list/info`).
-/// @throws ConfigException if the file is missing or cannot be parsed.
-[[nodiscard]] domain::DriverSettings load_driver_settings(const std::string& config_path);
+[[nodiscard]] std::expected<domain::DriverSettings, domain::ConfigError> load_driver_settings(
+    const std::string& config_path);
 
 /// Load a config file and serialize its credential-redacted JSON form.
-/// @throws ConfigException if the file cannot be read, parsed, or serialized.
-[[nodiscard]] std::string load_redacted_json(const std::string& config_path);
+[[nodiscard]] std::expected<std::string, domain::ConfigError> load_redacted_json(const std::string& config_path);
 
 /// Load the unvalidated raw resolver section for `dns resolver` inspection.
-/// @throws ConfigException if the file is missing or cannot be parsed.
-[[nodiscard]] RawResolverView load_raw_resolver_view(const std::string& config_path);
+[[nodiscard]] std::expected<RawResolverView, domain::ConfigError> load_raw_resolver_view(
+    const std::string& config_path);
 
 }  // namespace Config
 

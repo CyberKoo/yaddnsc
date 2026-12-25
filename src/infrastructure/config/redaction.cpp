@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <stdexcept>
+#include <expected>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,8 +12,8 @@
 #include <yaddnsc/util/format.hpp>
 
 #include "domain/config/dns_config.h"
+#include "domain/error/error.h"
 #include "infrastructure/config/config.h"
-#include "infrastructure/config/config_exception.h"
 #include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep
 #include "support/fmt.hpp"
 #include "support/redact.hpp"
@@ -47,7 +47,7 @@ void redact_sensitive_fields(glz::generic& value) {
 }
 }  // namespace
 
-std::string Config::redacted_json(AppConfig config) {
+std::expected<std::string, domain::ConfigError> Config::redacted_json(AppConfig config) {
     for (auto& server : config.resolver.servers) {
         redact_uri_credentials(server.address);
     }
@@ -60,7 +60,9 @@ std::string Config::redacted_json(AppConfig config) {
 
     std::string json;
     if (const auto ec = glz::write_json(config, json)) {
-        throw ConfigException(fmt::format("Failed to serialize config: {}", glz::format_error(ec)));
+        return std::unexpected(
+            domain::ConfigError{domain::ConfigError::Code::SERIALIZE_FAILED,
+                                fmt::format("Failed to serialize config: {}", glz::format_error(ec))});
     }
     return json;
 }

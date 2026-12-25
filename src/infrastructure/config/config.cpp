@@ -1,6 +1,7 @@
 #include "config.h"
 
 #include <cerrno>
+#include <expected>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -8,7 +9,7 @@
 #include <glaze/glaze.hpp>
 #include <yaddnsc/util/format.hpp>
 
-#include "infrastructure/config/config_exception.h"
+#include "domain/error/error.h"
 #include "infrastructure/config/diagnostics/error_adapter.h"
 #include "infrastructure/config/diagnostics/parse_diagnostic.h"
 #include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep
@@ -18,23 +19,28 @@
 // Config::load_config — read and parse the JSON configuration file.
 // ===========================================================================
 
-Config::AppConfig Config::load_config(const std::string& config_path) {
+std::expected<Config::AppConfig, domain::ConfigError> Config::load_config(const std::string& config_path) {
     // Open once directly instead of checking filesystem::exists() first to
     // avoid a TOCTOU race and redundant stat/open syscalls.
     errno = 0;
     std::ifstream file(config_path, std::ios::binary);
     if (!file.is_open()) {
         if (errno == ENOENT) {
-            throw ConfigException(fmt::format("Config file \"{}\" does not exist", config_path));
+            return std::unexpected(domain::ConfigError{domain::ConfigError::Code::FILE_READ_FAILED,
+                                                       fmt::format("Config file \"{}\" does not exist", config_path)});
         }
-        throw ConfigException(Config::Diagnostic::describe_parse_error(
-            config_path, "", 0, Config::Diagnostic::adapt_error(glz::error_code::file_open_failure)));
+        return std::unexpected(domain::ConfigError{
+            domain::ConfigError::Code::FILE_READ_FAILED,
+            Config::Diagnostic::describe_parse_error(
+                config_path, "", 0, Config::Diagnostic::adapt_error(glz::error_code::file_open_failure))});
     }
 
     std::string buffer(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
     if (file.bad()) {
-        throw ConfigException(Config::Diagnostic::describe_parse_error(
-            config_path, "", 0, Config::Diagnostic::adapt_error(glz::error_code::file_open_failure)));
+        return std::unexpected(domain::ConfigError{
+            domain::ConfigError::Code::FILE_READ_FAILED,
+            Config::Diagnostic::describe_parse_error(
+                config_path, "", 0, Config::Diagnostic::adapt_error(glz::error_code::file_open_failure))});
     }
 
     AppConfig cfg{};
@@ -42,8 +48,10 @@ Config::AppConfig Config::load_config(const std::string& config_path) {
         // The message names the position, the key, and what that key accepts,
         // but never a configuration value: the file holds API credentials and
         // the message is logged as a fatal error.
-        throw ConfigException(Config::Diagnostic::describe_parse_error(config_path, buffer, ec.count,
-                                                                       Config::Diagnostic::adapt_error(ec.ec)));
+        return std::unexpected(
+            domain::ConfigError{domain::ConfigError::Code::PARSE_FAILED,
+                                Config::Diagnostic::describe_parse_error(config_path, buffer, ec.count,
+                                                                         Config::Diagnostic::adapt_error(ec.ec))});
     }
 
     return cfg;

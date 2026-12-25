@@ -12,7 +12,6 @@
 #include <yaddnsc/util/format.hpp>
 
 #include "domain/error/dns_error.h"
-#include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/dns/codec/framing.hpp"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/wire_name.h"
@@ -38,17 +37,15 @@ public:
                     continue;
                 }
                 size_t end = rr.rdata_offset;
-                std::string next;
-                try {
-                    next = decompress_name(wire, end);
-                } catch (const DnsLookupException& error) {
-                    return std::unexpected(domain::DnsErrorInfo{error.get_error(), error.what()});
+                auto next = decompress_name(wire, end);
+                if (!next) {
+                    return std::unexpected(std::move(next.error()));
                 }
-                if (end != rr.rdata_offset + rr.rdata_length || (target && !name_matches(*target, next))) {
+                if (end != rr.rdata_offset + rr.rdata_length || (target && !name_matches(*target, *next))) {
                     return std::unexpected(
                         domain::DnsErrorInfo{domain::DnsError::PARSE, "Invalid or conflicting CNAME RDATA"});
                 }
-                target = std::move(next);
+                target = std::move(*next);
             }
             if (!target) {
                 return {};
@@ -79,11 +76,12 @@ std::expected<Question, domain::DnsErrorInfo> parse_request(const std::span<cons
         return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,
                                                     "DNS request has an invalid header or question count"});
     }
-    try {
-        return decode_first_question(request);
-    } catch (const DnsLookupException& error) {
-        return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, error.what()});
+    auto question = decode_first_question(request);
+    if (!question) {
+        return std::unexpected(
+            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, std::move(question.error().message)});
     }
+    return question;
 }
 
 std::expected<void, domain::DnsErrorInfo> validate_query(const std::span<const std::uint8_t> request) {
@@ -125,14 +123,14 @@ std::expected<bool, domain::DnsErrorInfo> match_response(const std::span<const s
     if (count != 1) {
         return std::unexpected(domain::DnsErrorInfo{domain::DnsError::PARSE, "DNS response QDCOUNT must be 1"});
     }
-    try {
-        const auto answered = decode_first_question(response);
-        return name_matches(asked.qname, answered.qname) && asked.qtype == answered.qtype &&
-               asked.qclass == answered.qclass;
-    } catch (const DnsLookupException& error) {
+    auto answered = decode_first_question(response);
+    if (!answered) {
         return std::unexpected(domain::DnsErrorInfo{
-            domain::DnsError::PARSE, std::string("DNS response has malformed question section: ") + error.what()});
+            domain::DnsError::PARSE,
+            std::string("DNS response has malformed question section: ") + answered.error().message});
     }
+    return name_matches(asked.qname, answered->qname) && asked.qtype == answered->qtype &&
+           asked.qclass == answered->qclass;
 }
 
 std::expected<void, domain::DnsErrorInfo> validate_response(const std::span<const std::uint8_t> request,

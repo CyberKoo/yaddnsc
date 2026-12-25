@@ -71,37 +71,38 @@
 TEST(ConfigLoaderTest, LoadValidConfig_Succeeds) {
     auto path = write_temp_config(get_minimal_valid_config());
 
-    EXPECT_NO_THROW({ auto cfg = Config::load_config(path); });
+    const auto cfg = Config::load_config(path);
+    EXPECT_TRUE(cfg.has_value());
 
     std::filesystem::remove(path);
 }
 
-TEST(ConfigLoaderTest, NonExistentFile_ThrowsRuntimeError) {
-    EXPECT_THROW(
-        { [[maybe_unused]] auto cfg = Config::load_config("/tmp/nonexistent_config_12345.json"); }, std::runtime_error);
+TEST(ConfigLoaderTest, NonExistentFile_ReturnsFileReadError) {
+    const auto cfg = Config::load_config("/tmp/nonexistent_config_12345.json");
+    ASSERT_FALSE(cfg.has_value());
+    EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::FILE_READ_FAILED);
 }
 
-TEST(ConfigLoaderTest, InvalidJson_ThrowsRuntimeError) {
+TEST(ConfigLoaderTest, InvalidJson_ReturnsParseError) {
     auto path = write_temp_config("{invalid json content!!!}");
 
-    EXPECT_THROW({ [[maybe_unused]] auto cfg = Config::load_config(path); }, std::runtime_error);
+    const auto cfg = Config::load_config(path);
+    ASSERT_FALSE(cfg.has_value());
+    EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::PARSE_FAILED);
 
     std::filesystem::remove(path);
 }
 
 TEST(ConfigLoaderTest, InvalidJson_ErrorDoesNotLeakConfigContent) {
-    // Regression: the exception message must not contain the raw config
+    // Regression: the error message must not contain the raw config
     // file contents — they may hold API credentials and the message is
     // logged as a fatal error.
     auto path = write_temp_config(R"({"token": "supersecret456", "broken")");
 
-    try {
-        [[maybe_unused]] auto cfg = Config::load_config(path);
-        FAIL() << "expected std::runtime_error";
-    } catch (const std::runtime_error& e) {
-        const std::string msg(e.what());
-        EXPECT_EQ(msg.find("supersecret456"), std::string::npos) << "message leaked config content: " << msg;
-    }
+    const auto cfg = Config::load_config(path);
+    ASSERT_FALSE(cfg.has_value());
+    const std::string& msg = cfg.error().message;
+    EXPECT_EQ(msg.find("supersecret456"), std::string::npos) << "message leaked config content: " << msg;
 
     std::filesystem::remove(path);
 }
@@ -112,17 +113,13 @@ TEST(ConfigLoaderTest, InvalidJson_ErrorDoesNotLeakCredentialOnTheFailingLine) {
     auto path = write_temp_config(
         R"({"drivers": {"auto_discover": false, "api_token": "leaked789", "nope": 1}, "resolver": {"use_custom_servers": false, "strategy": "fallback"}, "domains": []})");
 
-    try {
-        [[maybe_unused]] auto cfg = Config::load_config(path);
-        FAIL() << "expected std::runtime_error";
-    } catch (const std::runtime_error& e) {
-        const std::string msg(e.what());
-        EXPECT_EQ(msg.find("leaked789"), std::string::npos) << "message leaked a config value: " << msg;
-        EXPECT_NE(msg.find("unknown key \"api_token\""), std::string::npos)
-            << "message should name the offending key: " << msg;
-        EXPECT_NE(msg.find("keys accepted here"), std::string::npos)
-            << "message should list the accepted keys: " << msg;
-    }
+    const auto cfg = Config::load_config(path);
+    ASSERT_FALSE(cfg.has_value());
+    const std::string& msg = cfg.error().message;
+    EXPECT_EQ(msg.find("leaked789"), std::string::npos) << "message leaked a config value: " << msg;
+    EXPECT_NE(msg.find("unknown key \"api_token\""), std::string::npos)
+        << "message should name the offending key: " << msg;
+    EXPECT_NE(msg.find("keys accepted here"), std::string::npos) << "message should list the accepted keys: " << msg;
 
     std::filesystem::remove(path);
 }
@@ -135,14 +132,9 @@ TEST(ConfigLoaderTest, InvalidJson_ErrorDoesNotLeakCredentialOnTheFailingLine) {
 /// Load @p content and return the message of the expected failure.
 [[nodiscard]] std::string load_failure_message(std::string_view content) {
     const auto path = write_temp_config(content);
-    try {
-        [[maybe_unused]] auto cfg = Config::load_config(path);
-        std::filesystem::remove(path);
-        return {};
-    } catch (const std::runtime_error& e) {
-        std::filesystem::remove(path);
-        return e.what();
-    }
+    const auto cfg = Config::load_config(path);
+    std::filesystem::remove(path);
+    return cfg.has_value() ? std::string{} : cfg.error().message;
 }
 
 TEST(ConfigLoaderTest, UnknownKey_NamesTheKeyAndSuggestsTheClosestOne) {
@@ -671,19 +663,23 @@ TEST(ConfigLoaderTest, DescribeParseError_DeepNestedInput_ReportsCompleteNonzero
     EXPECT_EQ(message.find("invalid JSON"), std::string::npos) << message;
 }
 
-TEST(ConfigLoaderTest, EmptyFile_ThrowsRuntimeError) {
+TEST(ConfigLoaderTest, EmptyFile_ReturnsParseError) {
     auto path = write_temp_config("");
 
-    EXPECT_THROW({ [[maybe_unused]] auto cfg = Config::load_config(path); }, std::runtime_error);
+    const auto cfg = Config::load_config(path);
+    ASSERT_FALSE(cfg.has_value());
+    EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::PARSE_FAILED);
 
     std::filesystem::remove(path);
 }
 
-TEST(ConfigLoaderTest, MissingRequiredField_ThrowsRuntimeError) {
+TEST(ConfigLoaderTest, MissingRequiredField_ReturnsParseError) {
     // Missing "resolver" section.
     auto path = write_temp_config(R"({"drivers": {"directory": "/x", "load": []}})");
 
-    EXPECT_THROW({ [[maybe_unused]] auto cfg = Config::load_config(path); }, std::runtime_error);
+    const auto cfg = Config::load_config(path);
+    ASSERT_FALSE(cfg.has_value());
+    EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::PARSE_FAILED);
 
     std::filesystem::remove(path);
 }
@@ -691,10 +687,11 @@ TEST(ConfigLoaderTest, MissingRequiredField_ThrowsRuntimeError) {
 TEST(ConfigLoaderTest, ConfigFields_ArePopulated) {
     auto path = write_temp_config(get_minimal_valid_config());
 
-    auto cfg = Config::load_config(path);
-    EXPECT_FALSE(cfg.resolver.use_custom_servers);
-    EXPECT_TRUE(cfg.domains.empty());
-    EXPECT_TRUE(cfg.drivers.load.empty());
+    const auto cfg = Config::load_config(path);
+    ASSERT_TRUE(cfg.has_value());
+    EXPECT_FALSE(cfg->resolver.use_custom_servers);
+    EXPECT_TRUE(cfg->domains.empty());
+    EXPECT_TRUE(cfg->drivers.load.empty());
 
     std::filesystem::remove(path);
 }

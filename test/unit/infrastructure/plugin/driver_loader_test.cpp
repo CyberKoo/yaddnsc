@@ -39,7 +39,6 @@
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
 #include "infrastructure/plugin/driver_catalog.h"
-#include "infrastructure/plugin/driver_not_found_exception.h"
 #include "infrastructure/plugin/plugin_package.h"
 #include "infrastructure/plugin/shared_library.h"
 
@@ -205,13 +204,15 @@ TEST(DriverCatalogTest, UnloadDriver) {
     ASSERT_EQ(catalog.loaded_drivers().size(), 1u);
 
     // Unload it.
-    EXPECT_NO_THROW({ catalog.unload_driver("simple"); });
+    EXPECT_TRUE(catalog.unload_driver("simple").has_value());
     EXPECT_TRUE(catalog.loaded_drivers().empty());
 }
 
 TEST(DriverCatalogTest, UnloadDriver_NotFound_Throws) {
     DriverCatalog catalog;
-    EXPECT_THROW({ catalog.unload_driver("nonexistent"); }, DriverNotFoundException);
+    const auto unloaded = catalog.unload_driver("nonexistent");
+    ASSERT_FALSE(unloaded.has_value());
+    EXPECT_EQ(unloaded.error().code, domain::DriverError::Code::NOT_FOUND);
 }
 
 TEST(DriverCatalogTest, Find_NotFound_ReturnsNullptr) {
@@ -446,7 +447,7 @@ TEST(DriverCatalogTest, Describe_LoadedDriver_ReturnsOwnedDescription) {
     EXPECT_EQ(result->author, descriptor.author);
     EXPECT_EQ(result->description, descriptor.description);
 
-    catalog.unload_driver("simple");
+    ASSERT_TRUE(catalog.unload_driver("simple").has_value());
     EXPECT_EQ(result->name, "simple");
 }
 

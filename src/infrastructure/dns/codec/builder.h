@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/codec/types.h"
 
 namespace dns {
@@ -134,12 +135,10 @@ public:
     /// Produce the wire-format DNS packet.
     ///
     /// The returned buffer contains the complete DNS message ready for
-    /// transmission over UDP or TCP.
-    ///
-    /// @throws DnsPacketException if any input violates DNS protocol constraints
-    ///         (empty question section, label > 63 octets, name > 255 octets,
-    ///         EDNS version != 0, UDP payload size < 512).
-    [[nodiscard]] std::vector<std::uint8_t> build() const;
+    /// transmission over UDP or TCP. Returns INVALID_QUERY if any input
+    /// violates DNS protocol constraints (empty question section, label > 63
+    /// octets, name > 255 octets, EDNS version != 0, UDP payload size < 512).
+    [[nodiscard]] std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> build() const;
 
 private:
     struct EdnsConfig {

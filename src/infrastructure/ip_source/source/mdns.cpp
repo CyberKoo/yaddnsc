@@ -24,7 +24,6 @@
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/codec/builder.h"
-#include "infrastructure/dns/codec/dns_packet_exception.h"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/ip_source/source/mdns_receive.h"
@@ -131,19 +130,17 @@ constexpr std::uint16_t QU_BIT = 0x8000;
         co_return std::unexpected(domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE,
                                                         fmt::format(R"(mDNS bind for "{}" failed)", hostname)});
     }
-    std::vector<std::uint8_t> query;
-    try {
-        query = dns::QueryBuilder{0}
-                    .rd(false)
-                    .add_question_raw_qclass(hostname, dns::Util::type_to_record_type(type),
-                                             static_cast<std::uint16_t>(dns::RecordClass::IN) | QU_BIT)
-                    .build();
-    } catch (const DnsPacketException& error) {
+    auto query = dns::QueryBuilder{0}
+                     .rd(false)
+                     .add_question_raw_qclass(hostname, dns::Util::type_to_record_type(type),
+                                              static_cast<std::uint16_t>(dns::RecordClass::IN) | QU_BIT)
+                     .build();
+    if (!query) {
         co_return std::unexpected(domain::IpSourceError{
             domain::IpSourceError::Code::UNAVAILABLE,
-            fmt::format(R"(mDNS query construction for "{}" failed ({}))", hostname, error.what())});
+            fmt::format(R"(mDNS query construction for "{}" failed ({}))", hostname, query.error().message)});
     }
-    if (auto sent = co_await socket.send_to(destination, MDNS_PORT, query); !sent) {
+    if (auto sent = co_await socket.send_to(destination, MDNS_PORT, *query); !sent) {
         co_return std::unexpected(domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE,
                                                         fmt::format(R"(mDNS send failed for "{}")", hostname)});
     }
@@ -218,9 +215,7 @@ coro::Task<Result> MdnsIpSource::resolve() {
     }
     SPDLOG_DEBUG(R"(mDNS resolving "{}" (type {}) on interface "{}")", hostname_, ipv6 ? "AAAA" : "A",
                  interface_.empty() ? "<default>" : interface_);
-    const auto scoped = co_await coro::with_timeout(MDNS_TIMEOUT, [this, ipv6]() -> coro::Task<Result> {
-        co_return co_await collect(hostname_, type_, interface_, ipv6);
-    });
+    const auto scoped = co_await coro::with_timeout(MDNS_TIMEOUT, collect(hostname_, type_, interface_, ipv6));
     if (scoped.timed_out) {
         co_return std::unexpected(domain::IpSourceError{
             domain::IpSourceError::Code::UNAVAILABLE,

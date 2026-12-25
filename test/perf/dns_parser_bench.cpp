@@ -228,8 +228,8 @@ static void BM_DnsParseMultiQuestion(benchmark::State& state) {
     // Build a response with 1 answer record from a single-question query.
     auto response = make_a_response("example.com");
     for (auto _ : state) {
-        dns::RecordParser parser(response);
-        auto count = parser.record_count();
+        auto parser = dns::RecordParser::create(response);
+        auto count = parser->record_count();
         benchmark::DoNotOptimize(count);
     }
 }

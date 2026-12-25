@@ -176,7 +176,7 @@ TEST(PluginLifecycle, InstanceLeaseKeepsModuleAliveAfterCatalogRemoval) {
     // The instance holds the only remaining lease after the catalog entry is
     // removed; the plugin code must stay mapped until destroy() has run.
     plugin::DriverInstance instance(package, handle);
-    ASSERT_NO_THROW(catalog.unload_driver("test_driver_plugin"));
+    ASSERT_TRUE(catalog.unload_driver("test_driver_plugin").has_value());
     EXPECT_TRUE(catalog.loaded_drivers().empty());
 
     const auto request =
@@ -218,7 +218,7 @@ TEST(PluginLifecycle, DestroyRunsAfterFailedUpdate) {
         // must still run before the module is dlclose'd.
         plugin::DriverInstance instance(package, handle);
         package.reset();
-        ASSERT_NO_THROW(catalog.unload_driver("test_driver_plugin"));
+        ASSERT_TRUE(catalog.unload_driver("test_driver_plugin").has_value());
         EXPECT_TRUE(catalog.loaded_drivers().empty());
 
         const auto request =

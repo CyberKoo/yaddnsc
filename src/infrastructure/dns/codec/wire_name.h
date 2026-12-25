@@ -9,10 +9,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/codec/types.h"
 
 namespace dns {
@@ -22,8 +24,8 @@ namespace dns {
 
 /// Decode a wire-format name at `offset`, following compression pointers
 /// (RFC 1035 §4.1.4), and advance `offset` past it.
-/// @throws DnsLookupException on malformed input.
-[[nodiscard]] std::string decompress_name(std::span<const std::uint8_t> wire, std::size_t& offset);
+[[nodiscard]] std::expected<std::string, domain::DnsErrorInfo> decompress_name(std::span<const std::uint8_t> wire,
+                                                                               std::size_t& offset);
 
 /// Present a name in the same dotted-decimal form decompress_name() produces:
 /// a literal dot, backslash or control octet is escaped. Dots stay separators.
@@ -31,8 +33,7 @@ namespace dns {
 
 /// Decode the first question from a DNS packet header+question prefix without
 /// requiring a complete RR section.
-/// @throws DnsLookupException on malformed input.
-[[nodiscard]] Question decode_first_question(std::span<const std::uint8_t> data);
+[[nodiscard]] std::expected<Question, domain::DnsErrorInfo> decode_first_question(std::span<const std::uint8_t> data);
 
 }  // namespace dns
 

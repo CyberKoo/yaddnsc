@@ -22,7 +22,7 @@
 
 #include <gtest/gtest.h>
 
-#include "infrastructure/dns/codec/dns_packet_exception.h"
+#include "domain/error/dns_error.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
 
@@ -72,6 +72,12 @@ void expect_qname_example_com(const std::vector<std::uint8_t>& packet, std::size
     EXPECT_EQ(packet[offset + 12], 0);
 }
 
+[[nodiscard]] std::vector<std::uint8_t> build_ok(const dns::QueryBuilder& builder) {
+    auto built = builder.build();
+    EXPECT_TRUE(built.has_value());
+    return std::move(built).value();
+}
+
 }  // anonymous namespace
 
 // ===========================================================================
@@ -79,35 +85,29 @@ void expect_qname_example_com(const std::vector<std::uint8_t>& packet, std::size
 // ===========================================================================
 
 TEST(QueryBuilderTest, AaFlag) {
-    auto packet = dns::QueryBuilder{}.aa(true).rd(false).add_question("example.com", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.aa(true).rd(false).add_question("example.com", dns::RecordType::A));
 
     // AA = bit 10 -> 0x0400
     EXPECT_EQ(read_u16(packet, 2), 0x0400);
 }
 
 TEST(QueryBuilderTest, TcFlag) {
-    auto packet = dns::QueryBuilder{}.tc(true).rd(false).add_question("example.com", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.tc(true).rd(false).add_question("example.com", dns::RecordType::A));
 
     // TC = bit 9 -> 0x0200
     EXPECT_EQ(read_u16(packet, 2), 0x0200);
 }
 
 TEST(QueryBuilderTest, RaFlag) {
-    auto packet = dns::QueryBuilder{}.ra(true).rd(false).add_question("example.com", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.ra(true).rd(false).add_question("example.com", dns::RecordType::A));
 
     // RA = bit 7 -> 0x0080
     EXPECT_EQ(read_u16(packet, 2), 0x0080);
 }
 
 TEST(QueryBuilderTest, AllFlagsOff) {
-    auto packet = dns::QueryBuilder{}
-                      .qr(false)
-                      .aa(false)
-                      .tc(false)
-                      .rd(false)
-                      .ra(false)
-                      .add_question("example.com", dns::RecordType::A)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}.qr(false).aa(false).tc(false).rd(false).ra(false).add_question(
+        "example.com", dns::RecordType::A));
 
     // All flags off -> 0x0000
     EXPECT_EQ(read_u16(packet, 2), 0x0000);
@@ -120,7 +120,7 @@ TEST(QueryBuilderTest, AllFlagsOff) {
 TEST(QueryBuilderTest, DefaultQueryHasRandomIdAndRd) {
     dns::QueryBuilder builder;
     builder.add_question("example.com", dns::RecordType::A);
-    auto packet = builder.build();
+    auto packet = build_ok(builder);
 
     // Default: QR=0, OPCODE=0, RD=1 → flags = 0x0100
     expect_header(packet, read_u16(packet, 0), 0x0100, 1, 0, 0, 0);
@@ -136,7 +136,7 @@ TEST(QueryBuilderTest, DefaultId_IsRandom) {
     std::vector<std::uint16_t> ids;
     ids.reserve(64);
     for (int i = 0; i < 64; ++i) {
-        auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).build();
+        auto packet = build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A));
         ids.push_back(read_u16(packet, 0));
     }
 
@@ -146,7 +146,7 @@ TEST(QueryBuilderTest, DefaultId_IsRandom) {
 }
 
 TEST(QueryBuilderTest, BuildsExampleComA) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A));
 
     expect_qname_example_com(packet, 12);
 
@@ -161,7 +161,7 @@ TEST(QueryBuilderTest, BuildsExampleComA) {
 }
 
 TEST(QueryBuilderTest, BuildsAaaaRecord) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::AAAA).build();
+    auto packet = build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::AAAA));
 
     // QTYPE = AAAA (28) = 0x001C
     EXPECT_EQ(read_u16(packet, 25), 28);
@@ -172,44 +172,37 @@ TEST(QueryBuilderTest, BuildsAaaaRecord) {
 // ===========================================================================
 
 TEST(QueryBuilderTest, ExplicitIdConstructor_PreservesDefaultsAndSetter) {
-    const auto packet = dns::QueryBuilder{0xABCD}.add_question("example.com", dns::RecordType::A).build();
+    const auto packet = build_ok(dns::QueryBuilder{0xABCD}.add_question("example.com", dns::RecordType::A));
     expect_header(packet, 0xABCD, 0x0100, 1, 0, 0, 0);
-    const auto changed = dns::QueryBuilder{0}.id(0x1234).add_question("example.com", dns::RecordType::A).build();
+    const auto changed = build_ok(dns::QueryBuilder{0}.id(0x1234).add_question("example.com", dns::RecordType::A));
     EXPECT_EQ(read_u16(changed, 0), 0x1234);
 }
 
 TEST(QueryBuilderTest, CustomId) {
-    auto packet = dns::QueryBuilder{}.id(0xABCD).add_question("example.com", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.id(0xABCD).add_question("example.com", dns::RecordType::A));
 
     EXPECT_EQ(read_u16(packet, 0), 0xABCD);
 }
 
 TEST(QueryBuilderTest, QrFlag) {
-    auto packet = dns::QueryBuilder{}.qr(true).add_question("example.com", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.qr(true).add_question("example.com", dns::RecordType::A));
 
     // QR = bit 15 → 0x8000 | RD = 0x0100 → 0x8100
     EXPECT_EQ(read_u16(packet, 2), 0x8100);
 }
 
 TEST(QueryBuilderTest, AllFlagsSet) {
-    auto packet = dns::QueryBuilder{}
-                      .qr(true)
-                      .aa(true)
-                      .tc(true)
-                      .rd(true)
-                      .ra(true)
-                      .add_question("example.com", dns::RecordType::A)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}.qr(true).aa(true).tc(true).rd(true).ra(true).add_question(
+        "example.com", dns::RecordType::A));
 
     // QR(0x8000) | AA(0x0400) | TC(0x0200) | RD(0x0100) | RA(0x0080) = 0x8780
     EXPECT_EQ(read_u16(packet, 2), 0x8780);
 }
 
 TEST(QueryBuilderTest, OpcodeSetsBits) {
-    auto packet = dns::QueryBuilder{}
-                      .opcode(1)  // Inverse query (RFC 1035)
-                      .add_question("example.com", dns::RecordType::A)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}
+                               .opcode(1)  // Inverse query (RFC 1035)
+                               .add_question("example.com", dns::RecordType::A));
 
     // OPCODE=1 << 11 = 0x0800 | RD=1 = 0x0100 → flags = 0x0900
     EXPECT_EQ(read_u16(packet, 2), 0x0900);
@@ -217,11 +210,11 @@ TEST(QueryBuilderTest, OpcodeSetsBits) {
 
 TEST(QueryBuilderTest, QrAndRdControl) {
     // QR=0, RD=1 (default query)
-    auto query = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).build();
+    auto query = build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A));
     EXPECT_EQ(read_u16(query, 2), 0x0100);
 
     // QR=1, RD=0 (response)
-    auto resp = dns::QueryBuilder{}.qr(true).rd(false).add_question("example.com", dns::RecordType::A).build();
+    auto resp = build_ok(dns::QueryBuilder{}.qr(true).rd(false).add_question("example.com", dns::RecordType::A));
     EXPECT_EQ(read_u16(resp, 2), 0x8000);
 }
 
@@ -230,10 +223,9 @@ TEST(QueryBuilderTest, QrAndRdControl) {
 // ===========================================================================
 
 TEST(QueryBuilderTest, MultipleQuestions) {
-    auto packet = dns::QueryBuilder{}
-                      .add_question("example.com", dns::RecordType::A)
-                      .add_question("example.com", dns::RecordType::AAAA)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}
+                               .add_question("example.com", dns::RecordType::A)
+                               .add_question("example.com", dns::RecordType::AAAA));
 
     // QDCOUNT = 2
     EXPECT_EQ(read_u16(packet, 4), 2);
@@ -254,10 +246,9 @@ TEST(QueryBuilderTest, MultipleQuestions) {
 }
 
 TEST(QueryBuilderTest, MultipleDifferentNames) {
-    auto packet = dns::QueryBuilder{}
-                      .add_question("example.com", dns::RecordType::A)
-                      .add_question("google.com", dns::RecordType::AAAA)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}
+                               .add_question("example.com", dns::RecordType::A)
+                               .add_question("google.com", dns::RecordType::AAAA));
 
     EXPECT_EQ(read_u16(packet, 4), 2);
 
@@ -283,7 +274,7 @@ TEST(QueryBuilderTest, MultipleDifferentNames) {
 // ===========================================================================
 
 TEST(QueryBuilderTest, SingleLabelName) {
-    auto packet = dns::QueryBuilder{}.add_question("localhost", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.add_question("localhost", dns::RecordType::A));
 
     // \x09localhost\x00
     ASSERT_GE(packet.size(), 12 + 11);
@@ -303,7 +294,7 @@ TEST(QueryBuilderTest, SingleLabelName) {
 TEST(QueryBuilderTest, BareDotEncodesAsRoot) {
     // A single dot is the root domain — should encode as a single \x00 byte
     // inside the query, same as an empty name.
-    auto packet = dns::QueryBuilder{}.id(0).rd(false).add_question(".", dns::RecordType::NS).build();
+    auto packet = build_ok(dns::QueryBuilder{}.id(0).rd(false).add_question(".", dns::RecordType::NS));
 
     // QNAME starts at offset 12; root is a single zero byte.
     EXPECT_EQ(packet[12], 0) << "Root label should be a single zero byte";
@@ -315,7 +306,7 @@ TEST(QueryBuilderTest, BareDotEncodesAsRoot) {
 
 TEST(QueryBuilderTest, TrailingDot) {
     // "example.com." with trailing dot should encode the same way.
-    auto packet = dns::QueryBuilder{}.add_question("example.com.", dns::RecordType::A).build();
+    auto packet = build_ok(dns::QueryBuilder{}.add_question("example.com.", dns::RecordType::A));
 
     // Should produce same encoding as "example.com" (without trailing dot)
     // QNAME: \x07example\x03com\x00
@@ -330,12 +321,8 @@ TEST(QueryBuilderTest, TrailingDot) {
 // ===========================================================================
 
 TEST(QueryBuilderTest, RawQclassSetsQuBit) {
-    auto packet = dns::QueryBuilder{}
-                      .id(0)
-                      .rd(false)
-                      .add_question_raw_qclass("local", dns::RecordType::A,
-                                               static_cast<std::uint16_t>(dns::RecordClass::IN) | 0x8000)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}.id(0).rd(false).add_question_raw_qclass(
+        "local", dns::RecordType::A, static_cast<std::uint16_t>(dns::RecordClass::IN) | 0x8000));
 
     // QNAME: \x05local\x00 (7 bytes, offset 12)
     // QTYPE at offset 19, QCLASS at offset 21
@@ -347,14 +334,15 @@ TEST(QueryBuilderTest, RawQclassSetsQuBit) {
 // ===========================================================================
 
 TEST(QueryBuilderTest, EdnsSetsArcount) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false).build();
+    auto packet =
+        build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false));
 
     // ARCOUNT should be 1 with EDNS0
     EXPECT_EQ(read_u16(packet, 10), 1);
 }
 
 TEST(QueryBuilderTest, EdnsOptRecordFields) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(1232, 0, true).build();
+    auto packet = build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(1232, 0, true));
 
     // After the question section: header(12) + qname(13) + qtype(2) + qclass(2) = 29
     std::size_t opt_offset = 29;
@@ -376,7 +364,8 @@ TEST(QueryBuilderTest, EdnsOptRecordFields) {
 }
 
 TEST(QueryBuilderTest, EdnsWithoutDnssec) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false).build();
+    auto packet =
+        build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false));
 
     std::size_t opt_offset = 29;
 
@@ -392,7 +381,7 @@ TEST(QueryBuilderTest, EdnsWithOptions) {
     };
 
     auto packet =
-        dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false, opts).build();
+        build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false, opts));
 
     std::size_t opt_offset = 29;
 
@@ -414,34 +403,42 @@ TEST(QueryBuilderTest, EdnsWithOptions) {
 }
 
 // ===========================================================================
-//  Input validation — exception tests
+//  Input validation — error value tests
 // ===========================================================================
 
-TEST(QueryBuilderTest, ThrowsOnEmptyQuestion) {
+TEST(QueryBuilderTest, RejectsEmptyQuestion) {
     dns::QueryBuilder builder;
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-TEST(QueryBuilderTest, ThrowsOnLabelTooLong) {
+TEST(QueryBuilderTest, RejectsLabelTooLong) {
     // A single label of 64 characters exceeds the 63-octet limit.
     std::string long_label(64, 'a');
     dns::QueryBuilder builder;
     builder.add_question(long_label, dns::RecordType::A);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-TEST(QueryBuilderTest, ThrowsOnEmptyInteriorLabel) {
+TEST(QueryBuilderTest, RejectsEmptyInteriorLabel) {
     // "a..b" contains an empty label that would emit a zero byte mid-name,
     // silently truncating the wire name at the root terminator.
     dns::QueryBuilder builder;
     builder.add_question("a..b", dns::RecordType::A);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-TEST(QueryBuilderTest, ThrowsOnLeadingDot) {
+TEST(QueryBuilderTest, RejectsLeadingDot) {
     dns::QueryBuilder builder;
     builder.add_question(".example.com", dns::RecordType::A);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
 TEST(QueryBuilderTest, AcceptsLabelLength63) {
@@ -449,10 +446,10 @@ TEST(QueryBuilderTest, AcceptsLabelLength63) {
     std::string max_label(63, 'a');
     dns::QueryBuilder builder;
     builder.add_question(max_label + ".com", dns::RecordType::A);
-    EXPECT_NO_THROW({ [[maybe_unused]] auto _ = builder.build(); });
+    EXPECT_TRUE(builder.build().has_value());
 }
 
-TEST(QueryBuilderTest, ThrowsOnNameTooLong) {
+TEST(QueryBuilderTest, RejectsNameTooLong) {
     // Build a name that exceeds 255 octets when encoded.
     std::string long_name;
     for (int i = 0; i < 6; ++i) {
@@ -462,7 +459,9 @@ TEST(QueryBuilderTest, ThrowsOnNameTooLong) {
     }
     dns::QueryBuilder builder;
     builder.add_question(long_name, dns::RecordType::A);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
 TEST(QueryBuilderTest, AcceptsMaxNameLength) {
@@ -481,7 +480,7 @@ TEST(QueryBuilderTest, AcceptsMaxNameLength) {
 
     dns::QueryBuilder builder;
     builder.add_question(max_name, dns::RecordType::A);
-    EXPECT_NO_THROW({ [[maybe_unused]] auto _ = builder.build(); });
+    EXPECT_TRUE(builder.build().has_value());
 }
 
 // ===========================================================================
@@ -521,21 +520,25 @@ TEST(ValidateQueryNameTest, ReportsTheWireReasonInsteadOfThrowing) {
     EXPECT_FALSE(rejected.error().reason.empty());
 }
 
-TEST(QueryBuilderTest, ThrowsOnEdnsVersionNonZero) {
+TEST(QueryBuilderTest, RejectsEdnsVersionNonZero) {
     dns::QueryBuilder builder;
     builder.add_question("example.com", dns::RecordType::A);
     builder.add_edns(4096, 1, false);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-TEST(QueryBuilderTest, ThrowsOnEdnsPayloadTooSmall) {
+TEST(QueryBuilderTest, RejectsEdnsPayloadTooSmall) {
     dns::QueryBuilder builder;
     builder.add_question("example.com", dns::RecordType::A);
     builder.add_edns(511, 0, false);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-TEST(QueryBuilderTest, ThrowsOnEdnsOptionsTotalTooLarge) {
+TEST(QueryBuilderTest, RejectsEdnsOptionsTotalTooLarge) {
     // Two options whose combined encoded size exceeds the 16-bit RDLENGTH
     // field must fail instead of silently wrapping the length.
     std::vector<dns::EdnsOption> opts = {
@@ -545,47 +548,40 @@ TEST(QueryBuilderTest, ThrowsOnEdnsOptionsTotalTooLarge) {
     dns::QueryBuilder builder;
     builder.add_question("example.com", dns::RecordType::A);
     builder.add_edns(4096, 0, false, opts);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
-TEST(QueryBuilderTest, ThrowsOnEdnsOptionDataTooLarge) {
+TEST(QueryBuilderTest, RejectsEdnsOptionDataTooLarge) {
     std::vector<dns::EdnsOption> opts = {
         {1, std::vector<std::uint8_t>(70000, 0xAA)},
     };
     dns::QueryBuilder builder;
     builder.add_question("example.com", dns::RecordType::A);
     builder.add_edns(4096, 0, false, opts);
-    EXPECT_THROW({ [[maybe_unused]] auto _ = builder.build(); }, DnsPacketException);
+    const auto built = builder.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
 }
 
 TEST(QueryBuilderTest, AcceptsEdnsPayload512) {
     dns::QueryBuilder builder;
     builder.add_question("example.com", dns::RecordType::A);
     builder.add_edns(512, 0, false);
-    EXPECT_NO_THROW({ [[maybe_unused]] auto _ = builder.build(); });
+    EXPECT_TRUE(builder.build().has_value());
 }
 
 // ===========================================================================
-//  Exception message content
+//  Error message content
 // ===========================================================================
 
-TEST(QueryBuilderTest, ExceptionMessageContainsRelevantInfo) {
+TEST(QueryBuilderTest, ErrorMessageContainsRelevantInfo) {
     dns::QueryBuilder empty;
-    try {
-        [[maybe_unused]] auto _ = empty.build();
-        FAIL() << "Expected DnsPacketException";
-    } catch (const DnsPacketException& e) {
-        EXPECT_NE(std::string_view(e.what()).find("question"), std::string_view::npos);
-    }
-}
-
-TEST(QueryBuilderTest, ExceptionGetName) {
-    dns::QueryBuilder empty;
-    try {
-        [[maybe_unused]] auto _ = empty.build();
-    } catch (const DnsPacketException& e) {
-        EXPECT_EQ(e.get_name(), "DnsPacketException");
-    }
+    const auto built = empty.build();
+    ASSERT_FALSE(built.has_value());
+    EXPECT_EQ(built.error().code, domain::DnsError::INVALID_QUERY);
+    EXPECT_NE(built.error().message.find("question"), std::string::npos);
 }
 
 // ===========================================================================
@@ -594,55 +590,47 @@ TEST(QueryBuilderTest, ExceptionGetName) {
 
 TEST(QueryBuilderTest, EmbeddedNulInQueryNameIsRejected) {
     const std::string host("foo\0bar.test", 12);
-    EXPECT_THROW(
-        { [[maybe_unused]] const auto wire = dns::QueryBuilder{}.add_question(host, dns::RecordType::A).build(); },
-        DnsPacketException);
+    const auto wire = dns::QueryBuilder{}.add_question(host, dns::RecordType::A).build();
+    ASSERT_FALSE(wire.has_value());
+    EXPECT_EQ(wire.error().code, domain::DnsError::INVALID_QUERY);
 }
 
 TEST(QueryBuilderTest, ExtendedRcodeIsEncodedWithoutNarrowing) {
-    const auto wire = dns::QueryBuilder{}
-                          .add_question("example.com", dns::RecordType::A)
-                          .rcode(static_cast<dns::Rcode>(256))
-                          .add_edns(1232)
-                          .build();
+    const auto wire = build_ok(dns::QueryBuilder{}
+                                   .add_question("example.com", dns::RecordType::A)
+                                   .rcode(static_cast<dns::Rcode>(256))
+                                   .add_edns(1232));
     const auto parsed = dns::RecordParser::parse_response(wire);
-    EXPECT_EQ(static_cast<std::uint16_t>(parsed.rcode), 256U);
-    EXPECT_THROW(
-        {
-            [[maybe_unused]] const auto invalid =
-                dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).rcode(dns::Rcode::BADVERS).build();
-        },
-        DnsPacketException);
-    EXPECT_THROW(
-        {
-            [[maybe_unused]] const auto invalid = dns::QueryBuilder{}
-                                                      .add_question("example.com", dns::RecordType::A)
-                                                      .rcode(static_cast<dns::Rcode>(4096))
-                                                      .add_edns(1232)
-                                                      .build();
-        },
-        DnsPacketException);
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(static_cast<std::uint16_t>(parsed->rcode), 256U);
+    const auto missing_edns =
+        dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).rcode(dns::Rcode::BADVERS).build();
+    ASSERT_FALSE(missing_edns.has_value());
+    EXPECT_EQ(missing_edns.error().code, domain::DnsError::INVALID_QUERY);
+
+    const auto overflow = dns::QueryBuilder{}
+                              .add_question("example.com", dns::RecordType::A)
+                              .rcode(static_cast<dns::Rcode>(4096))
+                              .add_edns(1232)
+                              .build();
+    ASSERT_FALSE(overflow.has_value());
+    EXPECT_EQ(overflow.error().code, domain::DnsError::INVALID_QUERY);
 }
 
 TEST(QueryBuilderTest, RcodeSetsHeaderBits) {
-    auto packet = dns::QueryBuilder{}
-                      .id(0)
-                      .rd(false)
-                      .rcode(dns::Rcode::REFUSED)
-                      .add_question("example.com", dns::RecordType::A)
-                      .build();
+    auto packet = build_ok(
+        dns::QueryBuilder{}.id(0).rd(false).rcode(dns::Rcode::REFUSED).add_question("example.com", dns::RecordType::A));
 
     // RCODE = 5 (REFUSED) in the low 4 bits of the flags word
     EXPECT_EQ(read_u16(packet, 2), 0x0005);
 }
 
 TEST(QueryBuilderTest, RcodeNxdomain) {
-    auto packet = dns::QueryBuilder{}
-                      .id(0)
-                      .rd(false)
-                      .rcode(dns::Rcode::NXDOMAIN)
-                      .add_question("example.com", dns::RecordType::A)
-                      .build();
+    auto packet = build_ok(dns::QueryBuilder{}
+                               .id(0)
+                               .rd(false)
+                               .rcode(dns::Rcode::NXDOMAIN)
+                               .add_question("example.com", dns::RecordType::A));
 
     EXPECT_EQ(read_u16(packet, 2), 0x0003);
 }
@@ -653,7 +641,7 @@ TEST(QueryBuilderTest, RcodeNxdomain) {
 
 TEST(QueryBuilderTest, EdnsDefaultOptions) {
     // add_edns with no options argument uses the default std::span{}
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096).build();
+    auto packet = build_ok(dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096));
 
     std::size_t opt_offset = 29;
     // RDLENGTH should be 0 (no options)
@@ -662,10 +650,8 @@ TEST(QueryBuilderTest, EdnsDefaultOptions) {
 
 TEST(QueryBuilderTest, EdnsEmptyExplicitOptions) {
     std::vector<dns::EdnsOption> empty_opts;
-    auto packet = dns::QueryBuilder{}
-                      .add_question("example.com", dns::RecordType::A)
-                      .add_edns(4096, 0, false, empty_opts)
-                      .build();
+    auto packet = build_ok(
+        dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096, 0, false, empty_opts));
 
     std::size_t opt_offset = 29;
     EXPECT_EQ(read_u16(packet, opt_offset + 9), 0);

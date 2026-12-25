@@ -76,7 +76,7 @@ namespace {
 
 TEST(ClassicExchangeSocketFailure, query_udp_SocketCreationFails_ReportsTheSendStageAsConnection) {
     const auto server = server_address();
-    const auto query = dns::build_query("x.test", dns::RecordType::A);
+    const auto query = dns::build_query("x.test", dns::RecordType::A).value();
 
     std::optional<std::expected<dns::detail::UdpAnswer, domain::DnsErrorInfo>> result;
     {
@@ -96,7 +96,7 @@ TEST(ClassicExchangeSocketFailure, query_classic_SocketCreationFails_ReportsConn
     // No UDP answer means no TC bit, so the TCP fallback stays unreachable: the
     // attempt budget wraps a failure that already ended the exchange.
     const auto server = server_address();
-    const auto query = dns::build_query("x.test", dns::RecordType::A);
+    const auto query = dns::build_query("x.test", dns::RecordType::A).value();
 
     std::optional<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> result;
     {

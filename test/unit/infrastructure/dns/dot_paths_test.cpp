@@ -66,7 +66,8 @@ public:
         // DoT frames the query behind a two-octet big-endian length prefix.
         const std::span<const std::uint8_t> query = bytes.subspan(2);
         const auto id = static_cast<std::uint16_t>((static_cast<std::uint16_t>(query[0]) << 8) | query[1]);
-        auto answer = dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build();
+        auto answer =
+            dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
         answer[7] = 1;  // ANCOUNT
         answer.insert(answer.end(), {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42});
         response_.push_back(static_cast<char>(static_cast<std::uint8_t>(answer.size() >> 8)));

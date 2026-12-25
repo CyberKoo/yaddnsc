@@ -17,6 +17,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "coro/bounded_race.hpp"
 #include "coro/cancel_scope.h"
 #include "coro/nursery.hpp"
 #include "coro/scope.hpp"
@@ -26,8 +27,6 @@
 #include "domain/error/dns_error.h"
 #include "domain/network/address_family.h"
 #include "infrastructure/dns/bootstrap/exchange.h"
-#include "infrastructure/dns/codec/dns_lookup_exception.h"
-#include "infrastructure/dns/codec/dns_packet_exception.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/types.h"
@@ -76,14 +75,17 @@ struct KindResult {
 [[nodiscard]] std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> extract_addresses(
     const std::vector<std::uint8_t>& response, const std::string& host, const domain::RecordKind kind) {
     const auto expected_type = static_cast<std::uint16_t>(dns::Util::type_to_record_type(kind));
-    const auto parsed = dns::RecordParser::parse_response(response, host, dns::Util::type_to_record_type(kind));
+    auto parsed = dns::RecordParser::parse_response(response, host, dns::Util::type_to_record_type(kind));
+    if (!parsed) {
+        return std::unexpected(std::move(parsed.error()));
+    }
 
-    if (auto error = Util::rcode_error(parsed.rcode, host)) {
+    if (auto error = Util::rcode_error(parsed->rcode, host)) {
         return std::unexpected(std::move(*error));
     }
 
     std::vector<domain::InetAddress> addresses;
-    for (const auto& record : parsed.answers) {
+    for (const auto& record : parsed->answers) {
         if (record.type != expected_type) {
             continue;
         }
@@ -121,24 +123,20 @@ struct ServerResult {
             index, std::unexpected(domain::DnsErrorInfo{
                        domain::DnsError::CONFIG, fmt::format(R"(Bootstrap DNS server "{}" {})", redacted, defect)})};
     }
-    auto query = try_build_query(host, Util::type_to_record_type(kind));
+    auto query = build_query(host, Util::type_to_record_type(kind));
     if (!query) {
         co_return ServerResult{index, std::unexpected(std::move(query.error()))};
     }
-    try {
-        auto response = co_await detail::query_classic(*address, server.port, *query, policy);
-        if (!response) {
-            co_return ServerResult{index, std::unexpected(std::move(response.error()))};
-        }
-        auto addresses = extract_addresses(*response, host, kind);
-        if (addresses && addresses->empty()) {
-            addresses = std::unexpected(domain::DnsErrorInfo{
-                domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)});
-        }
-        co_return ServerResult{index, std::move(addresses)};
-    } catch (const DnsLookupException& error) {
-        co_return ServerResult{index, std::unexpected(domain::DnsErrorInfo{error.get_error(), error.what()})};
+    auto response = co_await detail::query_classic(*address, server.port, *query, policy);
+    if (!response) {
+        co_return ServerResult{index, std::unexpected(std::move(response.error()))};
     }
+    auto addresses = extract_addresses(*response, host, kind);
+    if (addresses && addresses->empty()) {
+        addresses = std::unexpected(domain::DnsErrorInfo{
+            domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)});
+    }
+    co_return ServerResult{index, std::move(addresses)};
 }
 
 /// Use the same failure precedence as the dispatcher; positives are handled first.
@@ -153,46 +151,31 @@ struct ServerResult {
                                                   std::vector<domain::DnsServer> servers, Policy policy) {
     KindResult result{host, kind};
     bool has_failure = false;
-    co_await coro::with_cancel_scope([&](coro::CancelScope& race) -> coro::Task<void> {
-        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-            std::size_t pending = 0;
-            const auto launch = [&] {
-                if (pending < servers.size()) {
-                    group.spawn(query_server(host, kind, servers[pending], pending, policy));
-                    ++pending;
-                }
-            };
-            for (std::size_t i = 0; i < std::min(policy.max_concurrent, servers.size()); ++i)
-                launch();
-            while (auto completed = co_await group.next<ServerResult>()) {
-                ServerResult attempt{};
-                attempt = std::move(completed->value());
-                if (attempt.outcome) {
-                    result.addresses = std::move(*attempt.outcome);
-                    race.cancel();
-                    break;
-                }
-                auto error = std::move(attempt.outcome.error());
-                const auto& server = servers[attempt.index];
-                if (logging::level_enabled(spdlog::level::debug)) {
-                    SPDLOG_DEBUG(R"(DNS lookup for "{}" via {}:{} failed: {})", host,
-                                 Utils::redacted_uri_credentials(server.address), server.port, error.message);
-                }
-                const bool definitive = error.code == domain::DnsError::INVALID_QUERY;
-                if (!has_failure) {
-                    result.error = std::move(error);
-                    has_failure = true;
-                } else {
-                    result.error = best_error(result.error, error);
-                }
-                if (definitive) {
-                    race.cancel();
-                    break;
-                }
-                launch();
+    co_await coro::run_bounded_race<ServerResult>(
+        servers.size(), policy.max_concurrent,
+        [&host, kind, &servers, policy](const std::size_t index) {
+            return query_server(host, kind, servers[index], index, policy);
+        },
+        [&result, &has_failure, &servers, &host](ServerResult attempt) -> bool {
+            if (attempt.outcome) {
+                result.addresses = std::move(*attempt.outcome);
+                return true;
             }
+            auto error = std::move(attempt.outcome.error());
+            const auto& server = servers[attempt.index];
+            if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG(R"(DNS lookup for "{}" via {}:{} failed: {})", host,
+                             Utils::redacted_uri_credentials(server.address), server.port, error.message);
+            }
+            const bool definitive = error.code == domain::DnsError::INVALID_QUERY;
+            if (!has_failure) {
+                result.error = std::move(error);
+                has_failure = true;
+            } else {
+                result.error = best_error(result.error, error);
+            }
+            return definitive;
         });
-    });
     co_return result;
 }
 
@@ -276,8 +259,9 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
             }
             [[maybe_unused]] auto window =
                 co_await coro::with_timeout(policy.family_collection_window, [&]() -> coro::Task<void> {
-                    if (auto second = co_await group.next<KindResult>())
+                    if (auto second = co_await group.next<KindResult>()) {
                         collect(std::move(second->value()));
+                    }
                 });
             collection.cancel();
         });

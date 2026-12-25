@@ -447,7 +447,7 @@ TEST(DnsValidatorTest, PreparsedRequestIsNotReadAgainForItsQuestion) {
     // from `asked`, and a request whose question bytes no longer parse still
     // matches a well-formed answer.
     const auto request = make_query_example();
-    const auto asked = dns::RecordParser::parse_question(request);
+    const auto asked = dns::RecordParser::parse_question(request).value();
     const auto response = make_valid_response();
 
     auto damaged = request;
@@ -463,7 +463,7 @@ TEST(DnsValidatorTest, PreparsedRequestIsNotReadAgainForItsQuestion) {
 
 TEST(DnsValidatorTest, PreparsedOverloadKeepsTheUnrelatedAndMalformedSplit) {
     const auto request = make_query_example();
-    const auto asked = dns::RecordParser::parse_question(request);
+    const auto asked = dns::RecordParser::parse_question(request).value();
 
     auto unrelated = make_valid_response();
     unrelated[1] ^= 1;

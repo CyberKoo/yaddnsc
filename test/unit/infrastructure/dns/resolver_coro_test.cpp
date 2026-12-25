@@ -557,7 +557,7 @@ TEST(DohResolver, unusableRemoteResponsesAllowFailover) {
 // ---------------------------------------------------------------------------
 
 /// A hostname whose first label exceeds 63 octets: building the query throws
-/// DnsPacketException before any I/O, in every resolver.
+/// invalid query error before any I/O, in every resolver.
 [[nodiscard]] const std::string& overlong_label_host() {
     static const std::string host = std::string(64, 'x') + ".test";
     return host;
@@ -767,7 +767,8 @@ public:
             query = bytes.subspan(wire.find("\r\n\r\n") + 4);
         }
         const auto id = static_cast<std::uint16_t>((static_cast<std::uint16_t>(query[0]) << 8) | query[1]);
-        auto answer = dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build();
+        auto answer =
+            dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
         answer[7] = 1;
         answer.insert(answer.end(), {0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42});
         if (dot_) {

@@ -534,14 +534,16 @@ TEST(DoqComponentTest, ResolvesOverLoopbackQuicWithVerifiedCertAndReusesConnecti
     const auto first = coro::run(loop, resolver.query("a.example.com", domain::RecordKind::A));
     ASSERT_TRUE(first.has_value()) << first.error().message;
     const auto parsed1 = dns::RecordParser::parse_strings(*first, "a.example.com", dns::RecordType::A);
-    ASSERT_EQ(parsed1.records.size(), 1U);
-    EXPECT_EQ(parsed1.records[0], "203.0.113.99");
+    ASSERT_TRUE(parsed1.has_value());
+    ASSERT_EQ(parsed1->records.size(), 1U);
+    EXPECT_EQ(parsed1->records[0], "203.0.113.99");
 
     const auto second = coro::run(loop, resolver.query("b.example.com", domain::RecordKind::A));
     ASSERT_TRUE(second.has_value()) << second.error().message;
     const auto parsed2 = dns::RecordParser::parse_strings(*second, "b.example.com", dns::RecordType::A);
-    ASSERT_EQ(parsed2.records.size(), 1U);
-    EXPECT_EQ(parsed2.records[0], "203.0.113.99");
+    ASSERT_TRUE(parsed2.has_value());
+    ASSERT_EQ(parsed2->records.size(), 1U);
+    EXPECT_EQ(parsed2->records[0], "203.0.113.99");
 
     EXPECT_EQ(server.connection_count(), 1);
     EXPECT_EQ(server.stream_count(), 2);
@@ -633,10 +635,12 @@ TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {
     ASSERT_TRUE(second.has_value()) << second.error().message;
     const auto parsed1 = dns::RecordParser::parse_strings(*first, "mux1.example.com", dns::RecordType::A);
     const auto parsed2 = dns::RecordParser::parse_strings(*second, "mux2.example.com", dns::RecordType::A);
-    ASSERT_EQ(parsed1.records.size(), 1U);
-    ASSERT_EQ(parsed2.records.size(), 1U);
-    EXPECT_EQ(parsed1.records[0], "203.0.113.88");
-    EXPECT_EQ(parsed2.records[0], "203.0.113.88");
+    ASSERT_TRUE(parsed1.has_value());
+    ASSERT_TRUE(parsed2.has_value());
+    ASSERT_EQ(parsed1->records.size(), 1U);
+    ASSERT_EQ(parsed2->records.size(), 1U);
+    EXPECT_EQ(parsed1->records[0], "203.0.113.88");
+    EXPECT_EQ(parsed2->records[0], "203.0.113.88");
     EXPECT_EQ(server.connection_count(), 1);
     EXPECT_EQ(server.stream_count(), 2);
 }
@@ -696,8 +700,9 @@ TEST(DoqComponentTest, IsolatesPeerStreamResetWithoutDroppingConcurrentQueryOrCo
 
     ASSERT_TRUE(kept.has_value()) << kept.error().message;
     const auto parsed_kept = dns::RecordParser::parse_strings(*kept, "keep.example.com", dns::RecordType::A);
-    ASSERT_EQ(parsed_kept.records.size(), 1U);
-    EXPECT_EQ(parsed_kept.records[0], "203.0.113.66");
+    ASSERT_TRUE(parsed_kept.has_value());
+    ASSERT_EQ(parsed_kept->records.size(), 1U);
+    EXPECT_EQ(parsed_kept->records[0], "203.0.113.66");
 
     // A second peer stream reset with DOQ_EXCESSIVE_LOAD maps to RETRY while keeping the connection alive.
     const auto reset_load = coro::run(loop, resolver.query("reset-load.example.com", domain::RecordKind::A));
@@ -709,8 +714,9 @@ TEST(DoqComponentTest, IsolatesPeerStreamResetWithoutDroppingConcurrentQueryOrCo
     const auto after = coro::run(loop, resolver.query("after.example.com", domain::RecordKind::A));
     ASSERT_TRUE(after.has_value()) << after.error().message;
     const auto parsed_after = dns::RecordParser::parse_strings(*after, "after.example.com", dns::RecordType::A);
-    ASSERT_EQ(parsed_after.records.size(), 1U);
-    EXPECT_EQ(parsed_after.records[0], "203.0.113.66");
+    ASSERT_TRUE(parsed_after.has_value());
+    ASSERT_EQ(parsed_after->records.size(), 1U);
+    EXPECT_EQ(parsed_after->records[0], "203.0.113.66");
 
     EXPECT_EQ(server.connection_count(), 1);
     EXPECT_EQ(server.stream_count(), 3);
