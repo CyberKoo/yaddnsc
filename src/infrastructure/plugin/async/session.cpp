@@ -22,27 +22,26 @@
 namespace plugin {
 
 AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package,
-                                       domain::DriverUpdateCommand command, SessionDependencies dependencies)
+                                       domain::DriverUpdateCommand command,
+                                       std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)),
-      cancellation_(std::make_shared<Cancellation>()),
-      pump_(std::make_shared<AsyncHttpPump>(dependencies_.http, dependencies_.exchange_budget)),
-      services_(dependencies_.logger, cancellation_), payload_(std::move(command)) {}
+      pump_(std::make_shared<AsyncHttpPump>(dependencies_->http, dependencies_->exchange_budget)),
+      services_(dependencies_->logger, cancelled_), payload_(std::move(command)) {}
 
 AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package, std::string driver_param_json,
-                                       SessionDependencies dependencies)
+                                       std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)),
-      cancellation_(std::make_shared<Cancellation>()), services_(dependencies_.logger, cancellation_),
-      payload_(std::move(driver_param_json)) {}
+      services_(dependencies_->logger, cancelled_), payload_(std::move(driver_param_json)) {}
 
 void AsyncDriverSession::request_cancel() noexcept {
-    cancellation_->flag.store(true, std::memory_order_release);
+    cancelled_.store(true, std::memory_order_release);
     if (pump_) {
         pump_->cancel();
     }
 }
 
 coro::Task<DriverSessionOutcome> AsyncDriverSession::run() {
-    if (cancellation_->cancelled()) {
+    if (is_cancelled()) {
         co_return DriverSessionOutcome{{}, true};
     }
     if (std::holds_alternative<domain::DriverUpdateCommand>(payload_)) {
@@ -55,7 +54,7 @@ bool AsyncDriverSession::finish_step(const detail::AsyncStepOutcome& outcome, co
                                      DriverSessionResult& result, bool& plugin_cancelled,
                                      const std::optional<std::string_view> fqdn) {
     const auto& driver_name = package_->descriptor().name;
-    if (cancellation_->cancelled()) {
+    if (is_cancelled()) {
         plugin_cancelled = true;
         return false;
     }
@@ -163,12 +162,12 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
     }
 
     for (;;) {
-        if (cancellation_->cancelled()) {
+        if (is_cancelled()) {
             co_return co_await deliver_cancel(fqdn);
         }
 
         auto completion = co_await pump_->next_completion();
-        if (cancellation_->cancelled()) {
+        if (is_cancelled()) {
             co_return co_await deliver_cancel(fqdn);
         }
         if (!completion.has_value()) {
@@ -189,7 +188,7 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
                 finish_step(resumed, "async resume", result, plugin_cancelled, fqdn);
             co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
         }
-        if (cancellation_->cancelled()) {
+        if (is_cancelled()) {
             co_return co_await deliver_cancel(fqdn);
         }
         if (co_await apply_commands(false)) {
@@ -238,12 +237,12 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::run_validation() {
     DriverSessionOutcome outcome;
     std::exception_ptr defect;
     try {
-        if (cancellation_->cancelled()) {
+        if (is_cancelled()) {
             outcome.plugin_cancelled = true;
         } else {
             const auto create = co_await detail::run_async_step([this] { return create_step(); });
             if (finish_step(create, "async create", outcome.result, outcome.plugin_cancelled)) {
-                if (cancellation_->cancelled()) {
+                if (is_cancelled()) {
                     outcome.plugin_cancelled = true;
                 } else {
                     const auto& driver_param_json = std::get<std::string>(payload_);

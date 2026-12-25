@@ -90,9 +90,9 @@ struct FileError {
 
 ## Boundary Failure Policies
 
-For concrete boundary implementations, see `include/yaddnsc/sdk/driver.hpp` and the DNS resolver adapters (`src/infrastructure/dns/resolver/resolver.h`, `src/infrastructure/dns/resolver/resolver_adapter.h`, and the `classic` / `dot` / `doh` implementations). These illustrate two distinct contracts:
+For concrete boundary implementations, see `include/yaddnsc/sdk/driver.hpp` and the DNS resolver adapters (`src/infrastructure/dns/resolver/resolver.h`, `src/infrastructure/dns/resolver/dispatcher.h`, and the `classic` / `dot` / `doh` implementations). These illustrate two distinct contracts:
 
 - The plugin C ABI contains C++ exceptions and reports ABI status/error data without allowing an exception to escape.
-- DNS resolver APIs translate permitted internal parser exceptions into caller-handled results. Malformed network input is not an internal assertion failure or a process-termination requirement.
+- DNS codec and resolver APIs return `std::expected` error values directly for malformed packets and query failures. Malformed network input is not an internal assertion failure or a process-termination requirement.
 
 Rollback examples must establish that restoration itself cannot throw; copying snapshots alone does not prove strong exception safety. Prefer a real transaction/commit design over an illustrative assignment-based rollback with unstated assumptions.

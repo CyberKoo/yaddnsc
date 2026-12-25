@@ -16,7 +16,6 @@
 #include <string_view>
 #include <vector>
 
-#include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/endpoint/policy.h"
@@ -47,10 +46,9 @@ namespace dns {
 /// policy defaults to a 3s attempt and a 2s per-address connect budget.
 /// Internal defects propagate; cancellation releases the session. Body size is capped at
 /// 16KiB even for direct construction. Redirects are rejected as a local policy.
-/// Thread safety: loop-thread only. The resolver mutex serializes admission
-/// before the attempt budget starts; the client's session mutex independently
-/// protects HTTP connection ownership and deferred close. Neither is a
-/// cross-thread lock.
+/// Thread safety: loop-thread only. Admission acquires the persistent HTTP
+/// client's single session mutex before the attempt budget starts; the same
+/// mutex protects HTTP connection ownership and deferred close.
 class DohResolver final : public Resolver {
 public:
     /// @param endpoint The DoH endpoint, already parsed and already accepted by
@@ -83,13 +81,9 @@ public:
     void close() noexcept;
 
 private:
-    [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
-        std::string host, domain::RecordKind kind);
-
     std::string target_;
     std::unique_ptr<http::PersistentClient> client_;
     Policy policy_;
-    coro::AsyncMutex mutex_;
 };
 
 }  // namespace dns

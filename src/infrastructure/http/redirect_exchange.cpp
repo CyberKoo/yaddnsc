@@ -20,6 +20,14 @@
 #include "support/uri/uri.h"
 
 namespace http::detail {
+
+struct SessionLockedAccess {
+    static coro::Task<std::expected<Response, Error>> exchange(Session& session, std::string target,
+                                                               const Request& request) {
+        return session.exchange_locked(std::move(target), request);
+    }
+};
+
 namespace {
 
 /// Stateless single-hop exchange for transient clients and cross-origin
@@ -65,8 +73,11 @@ coro::Task<std::expected<Response, Error>> exchange_once(const Origin& origin, s
 
 coro::Task<std::expected<Response, Error>> exchange_hop(const Origin& origin, std::string target,
                                                         const Request& request, const Options& options,
-                                                        Session* session) {
+                                                        Session* session, const bool session_locked) {
     if (session != nullptr) {
+        if (session_locked) {
+            co_return co_await SessionLockedAccess::exchange(*session, std::move(target), request);
+        }
         co_return co_await session->exchange(std::move(target), request);
     }
     co_return co_await exchange_once(origin, std::move(target), request, options);
@@ -75,7 +86,7 @@ coro::Task<std::expected<Response, Error>> exchange_hop(const Origin& origin, st
 }  // namespace
 
 coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, Request request, const Options& options,
-                                                              Session* initial_session) {
+                                                              Session* initial_session, bool session_locked) {
     Origin origin{
         .scheme = std::string(current_uri.get_schema()),
         .host = std::string(current_uri.get_host()),
@@ -91,7 +102,7 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, R
                           ? "invalid request URL"
                           : fmt::format(R"(invalid URL: "{}")", redacted_url(current_uri.get_raw_uri()))});
         }
-        auto response = co_await exchange_hop(origin, target, request, options, initial_session);
+        auto response = co_await exchange_hop(origin, target, request, options, initial_session, session_locked);
         if (!response) {
             co_return std::unexpected(std::move(response.error()));
         }
@@ -105,6 +116,7 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, R
         }
         if (eval.plan->cross_origin) {
             initial_session = nullptr;
+            session_locked = false;
         }
         request = std::move(eval.plan->next);
         current_uri = std::move(eval.plan->uri);
@@ -114,7 +126,7 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, R
 }
 
 coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, Request request, const Options& options,
-                                                              Session* initial_session) {
+                                                              Session* initial_session, const bool session_locked) {
     auto uri = Uri::parse(url);
     if (!uri || (uri->get_schema() != "http" && uri->get_schema() != "https") || uri->get_host().empty()) {
         co_return std::unexpected(
@@ -122,7 +134,8 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, R
                                               ? "invalid request URL"
                                               : fmt::format(R"(invalid URL: "{}")", redacted_url(url))});
     }
-    co_return co_await exchange_redirects(std::move(*uri), std::move(request), options, initial_session);
+    co_return co_await exchange_redirects(std::move(*uri), std::move(request), options, initial_session,
+                                          session_locked);
 }
 
 }  // namespace http::detail

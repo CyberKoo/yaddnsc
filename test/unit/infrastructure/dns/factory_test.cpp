@@ -41,7 +41,7 @@ namespace {
 
 /// Build a dispatcher holding a single configured server.
 [[nodiscard]] std::expected<std::unique_ptr<dns::Dispatcher>, std::string> build(const domain::DnsServer& server) {
-    return dns::make_dispatcher(settings_with({server}), {}, nullptr);
+    return dns::make_dispatcher(settings_with({server}), nullptr);
 }
 
 TEST(DnsFactoryTest, ParsedEndpointOwnsItsTransportAndEffectivePort) {
@@ -192,12 +192,12 @@ TEST(DnsFactoryTest, RejectsNonHttpsDoHEndpoints) {
 }
 
 TEST(DnsFactoryTest, EmptyServerList_Rejected) {
-    EXPECT_FALSE(dns::make_dispatcher(settings_with({}), {}, nullptr).has_value());
+    EXPECT_FALSE(dns::make_dispatcher(settings_with({}), nullptr).has_value());
 }
 
 TEST(DnsFactoryTest, BackendPerConfiguredServer) {
     const auto dispatcher = dns::make_dispatcher(
-        settings_with({{"1.1.1.1", 53}, {"2606:4700:4700::1111", 53}, {"[2606:4700:4700::1111]", 53}}), {}, nullptr);
+        settings_with({{"1.1.1.1", 53}, {"2606:4700:4700::1111", 53}, {"[2606:4700:4700::1111]", 53}}), nullptr);
     ASSERT_TRUE(dispatcher.has_value());
     ASSERT_NE(*dispatcher, nullptr);
     EXPECT_EQ((*dispatcher)->size(), 3U);

@@ -25,6 +25,10 @@ class Stream;
 }  // namespace net
 
 namespace http {
+namespace detail {
+struct SessionLockedAccess;
+}  // namespace detail
+
 namespace protocol {
 struct RawResponse;
 struct WireRequest;
@@ -88,11 +92,16 @@ public:
 
 private:
     friend class PersistentClient;
+    friend struct detail::SessionLockedAccess;
 
     [[nodiscard]] const Options& options() const noexcept { return options_; }
 
     /// Take the session lock, under the queue budget when one is configured.
     [[nodiscard]] coro::Task<std::expected<coro::AsyncMutex::Guard, Error>> admit();
+
+    /// Execute one exchange when the caller already holds `mutex_` via admit().
+    [[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_locked(std::string target,
+                                                                             const Request& request);
 
     /// One exchange on the current connection, replayed once when the lost
     /// connection may be recovered from.

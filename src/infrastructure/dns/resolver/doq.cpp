@@ -16,6 +16,7 @@
 #include <spdlog/spdlog.h>
 
 #include "coro/cancelled.h"
+#include "domain/config/dns_config.h"
 #include "domain/error/dns_error.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
@@ -168,6 +169,9 @@ DoqResolver::DoqResolver(std::string host, const std::uint16_t port, DoqEndpoint
     }
     options_.tls.alpn_proto.assign(ALPN_DOQ.begin(), ALPN_DOQ.end());
     options_.tls = net::resolve_sni(std::move(options_.tls), host_);
+    if (!options_.resolve) {
+        options_.resolve = make_bootstrap_resolver({}, options_.policy);
+    }
 }
 
 DoqResolver::~DoqResolver() noexcept {
@@ -200,7 +204,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqRe
     std::string host, const domain::RecordKind kind) {
     const InFlightGuard guard{*this};
     // RFC 9250 §4.2.1: Message ID MUST be set to 0.
-    auto query_bytes = try_build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
+    auto query_bytes = build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
     if (!query_bytes) {
         co_return std::unexpected(std::move(query_bytes.error()));
     }
@@ -255,9 +259,7 @@ coro::Task<std::expected<DoqResolver::AcquiredConnection, domain::DnsErrorInfo>>
     if (connection_) {
         co_return AcquiredConnection{.connection = connection_, .epoch = connection_epoch_, .reused = true};
     }
-    auto resolved = options_.resolve
-                        ? co_await options_.resolve(host_, std::nullopt)
-                        : co_await bootstrap_resolve(host_, std::nullopt, options_.bootstrap_dns, options_.policy);
+    auto resolved = co_await options_.resolve(host_, std::nullopt);
     if (!resolved) {
         co_return std::unexpected(domain::DnsErrorInfo{
             domain::DnsError::CONNECTION,

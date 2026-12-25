@@ -5,9 +5,6 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_ENDPOINT_OPTIONS_H
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_ENDPOINT_OPTIONS_H
 
-#include <vector>
-
-#include "domain/config/dns_config.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/network/address/host_resolver.h"
 #include "infrastructure/network/transport/options.h"
@@ -23,10 +20,9 @@ struct TransportEndpointOptions {
     /// TLS policy; each resolver fills in its ALPN and defaults SNI to a named
     /// endpoint host (never an IP literal, RFC 6066 §3).
     net::TlsOptions tls{};
-    /// Bootstrap DNS servers used to resolve the endpoint host.
-    std::vector<domain::DnsServer> bootstrap_dns{};
-    /// Hostname lookup override; empty resolves through bootstrap_dns.
-    /// Tests inject here.
+    /// Hostname lookup function for resolving named endpoints. When empty, the
+    /// resolver normalizes it to an empty-server bootstrap resolver at
+    /// construction (IP literals succeed, hostnames fail fast).
     net::HostResolver resolve{};
 };
 

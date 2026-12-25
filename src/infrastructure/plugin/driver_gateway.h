@@ -39,7 +39,7 @@ public:
     DriverGateway& operator=(const DriverGateway&) = delete;
     DriverGateway(DriverGateway&&) = delete;
     DriverGateway& operator=(DriverGateway&&) = delete;
-    ~DriverGateway() noexcept override = default;
+    ~DriverGateway() noexcept override;
 
     [[nodiscard]] coro::Task<std::expected<void, domain::DriverError>> update(
         std::string driver_name, domain::DriverUpdateCommand command) override;
@@ -49,13 +49,9 @@ public:
         std::string driver_name, std::string driver_param_json) override;
 
 private:
-    [[nodiscard]] SessionDependencies dependencies() const;
-
     const DriverCatalog& catalog_;
-    const logging::ExternalLogger& logger_;
-    coro::LoopPoster poster_;
     coro::NurseryToken cycle_nursery_;
-    Options options_;
+    std::shared_ptr<const SessionDependencies> dependencies_;
 };
 
 }  // namespace plugin

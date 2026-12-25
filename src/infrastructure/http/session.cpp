@@ -4,6 +4,7 @@
 
 #include "session.h"
 
+#include <cassert>
 #include <expected>
 #include <map>
 #include <span>
@@ -36,6 +37,11 @@ coro::Task<std::expected<Response, Error>> Session::exchange(std::string target,
     // Held for the rest of the exchange: the guard releases the session lock
     // when this frame is destroyed.
     auto guard = std::move(*admitted);
+    co_return co_await exchange_locked(std::move(target), request);
+}
+
+coro::Task<std::expected<Response, Error>> Session::exchange_locked(std::string target, const Request& request) {
+    assert(mutex_.locked());
     try {
         // A close() that arrived while an exchange held the guard is honoured now,
         // under the guard, before the connection is reused.

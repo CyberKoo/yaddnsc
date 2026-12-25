@@ -97,22 +97,18 @@ void SyncDriverSession::BridgeState::unregister_call(const std::shared_ptr<Bridg
 }
 
 SyncDriverSession::SyncDriverSession(std::shared_ptr<const SyncPluginPackage> package,
-                                     domain::DriverUpdateCommand command, SessionDependencies dependencies)
-    : package_(std::move(package)), dependencies_(std::move(dependencies)),
-      bridge_(std::make_shared<Bridge>(dependencies_.poster, dependencies_.cycle_nursery, dependencies_.http,
-                                       dependencies_.exchange_budget)),
-      state_(std::make_shared<BridgeState>()), payload_(std::move(command)) {}
+                                     domain::DriverUpdateCommand command,
+                                     std::shared_ptr<const SessionDependencies> dependencies)
+    : package_(std::move(package)), dependencies_(std::move(dependencies)), state_(std::make_shared<BridgeState>()),
+      payload_(std::move(command)) {}
 
 SyncDriverSession::SyncDriverSession(std::shared_ptr<const SyncPluginPackage> package, std::string driver_param_json,
-                                     SessionDependencies dependencies)
+                                     std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)), state_(std::make_shared<BridgeState>()),
       payload_(std::move(driver_param_json)) {}
 
 void SyncDriverSession::request_cancel() noexcept {
-    state_->cancelled_flag.store(true, std::memory_order_release);
-    if (state_->worker_scope != nullptr) {
-        state_->worker_scope->cancel();
-    }
+    state_->cancel_slot.cancel();
     cancel_calls();
 }
 
@@ -134,18 +130,8 @@ coro::Task<DriverSessionOutcome> SyncDriverSession::run() {
         co_await coro::with_nursery(
             [this, &session_outcome](coro::Nursery& group) -> coro::Task<void> {
                 state_->lifetime = coro::nursery_token(group);
-                auto outcome = co_await coro::with_cancel_scope(
-                    [this](coro::CancelScope& scope) -> coro::Task<DriverSessionOutcome> {
-                        struct WorkerScopeGuard {
-                            BridgeState& state;
-                            ~WorkerScopeGuard() noexcept { state.worker_scope = nullptr; }
-                        } guard{*state_};
-                        state_->worker_scope = &scope;
-                        if (state_->cancelled()) {
-                            scope.cancel();
-                        }
-                        co_return co_await coro::offload_joined([this] { return run_operation(); });
-                    });
+                auto outcome =
+                    co_await state_->cancel_slot.run(coro::offload_joined([this] { return run_operation(); }));
                 if (outcome.cancelled) {
                     session_outcome.plugin_cancelled = true;
                 } else {
@@ -157,7 +143,7 @@ coro::Task<DriverSessionOutcome> SyncDriverSession::run() {
             },
             coro::NurseryPolicy::SUPERVISOR);
     } catch (const coro::Cancelled&) {
-        state_->cancelled_flag.store(true, std::memory_order_release);
+        state_->cancel_slot.mark_cancelled();
         session_outcome.plugin_cancelled = true;
         cancel_calls();
     }
@@ -172,7 +158,8 @@ DriverSessionOutcome SyncDriverSession::run_operation() {
         const auto record_kind = domain::record_kind_to_str(command->record_kind);
         const yaddnsc_update_request request = detail::make_update_request(*command, ip_address, record_kind);
         return execute_sync_cycle(
-            package_, bridge_.get(), dependencies_.logger, state_, HostServicesContext::Phase::UPDATE, "update",
+            package_, dependencies_->bridge.get(), dependencies_->logger, state_, HostServicesContext::Phase::UPDATE,
+            "update",
             [&request](const DriverInstance& instance, yaddnsc_error& error) {
                 return instance.update(request, error);
             },
@@ -185,7 +172,7 @@ DriverSessionOutcome SyncDriverSession::run_operation() {
     const auto& driver_param_json = std::get<std::string>(payload_);
     const yaddnsc_string param{driver_param_json.data(), driver_param_json.size()};
     return execute_sync_cycle(
-        package_, bridge_.get(), dependencies_.logger, state_, HostServicesContext::Phase::VALIDATE, "validate",
+        package_, nullptr, dependencies_->logger, state_, HostServicesContext::Phase::VALIDATE, "validate",
         [param](const DriverInstance& instance, yaddnsc_error& error) { return instance.validate(param, error); },
         [driver_name](const yaddnsc_status status, const std::string_view message, const std::uint32_t) {
             return detail::map_validate_error(status, message, driver_name);

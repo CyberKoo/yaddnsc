@@ -42,39 +42,19 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
         case http::ErrorCode::REDIRECT_LIMIT_EXCEEDED:
             return {domain::DnsError::PARSE, error.message};
         case http::ErrorCode::QUEUE_TIMEOUT:
-            throw std::logic_error("DoH session admission unexpectedly timed out");
+            return {domain::DnsError::RETRY, error.message};
         case http::ErrorCode::INVALID_URL:
             return {domain::DnsError::CONFIG, error.message};
         default:
             return {domain::DnsError::CONNECTION, error.message};
     }
 }
-}  // namespace
 
-DohResolver::DohResolver(const Uri& endpoint, http::Options options, Policy policy)
-    : target_(endpoint.target()), policy_(policy) {
-    options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
-    options.follow_redirects = false;
-    options.limits.max_body_bytes = std::min(options.limits.max_body_bytes, MAX_RESPONSE_SIZE);
-    if (options.connect_timeout.count() <= 0 || options.connect_timeout > policy_.connect_budget) {
-        options.connect_timeout = policy_.connect_budget;
-    }
-    options.queue_timeout = std::chrono::milliseconds::zero();
-    client_ = std::make_unique<http::PersistentClient>(endpoint.get_origin(), std::move(options));
-}
-
-DohResolver::~DohResolver() = default;
-
-coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohResolver::query(
-    std::string host, const domain::RecordKind kind) {
-    auto guard = co_await mutex_.lock();
-    co_return co_await detail::bounded_query([this, &host, kind]() { return query_once(host, kind); }, policy_);
-}
-
-coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohResolver::query_once(
+[[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
+    http::PersistentClient::Lease& lease, const std::string& target, [[maybe_unused]] const std::uint64_t resolver_id,
     std::string host, const domain::RecordKind kind) {
     // RFC 8484 §4.1: Message ID SHOULD be 0 to maximize HTTP cacheability.
-    auto query_bytes = dns::try_build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
+    auto query_bytes = dns::build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
     if (!query_bytes) {
         co_return std::unexpected(std::move(query_bytes.error()));
     }
@@ -85,7 +65,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohRe
     request.headers.emplace("Accept", "application/dns-message");
     request.set_body(*query_bytes);
 
-    auto response = co_await client_->exchange(target_, request);
+    auto response = co_await lease.exchange(target, request);
     if (!response) {
         co_return std::unexpected(map_http_error(response.error()));
     }
@@ -107,8 +87,33 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohRe
     if (auto valid = Validator::validate_complete_response(*query_bytes, body, "DoH endpoint"); !valid) {
         co_return std::unexpected(std::move(valid.error()));
     }
-    SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), body.size(), host);
+    SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", resolver_id, body.size(), host);
     co_return body;
+}
+}  // namespace
+
+DohResolver::DohResolver(const Uri& endpoint, http::Options options, Policy policy)
+    : target_(endpoint.target()), policy_(policy) {
+    options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
+    options.follow_redirects = false;
+    options.limits.max_body_bytes = std::min(options.limits.max_body_bytes, MAX_RESPONSE_SIZE);
+    if (options.connect_timeout.count() <= 0 || options.connect_timeout > policy_.connect_budget) {
+        options.connect_timeout = policy_.connect_budget;
+    }
+    options.queue_timeout = std::chrono::milliseconds::zero();
+    client_ = std::make_unique<http::PersistentClient>(endpoint.get_origin(), std::move(options));
+}
+
+DohResolver::~DohResolver() = default;
+
+coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohResolver::query(
+    std::string host, const domain::RecordKind kind) {
+    auto lease = co_await client_->acquire();
+    if (!lease) {
+        co_return std::unexpected(map_http_error(lease.error()));
+    }
+    co_return co_await detail::bounded_query(
+        [this, &lease, &host, kind]() { return query_once(*lease, target_, id(), host, kind); }, policy_);
 }
 
 void DohResolver::close() noexcept {

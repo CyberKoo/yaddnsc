@@ -43,9 +43,9 @@ public:
     [[nodiscard]] virtual bool supports_validate() const noexcept = 0;
 
     [[nodiscard]] virtual std::unique_ptr<DriverSession> create_update_session(
-        domain::DriverUpdateCommand command, SessionDependencies dependencies) const = 0;
+        domain::DriverUpdateCommand command, std::shared_ptr<const SessionDependencies> dependencies) const = 0;
     [[nodiscard]] virtual std::unique_ptr<DriverSession> create_validation_session(
-        std::string driver_param_json, SessionDependencies dependencies) const = 0;
+        std::string driver_param_json, std::shared_ptr<const SessionDependencies> dependencies) const = 0;
 
 protected:
     PluginPackage(std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,

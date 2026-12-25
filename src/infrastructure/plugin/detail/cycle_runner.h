@@ -19,7 +19,7 @@ namespace plugin {
 class CycleRunner {
 public:
     CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<DriverSession> session, coro::NurseryToken nursery);
-    ~CycleRunner();
+    ~CycleRunner() noexcept;
 
     CycleRunner(const CycleRunner&) = delete;
     CycleRunner& operator=(const CycleRunner&) = delete;
@@ -35,8 +35,11 @@ public:
     [[nodiscard]] DriverSessionOutcome take_result();
 
 private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
+    struct Control;
+
+    std::shared_ptr<Control> control_;
+    coro::CancelScope& caller_scope_;
+    coro::CancelObserver cancellation_;
 };
 
 }  // namespace plugin

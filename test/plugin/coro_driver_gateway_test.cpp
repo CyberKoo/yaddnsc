@@ -356,15 +356,16 @@ protected:
 TEST(Bridge, SubmissionAfterGroupClosure_RejectsWithoutTouchingDeadGroup) {
     coro::Loop loop;
     std::shared_ptr<plugin::Bridge> bridge;
+    std::shared_ptr<test::TestBridgeSession> session;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                          http::Options{}, 100ms);
+                session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
+                bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), http::Options{}, 100ms);
                 co_return;
             },
             coro::NurseryPolicy::SUPERVISOR);
-        auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/", http::Request{});
+        auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/", http::Request{}, session);
         auto result = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
         EXPECT_FALSE(result.has_value());
         EXPECT_EQ(result.error().code, YADDNSC_STATUS_CANCELLED);
@@ -652,7 +653,7 @@ TEST(Bridge, ManualClock_RemainingBudgetUsesLoopEpoch) {
     options.factory = factory;
     options.connect_timeout = 0ms;
     auto state = std::make_shared<const plugin::detail::BridgeState>(
-        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
+        plugin::detail::BridgeState{std::make_shared<const http::Options>(options), 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
     // Dispatch has already consumed all but 1s of the original 5s budget.
     call->set_worker_deadline(fixed_steady_now() + 1s);
@@ -674,7 +675,7 @@ TEST(Bridge, ExpiredWorkerBudget_DoesNotStartHttp) {
     http::Options options;
     options.factory = factory;
     auto state = std::make_shared<const plugin::detail::BridgeState>(
-        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
+        plugin::detail::BridgeState{std::make_shared<const http::Options>(options), 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
     call->set_worker_deadline(fixed_steady_now() - 1ms);
     auto result = call->get_future();
@@ -693,7 +694,7 @@ TEST(Bridge, ManualClock_ResponseBeforeDeadlineCompletes) {
     http::Options options;
     options.factory = factory;
     auto state = std::make_shared<const plugin::detail::BridgeState>(
-        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
+        plugin::detail::BridgeState{std::make_shared<const http::Options>(options), 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
     call->set_worker_deadline(fixed_steady_now() + 5s);
     auto result = call->get_future();
@@ -712,7 +713,7 @@ TEST(Bridge, CancelBeforeScopePublication_DoesNotStartHttp) {
     http::Options options;
     options.factory = factory;
     auto state = std::make_shared<const plugin::detail::BridgeState>(
-        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
+        plugin::detail::BridgeState{std::make_shared<const http::Options>(options), 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
     call->set_worker_deadline(fixed_steady_now() + 5s);
     auto result = call->get_future();
@@ -763,9 +764,9 @@ TEST(Bridge, WorkerDeadline_CancelsAndDrainsWithoutAResponse) {
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                               options, 30ms);
-                auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/", http::Request{});
+                auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
+                auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), options, 30ms);
+                auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/", http::Request{}, session);
                 auto result = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
                 EXPECT_FALSE(result.has_value());
                 EXPECT_EQ(result.error().code, YADDNSC_STATUS_NETWORK_ERROR);
@@ -1778,9 +1779,8 @@ TEST(Bridge, UnboundCycle_RejectsWithoutStartingHttp) {
     coro::Loop loop;
     yaddnsc_status status = YADDNSC_STATUS_OK;
     auto root = [&]() -> coro::Task<void> {
-        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                           http::Options{}, 100ms);
+        co_await coro::with_nursery([&](coro::Nursery&) -> coro::Task<void> {
+            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), http::Options{}, 100ms);
             // A session that was never bound to a nursery: its admission token
             // resolves to no group, so the call must be rejected on the loop.
             auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/never-admit", http::Request{},
@@ -1949,27 +1949,31 @@ TEST_F(CoroDriverGatewayTest, OneCycle_TimedOutHttpRemainsOwnedWhileSecondExchan
     EXPECT_EQ(control.thread_violations(), 0U);
 }
 
-TEST(Bridge, WithoutCycle_HostDefectIsReportedToGroupAndWorker) {
+TEST(Bridge, SessionHostDefect_IsCarriedInBridgeErrorWithoutEscapingLoop) {
     coro::Loop loop;
     http::Options options;
     options.factory = std::make_shared<DefectiveCleanupFactory>();
     yaddnsc_status status = YADDNSC_STATUS_OK;
+    std::exception_ptr captured_defect;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                auto bridge =
-                    std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group), options, 5s);
-                auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
+                auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
+                auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), options, 5s);
+                auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{}, session);
                 const auto response = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
                 EXPECT_FALSE(response);
                 if (!response) {
                     status = response.error().code;
+                    captured_defect = response.error().defect;
                 }
             },
             coro::NurseryPolicy::SUPERVISOR);
     };
-    EXPECT_THROW(coro::run(loop, root()), coro::GroupError);
+    EXPECT_NO_THROW(coro::run(loop, root()));
     EXPECT_EQ(status, YADDNSC_STATUS_INTERNAL_ERROR);
+    ASSERT_NE(captured_defect, nullptr);
+    EXPECT_THROW(std::rethrow_exception(captured_defect), std::runtime_error);
 }
 
 TEST(Bridge, SessionLiveSet_DoesNotKeepRequestOrSessionAliveWithoutRetirementErase) {

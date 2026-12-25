@@ -22,14 +22,14 @@ AsyncPluginPackage::AsyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary>
                                        domain::DriverCapabilities capabilities, const detail::AsyncEntryPoints entries)
     : PluginPackage(std::move(library), std::move(descriptor), std::move(capabilities)), entries_(entries) {}
 
-std::unique_ptr<DriverSession> AsyncPluginPackage::create_update_session(domain::DriverUpdateCommand command,
-                                                                         SessionDependencies dependencies) const {
+std::unique_ptr<DriverSession> AsyncPluginPackage::create_update_session(
+    domain::DriverUpdateCommand command, std::shared_ptr<const SessionDependencies> dependencies) const {
     auto self = std::static_pointer_cast<const AsyncPluginPackage>(shared_from_this());
     return std::make_unique<AsyncDriverSession>(std::move(self), std::move(command), std::move(dependencies));
 }
 
-std::unique_ptr<DriverSession> AsyncPluginPackage::create_validation_session(std::string driver_param_json,
-                                                                             SessionDependencies dependencies) const {
+std::unique_ptr<DriverSession> AsyncPluginPackage::create_validation_session(
+    std::string driver_param_json, std::shared_ptr<const SessionDependencies> dependencies) const {
     auto self = std::static_pointer_cast<const AsyncPluginPackage>(shared_from_this());
     return std::make_unique<AsyncDriverSession>(std::move(self), std::move(driver_param_json), std::move(dependencies));
 }

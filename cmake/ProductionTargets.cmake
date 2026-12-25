@@ -89,6 +89,7 @@ if (YADDNSC_HAS_DOQ)
         src/infrastructure/network/quic/error_classifier.cpp
         src/infrastructure/network/quic/io_pump.cpp
         src/infrastructure/network/quic/connection.cpp
+        src/infrastructure/network/quic/stream_exchange.cpp
         src/infrastructure/network/factory/default_quic_factory.cpp
     )
 endif ()
@@ -212,6 +213,7 @@ add_library(yaddnsc_config_infrastructure STATIC
     src/infrastructure/config/redaction.cpp
     src/infrastructure/config/diagnostics/parse_diagnostic.cpp
     src/infrastructure/config/diagnostics/error_adapter.cpp
+    src/infrastructure/config/diagnostics/json_lexer.cpp
     src/infrastructure/config/diagnostics/locator.cpp
     src/infrastructure/config/diagnostics/schema.cpp
     src/infrastructure/config/diagnostics/decision.cpp

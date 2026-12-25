@@ -30,15 +30,15 @@ namespace dns {
 namespace {
 
 [[nodiscard]] std::expected<std::unique_ptr<Resolver>, std::string> make_backend(
-    const ResolverEndpoint& endpoint, const std::vector<domain::DnsServer>& bootstrap,
-    const DispatcherDependencies& deps, Policy policy) {
+    const ResolverEndpoint& endpoint, const DispatcherDependencies& deps, const net::HostResolver& shared_resolve,
+    Policy policy) {
     switch (endpoint.kind) {
         case ResolverEndpoint::Kind::CLASSIC:
             return std::make_unique<ClassicResolver>(*endpoint.literal, endpoint.port, policy);
         case ResolverEndpoint::Kind::DOT: {
             EndpointOptions options;
             options.policy = policy;
-            options.bootstrap_dns = bootstrap;
+            options.resolve = shared_resolve;
             options.tls_context = deps.tls_context;
             return std::make_unique<DotResolver>(std::string(endpoint.uri.get_host()), endpoint.port,
                                                  std::move(options));
@@ -46,7 +46,7 @@ namespace {
         case ResolverEndpoint::Kind::DOH: {
             http::Options options;
             options.user_agent = deps.user_agent;
-            options.resolve = make_bootstrap_resolver(bootstrap, policy);
+            options.resolve = shared_resolve;
             options.tls_context = deps.tls_context;
             return std::make_unique<DohResolver>(endpoint.uri, std::move(options), policy);
         }
@@ -54,7 +54,7 @@ namespace {
 #if YADDNSC_HAS_DOQ
             DoqEndpointOptions options;
             options.policy = policy;
-            options.bootstrap_dns = bootstrap;
+            options.resolve = shared_resolve;
             options.quic_context = deps.quic_context;
             return std::make_unique<DoqResolver>(std::string(endpoint.uri.get_host()), endpoint.port,
                                                  std::move(options));
@@ -83,12 +83,13 @@ namespace {
 }  // namespace
 
 std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const domain::ResolverSettings& settings,
-                                                                        const std::vector<domain::DnsServer>& bootstrap,
                                                                         const DispatcherDependencies& deps,
                                                                         Policy policy) {
     if (settings.servers.empty()) {
         return std::unexpected("ResolverSettings.servers must not be empty");
     }
+    const net::HostResolver shared_resolve =
+        deps.resolve ? deps.resolve : make_bootstrap_resolver(settings.bootstrap_servers, policy);
     std::vector<std::unique_ptr<Resolver>> backends;
     backends.reserve(settings.servers.size());
     for (const auto& server : settings.servers) {
@@ -96,7 +97,7 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const do
         if (!endpoint) {
             return std::unexpected(endpoint.error().front());
         }
-        auto backend = make_backend(*endpoint, bootstrap, deps, policy);
+        auto backend = make_backend(*endpoint, deps, shared_resolve, policy);
         if (!backend) {
             return std::unexpected(std::move(backend.error()));
         }
@@ -127,9 +128,9 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const do
 }
 
 std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
-    const domain::ResolverSettings& settings, const std::vector<domain::DnsServer>& bootstrap,
-    const std::shared_ptr<const net::TlsContext>& tls_context, Policy policy) {
-    return make_dispatcher(settings, bootstrap, DispatcherDependencies{.tls_context = tls_context}, policy);
+    const domain::ResolverSettings& settings, const std::shared_ptr<const net::TlsContext>& tls_context,
+    Policy policy) {
+    return make_dispatcher(settings, DispatcherDependencies{.tls_context = tls_context}, policy);
 }
 
 }  // namespace dns

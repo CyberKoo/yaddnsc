@@ -38,8 +38,7 @@ coro::Task<Result> HttpIpSource::resolve() {
     http::Request request;
     request.method = http::Method::GET;
 
-    http::Client client{options_};
-    auto response = co_await client.exchange(url_, request);
+    auto response = co_await http::exchange(url_, request, options_);
     if (!response) {
         // The transport message (which names the host) stays at debug level;
         // the cycle log gets a short reason phrase naming the server by role.

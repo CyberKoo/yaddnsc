@@ -29,10 +29,10 @@ public:
 
     [[nodiscard]] bool supports_validate() const noexcept override { return entries_.validate != nullptr; }
 
-    [[nodiscard]] std::unique_ptr<DriverSession> create_update_session(domain::DriverUpdateCommand command,
-                                                                       SessionDependencies dependencies) const override;
+    [[nodiscard]] std::unique_ptr<DriverSession> create_update_session(
+        domain::DriverUpdateCommand command, std::shared_ptr<const SessionDependencies> dependencies) const override;
     [[nodiscard]] std::unique_ptr<DriverSession> create_validation_session(
-        std::string driver_param_json, SessionDependencies dependencies) const override;
+        std::string driver_param_json, std::shared_ptr<const SessionDependencies> dependencies) const override;
 
     [[nodiscard]] yaddnsc_status create(const yaddnsc_host_services& services, yaddnsc_driver** out_driver,
                                         yaddnsc_error& out_error) const;

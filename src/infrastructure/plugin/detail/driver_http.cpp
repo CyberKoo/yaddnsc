@@ -22,11 +22,7 @@ namespace plugin::detail {
 coro::Task<std::expected<http::Response, DriverHttpError>> execute_driver_http(
     const http::Options& options, const std::chrono::steady_clock::time_point deadline, const std::string_view url,
     const http::Request& request) {
-    auto outcome = co_await coro::with_deadline(
-        deadline, [&options, url, &request]() -> coro::Task<std::expected<http::Response, http::Error>> {
-            http::Client client{options};
-            co_return co_await client.exchange(std::string(url), request);
-        });
+    auto outcome = co_await coro::with_deadline(deadline, http::exchange(std::string(url), request, options));
 
     if (outcome.timed_out) {
         co_return std::unexpected(

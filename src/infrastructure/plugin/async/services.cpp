@@ -24,8 +24,8 @@ using detail::write_error;
 }  // namespace
 
 HostAsyncServicesContext::HostAsyncServicesContext(const logging::ExternalLogger& logger,
-                                                   std::shared_ptr<AsyncCancellation> cancellation)
-    : logger_(logger), cancellation_(std::move(cancellation)) {
+                                                   const std::atomic<bool>& cancelled)
+    : logger_(logger), cancelled_(cancelled) {
     services_ = yaddnsc_async_services{
         .struct_size = static_cast<uint32_t>(sizeof(yaddnsc_async_services)),
         .abi_major = YADDNSC_DRIVER_ABI_MAJOR,
@@ -40,7 +40,7 @@ HostAsyncServicesContext::HostAsyncServicesContext(const logging::ExternalLogger
 }
 
 std::int32_t HostAsyncServicesContext::is_cancelled() const noexcept {
-    return cancellation_ != nullptr && cancellation_->cancelled() ? 1 : 0;
+    return cancelled_.load(std::memory_order_acquire) ? 1 : 0;
 }
 
 void HostAsyncServicesContext::log(yaddnsc_log_level level, yaddnsc_string message,

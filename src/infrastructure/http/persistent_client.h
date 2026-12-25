@@ -44,6 +44,33 @@ public:
     PersistentClient& operator=(PersistentClient&&) = delete;
     ~PersistentClient();
 
+    /// Exclusive admission lease on this client's underlying session mutex.
+    /// Callers that compose separate admission and execution deadline scopes
+    /// (such as DoH) acquire a Lease under the outer scope, then run exchange()
+    /// under an inner deadline scope without double-locking.
+    class Lease {
+    public:
+        Lease(Lease&&) noexcept = default;
+        Lease& operator=(Lease&&) noexcept = default;
+        Lease(const Lease&) = delete;
+        Lease& operator=(const Lease&) = delete;
+        ~Lease() = default;
+
+        [[nodiscard]] coro::Task<std::expected<Response, Error>> exchange(std::string target, const Request& request);
+
+    private:
+        friend class PersistentClient;
+
+        Lease(PersistentClient* client, coro::AsyncMutex::Guard guard) noexcept
+            : client_(client), guard_(std::move(guard)) {}
+
+        PersistentClient* client_{nullptr};
+        coro::AsyncMutex::Guard guard_;
+    };
+
+    /// Acquire exclusive admission to the underlying persistent session.
+    [[nodiscard]] coro::Task<std::expected<Lease, Error>> acquire();
+
     /// Execute one exchange against this client's origin. If @p target is an
     /// absolute URL, its scheme/host/port must match this client's origin; a
     /// mismatched origin is rejected with ErrorCode::INVALID_URL.
@@ -61,6 +88,9 @@ private:
     struct CreateKey {
         explicit CreateKey() = default;
     };
+
+    [[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_impl(std::string target, const Request& request,
+                                                                           bool session_locked);
 
 public:
     PersistentClient(CreateKey, Origin origin, Options options);

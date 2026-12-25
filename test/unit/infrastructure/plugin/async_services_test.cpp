@@ -3,12 +3,12 @@
 // whose declared prefix does not cover the fields it would read, and must
 // clear the writable op id on every failure.
 //
-// The cycle's cancellation state is a plugin::AsyncCancellation: the services
-// table only ever asks it whether the cycle was cancelled.
+// The cycle's cancellation state is an atomic boolean latch: the services
+// table only ever asks whether the cycle was cancelled.
 
 #include <atomic>
 #include <cstdint>
-#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,16 +23,6 @@ namespace {
 
 constexpr std::string_view kUrl{"https://example.invalid/update"};
 constexpr std::string_view kContentType{"application/json"};
-
-/// The cycle's cancellation latch, as the async services table sees it.
-class FakeAsyncCancellation final : public plugin::AsyncCancellation {
-public:
-    [[nodiscard]] bool cancelled() const noexcept override { return cancelled_.load(std::memory_order_acquire); }
-
-    void cancel() noexcept { cancelled_.store(true, std::memory_order_release); }
-
-    std::atomic<bool> cancelled_{false};
-};
 
 yaddnsc_http_request make_request() {
     yaddnsc_http_request request{};
@@ -51,14 +41,12 @@ yaddnsc_error make_error() {
 
 struct AsyncServicesFixture {
     NullLogger logger;
-    std::shared_ptr<FakeAsyncCancellation> cancellation = std::make_shared<FakeAsyncCancellation>();
-    plugin::HostAsyncServicesContext context{logger, cancellation};
+    std::atomic<bool> cancelled{false};
+    plugin::HostAsyncServicesContext context{logger, cancelled};
     plugin::AsyncStepCommands commands;
+    std::optional<plugin::HostAsyncServicesContext::StepScope> scope;
 
-    AsyncServicesFixture() {
-        context.set_phase(plugin::HostAsyncServicesContext::Phase::BEGIN);
-        context.set_commands(&commands);
-    }
+    AsyncServicesFixture() { scope.emplace(context, plugin::HostAsyncServicesContext::Phase::BEGIN, &commands); }
 };
 
 }  // namespace
@@ -114,7 +102,7 @@ TEST(AsyncServices, HttpStartFollowsTheCancellationLatch) {
     uint64_t op_id = 0;
 
     EXPECT_EQ(fixture.context.services().is_cancelled(fixture.context.services().context), 0);
-    fixture.cancellation->cancel();
+    fixture.cancelled.store(true, std::memory_order_release);
     EXPECT_EQ(fixture.context.services().is_cancelled(fixture.context.services().context), 1);
 
     EXPECT_EQ(fixture.context.services().http_start(fixture.context.services().context, &request, &op_id, &error),

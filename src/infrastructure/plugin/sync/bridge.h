@@ -28,8 +28,9 @@
 // containing joined worker work and all live/retiring HTTP children. The
 // CycleRunner owns delivery and cancellation observation while the worker
 // waits. Sticky session cancellation participates in loop admission, so a late
-// worker publication cannot start an exchange after caller cancellation.
-// Standalone Bridge calls use the supplied root group directly.
+// worker publication cannot start an exchange after caller cancellation. Every
+// exchange call carries a BridgeSession providing its admission nursery and
+// cancellation latch.
 //
 // Admission uses a shared group lifetime token, checked only on the loop.
 // Requests posted after group closure are rejected without dereferencing a dead
@@ -44,7 +45,6 @@
 #ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_SYNC_BRIDGE_H
 #define YADDNSC_INFRASTRUCTURE_PLUGIN_SYNC_BRIDGE_H
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <exception>  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
@@ -56,14 +56,11 @@
 
 #include <yaddnsc/sdk/driver_abi.h>
 
+#include "coro/cancel_slot.hpp"
 #include "coro/host.h"
 #include "coro/notification.hpp"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 #include "coro/task.hpp"
 #include "infrastructure/http/types.h"
-
-namespace coro {
-class CancelScope;
-}  // namespace coro
 
 namespace plugin {
 
@@ -117,15 +114,15 @@ public:
     BridgeCall& operator=(BridgeCall&&) = delete;
 
     /// Latch cancellation from any thread (atomic flag only).
-    void mark_cancelled() noexcept { cancelled_.store(true, std::memory_order_release); }
+    void mark_cancelled() noexcept { cancel_slot_.mark_cancelled(); }
 
     /// Loop-thread only: latch cancellation and cancel the active exchange
     /// scope if currently running.
-    void cancel_on_loop() noexcept;
+    void cancel_on_loop() noexcept { cancel_slot_.cancel(); }
 
-    [[nodiscard]] bool is_cancelled() const noexcept { return cancelled_.load(std::memory_order_acquire); }
+    [[nodiscard]] bool is_cancelled() const noexcept { return cancel_slot_.cancelled(); }
 
-    [[nodiscard]] bool has_live_scope() const noexcept { return live_scope_ != nullptr; }
+    [[nodiscard]] bool has_live_scope() const noexcept { return cancel_slot_.bound(); }
 
     /// Test/direct-call helpers for driving `detail::serve_exchange` directly.
     void set_worker_deadline(const std::chrono::steady_clock::time_point deadline) noexcept {
@@ -143,8 +140,7 @@ private:
     std::string url_;
     http::Request request_;
     std::promise<std::expected<http::Response, BridgeError>> promise_;
-    std::atomic<bool> cancelled_{false};
-    coro::CancelScope* live_scope_{nullptr};
+    coro::CancelSlot cancel_slot_;
     std::chrono::steady_clock::time_point worker_deadline_{};
 };
 
@@ -158,7 +154,7 @@ namespace detail {
 struct BridgeState {
     using SteadyNowFn = std::chrono::steady_clock::time_point (*)() noexcept;
 
-    http::Options options;
+    std::shared_ptr<const http::Options> options;
     std::chrono::milliseconds wait_budget{0};
     SteadyNowFn steady_now = &std::chrono::steady_clock::now;
 };
@@ -179,9 +175,10 @@ struct BridgeState {
 
 /// Carries host-service HTTP requests from a worker to the loop.
 ///
-/// Ownership: holds a narrow LoopPoster (no full Loop access) and a shared
-/// NurseryToken. Workers hold their Bridge share through exchange(); request
-/// coroutines hold immutable policy/call state independently.
+/// Ownership: holds a narrow LoopPoster (no full Loop access) and immutable
+/// HTTP policy state; admission nursery ownership lives on each call's
+/// BridgeSession. Stateless across cycles, so one Bridge is shared across
+/// all sync sessions created by one DriverGateway.
 /// Failure: BridgeError carries the existing ABI status. A cancelled
 /// call/closed nursery is CANCELLED; deadline expiry or recoverable HTTP failure
 /// is NETWORK_ERROR. Defects are INTERNAL_ERROR.
@@ -190,13 +187,15 @@ struct BridgeState {
 class Bridge {
 public:
     /// @param poster        Loop posting handle (acquired via coro::loop_poster).
-    /// @param nursery       Structured scope token for loop-side coroutines.
-    /// @param options       HTTP policy for the loop-side client.
+    /// @param options       Shared immutable HTTP policy for the loop-side client.
     /// @param wait_budget   Real-time budget for admission and I/O. The loop
     ///                      translates the remaining budget to its own clock;
     ///                      worker expiry cancels the loop-side request.
-    Bridge(coro::LoopPoster poster, coro::NurseryToken nursery, http::Options options,
+    Bridge(coro::LoopPoster poster, std::shared_ptr<const http::Options> options,
            std::chrono::milliseconds wait_budget);
+
+    /// Convenience overload wrapping value HTTP options for standalone callers.
+    Bridge(coro::LoopPoster poster, http::Options options, std::chrono::milliseconds wait_budget);
 
     ~Bridge();
 
@@ -206,7 +205,8 @@ public:
     Bridge& operator=(Bridge&&) = delete;
 
     /// Worker side: run `call` on the loop and return its answer. Blocks the
-    /// calling thread; may be called from any thread.
+    /// calling thread; may be called from any thread. `call` must be non-null
+    /// and carry a live `BridgeSession`.
     [[nodiscard]] std::expected<http::Response, BridgeError> exchange(std::shared_ptr<BridgeCall> call);
 
     /// Abort the in-flight loop-side exchange of `call`, if any. Idempotent;
@@ -215,7 +215,6 @@ public:
 
 private:
     coro::LoopPoster poster_;
-    coro::NurseryToken nursery_lifetime_;
     std::shared_ptr<const detail::BridgeState> state_;
 };
 

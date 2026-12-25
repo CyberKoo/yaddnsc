@@ -23,15 +23,12 @@
 #include <magic_enum/magic_enum.hpp>
 #include <spdlog/spdlog.h>
 
+#include "coro/bounded_race.hpp"
 #include "coro/cancel_scope.h"
 #include "coro/cancelled.h"
-#include "coro/nursery.hpp"
-#include "coro/scope.hpp"
 #include "coro/sleep.hpp"
-#include "coro/with_nursery.hpp"
 #include "domain/error/dns_error.h"
 #include "infrastructure/dns/codec/builder.h"
-#include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
@@ -57,10 +54,6 @@ struct Attempt {
 };
 
 /// Query one backend, parse the answer and classify the RCODE.
-///
-/// The catch is a boundary translation, not a recovery strategy: a defect from
-/// the parser layer becomes an error value, while an allocation failure is
-/// rethrown so it cannot masquerade as a retryable DNS error.
 [[nodiscard]] coro::Task<Attempt> attempt_one(Resolver& resolver, std::string host, const domain::RecordKind kind) {
     Attempt attempt;
     attempt.backend = &resolver;
@@ -73,11 +66,13 @@ struct Attempt {
         }
 
         auto parsed = dns::RecordParser::parse_strings(*raw, host, dns::Util::type_to_record_type(kind));
-        if (auto error = dns::Util::rcode_error(parsed.rcode, host)) {
+        if (!parsed) {
+            attempt.error = std::move(parsed.error());
+        } else if (auto error = dns::Util::rcode_error(parsed->rcode, host)) {
             attempt.error = std::move(*error);
-        } else if (!parsed.records.empty()) {
+        } else if (!parsed->records.empty()) {
             attempt.ok = true;
-            attempt.records = std::move(parsed.records);
+            attempt.records = std::move(parsed->records);
         } else {
             attempt.error = domain::DnsErrorInfo{
                 domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)};
@@ -89,11 +84,6 @@ struct Attempt {
         // record that the losing upstream was discarded, not stuck.
         SPDLOG_TRACE(R"(Resolver #{} cancelled while querying "{}")", attempt.id, host);
         throw;
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const DnsLookupException& error) {
-        attempt.error = domain::DnsErrorInfo{error.get_error(), error.what()};
-        co_return attempt;
     }
 }
 
@@ -140,57 +130,33 @@ private:
     std::vector<Resolver*>& retry, const std::size_t max_concurrent) {
     std::optional<std::vector<std::string>> winner;
 
-    // A child scope lets the winner cancel its siblings while the group still
-    // joins and reaps every child on exit.
-    co_await coro::with_cancel_scope([&](coro::CancelScope& race) -> coro::Task<void> {
-        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-            auto pending = resolvers.begin();
-            const auto launch = [&group, &pending, resolvers, &host, kind] {
-                if (pending != resolvers.end()) {
-                    group.spawn(attempt_one(**pending, host, kind));
-                    ++pending;
-                }
-            };
-            for (std::size_t i = 0; i < max_concurrent; ++i) {
-                launch();
+    co_await coro::run_bounded_race<Attempt>(
+        resolvers.size(), max_concurrent,
+        [resolvers, &host, kind](const std::size_t index) { return attempt_one(*resolvers[index], host, kind); },
+        [&winner, &errors, &retry, &host](Attempt attempt) -> bool {
+            if (attempt.ok) {
+                SPDLOG_TRACE(R"(Resolver #{} returned {} record(s) for "{}")", attempt.id, attempt.records.size(),
+                             host);
+                winner = std::move(attempt.records);
+                return true;
             }
-            // Completion order decides, not launch order.
-            while (auto outcome = co_await group.next<Attempt>()) {
-                // A defective child can never surface here: its completion
-                // cancels this group scope before next() is woken, so the next
-                // call raises Cancelled at its checkpoint and the runner rethrows
-                // the defect after the join. Cancelled children are skipped by
-                // next() itself, so every outcome below carries a value.
-                const Attempt& attempt = outcome->value();
-                if (attempt.ok) {
-                    SPDLOG_TRACE(R"(Resolver #{} returned {} record(s) for "{}")", attempt.id, attempt.records.size(),
-                                 host);
-                    winner = attempt.records;
-                    race.cancel();  // wake the losers; scope exit joins them
-                    break;
-                }
 
-                const auto code = attempt.error.code;
-                errors.note(attempt);
-                if (detail::is_definitive(code)) {
-                    SPDLOG_TRACE(R"(Resolver #{} failed for "{}": {})", attempt.id, host, domain::error_to_str(code));
-                    race.cancel();
-                    break;
-                }
-                // NXDOMAIN is a negative answer, not a backend failure, and
-                // error_to_str() spells it out verbosely — name it plainly.
-                SPDLOG_TRACE(
-                    R"(Resolver #{} returned {} for "{}")", attempt.id,
-                    code == domain::DnsError::NX_DOMAIN ? std::string_view{"NXDOMAIN"} : domain::error_to_str(code),
-                    host);
-                if (code == domain::DnsError::CONNECTION || code == domain::DnsError::RETRY) {
-                    retry.push_back(attempt.backend);
-                }
-                launch();  // every endpoint failure/negative answer frees its slot
+            const auto code = attempt.error.code;
+            errors.note(attempt);
+            if (detail::is_definitive(code)) {
+                SPDLOG_TRACE(R"(Resolver #{} failed for "{}": {})", attempt.id, host, domain::error_to_str(code));
+                return true;
             }
-            co_return;
+            // NXDOMAIN is a negative answer, not a backend failure, and
+            // error_to_str() spells it out verbosely — name it plainly.
+            SPDLOG_TRACE(
+                R"(Resolver #{} returned {} for "{}")", attempt.id,
+                code == domain::DnsError::NX_DOMAIN ? std::string_view{"NXDOMAIN"} : domain::error_to_str(code), host);
+            if (code == domain::DnsError::CONNECTION || code == domain::DnsError::RETRY) {
+                retry.push_back(attempt.backend);
+            }
+            return false;
         });
-    });
 
     if (winner.has_value()) {
         co_return std::move(*winner);

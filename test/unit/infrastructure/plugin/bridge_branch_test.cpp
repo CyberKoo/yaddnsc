@@ -233,9 +233,8 @@ TEST(BridgeIngress, Cancel_NullCall_DoesNotReachTheLoop) {
     coro::Loop loop;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
-            [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::Bridge bridge{coro::loop_poster(loop), coro::nursery_token(group), http::Options{},
-                                      kWaitBudget};
+            [&](coro::Nursery&) -> coro::Task<void> {
+                plugin::Bridge bridge{coro::loop_poster(loop), http::Options{}, kWaitBudget};
                 bridge.cancel(nullptr);
                 // Nothing was posted, so the loop simply resumes and drains the
                 // group: reaching the line after the checkpoint is the proof.
@@ -251,8 +250,7 @@ TEST(BridgeIngress, Cancel_CallWithoutLiveExchange_LatchesWithoutCancellingAScop
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::Bridge bridge{coro::loop_poster(loop), coro::nursery_token(group), http::Options{},
-                                      kWaitBudget};
+                plugin::Bridge bridge{coro::loop_poster(loop), http::Options{}, kWaitBudget};
                 auto session = std::make_shared<FakeBridgeSession>(coro::nursery_token(group));
                 auto call = make_call(session);
                 // No exchange ever started, so the posted lookup finds no scope.
@@ -279,8 +277,7 @@ TEST(BridgeIngress, Exchange_AlreadyCancelledCall_IsRejectedAtAdmission) {
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::Bridge bridge{coro::loop_poster(loop), coro::nursery_token(group), http::Options{},
-                                      kWaitBudget};
+                plugin::Bridge bridge{coro::loop_poster(loop), http::Options{}, kWaitBudget};
                 auto session = std::make_shared<FakeBridgeSession>(coro::nursery_token(group));
                 auto call = make_call(session);
                 call->mark_cancelled();
@@ -303,8 +300,7 @@ TEST(BridgeIngress, Exchange_AlreadyCancelledSession_IsRejectedAtAdmission) {
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::Bridge bridge{coro::loop_poster(loop), coro::nursery_token(group), http::Options{},
-                                      kWaitBudget};
+                plugin::Bridge bridge{coro::loop_poster(loop), http::Options{}, kWaitBudget};
                 auto session = std::make_shared<FakeBridgeSession>(coro::nursery_token(group));
                 session->cancel();
                 auto call = make_call(session);
@@ -321,19 +317,17 @@ TEST(BridgeIngress, Exchange_AlreadyCancelledSession_IsRejectedAtAdmission) {
 }
 
 // ===========================================================================
-//  exchange() — dispatch failure without a session
+//  exchange() — dispatch failure
 // ===========================================================================
 
-TEST(BridgeIngress, Exchange_WithoutSession_PostFailureReportsInternalError) {
+TEST(BridgeIngress, Exchange_PostFailureReportsInternalError) {
     coro::Loop loop;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::Bridge bridge{coro::loop_poster(loop), coro::nursery_token(group), http::Options{},
-                                      kWaitBudget};
-                auto call = make_call();
-                // call->session stays null: this is a direct Bridge user, so
-                // the defect has no session to be recorded on.
+                plugin::Bridge bridge{coro::loop_poster(loop), http::Options{}, kWaitBudget};
+                auto session = std::make_shared<FakeBridgeSession>(coro::nursery_token(group));
+                auto call = make_call(session);
                 const auto response = co_await coro::offload_joined([&] {
                     const FailNextAllocation failure;
                     return bridge.exchange(call);

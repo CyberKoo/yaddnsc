@@ -1,12 +1,12 @@
 #ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_SYNC_SESSION_H
 #define YADDNSC_INFRASTRUCTURE_PLUGIN_SYNC_SESSION_H
 
-#include <atomic>
 #include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "coro/cancel_slot.hpp"
 #include "domain/update/driver_update_command.h"
 #include "infrastructure/plugin/detail/driver_session.h"
 #include "infrastructure/plugin/detail/session_dependencies.h"
@@ -20,9 +20,9 @@ namespace plugin {
 class SyncDriverSession final : public DriverSession {
 public:
     SyncDriverSession(std::shared_ptr<const SyncPluginPackage> package, domain::DriverUpdateCommand command,
-                      SessionDependencies dependencies);
+                      std::shared_ptr<const SessionDependencies> dependencies);
     SyncDriverSession(std::shared_ptr<const SyncPluginPackage> package, std::string driver_param_json,
-                      SessionDependencies dependencies);
+                      std::shared_ptr<const SessionDependencies> dependencies);
 
     [[nodiscard]] coro::Task<DriverSessionOutcome> run() override;
     void request_cancel() noexcept override;
@@ -31,14 +31,11 @@ private:
     struct BridgeState final : BridgeSession {
         coro::NurseryToken lifetime;
         std::vector<std::weak_ptr<BridgeCall>> calls;
-        std::atomic<bool> cancelled_flag{false};
-        coro::CancelScope* worker_scope{nullptr};
+        coro::CancelSlot cancel_slot;
 
         [[nodiscard]] coro::NurseryToken admission_token() const override { return lifetime; }
 
-        [[nodiscard]] bool cancelled() const noexcept override {
-            return cancelled_flag.load(std::memory_order_acquire);
-        }
+        [[nodiscard]] bool cancelled() const noexcept override { return cancel_slot.cancelled(); }
 
         void register_call(const std::shared_ptr<BridgeCall>& call) override;
         void unregister_call(const std::shared_ptr<BridgeCall>& call) noexcept override;
@@ -50,8 +47,7 @@ private:
     void cancel_calls() noexcept;
 
     std::shared_ptr<const SyncPluginPackage> package_;
-    SessionDependencies dependencies_;
-    std::shared_ptr<Bridge> bridge_;
+    std::shared_ptr<const SessionDependencies> dependencies_;
     std::shared_ptr<BridgeState> state_;
     Payload payload_;
 };

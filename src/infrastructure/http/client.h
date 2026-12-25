@@ -9,15 +9,19 @@
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_CLIENT_H
 #define YADDNSC_INFRASTRUCTURE_HTTP_CLIENT_H
 
-#include <string>
-
 #include <expected>
+#include <string>
 
 #include "coro/task.hpp"
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/types.h"
 
 namespace http {
+
+/// Stateless one-shot HTTP exchange against an absolute `http://` or `https://`
+/// URL using caller-supplied options without copying them into a temporary client.
+[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange(std::string url, const Request& request,
+                                                                  const Options& options);
 
 /// One-URL-per-request HTTP client.
 ///

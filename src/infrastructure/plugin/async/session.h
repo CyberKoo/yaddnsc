@@ -27,9 +27,9 @@ namespace plugin {
 class AsyncDriverSession final : public DriverSession {
 public:
     AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package, domain::DriverUpdateCommand command,
-                       SessionDependencies dependencies);
+                       std::shared_ptr<const SessionDependencies> dependencies);
     AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package, std::string driver_param_json,
-                       SessionDependencies dependencies);
+                       std::shared_ptr<const SessionDependencies> dependencies);
 
     ~AsyncDriverSession() noexcept override { assert(handle_ == nullptr); }
 
@@ -37,13 +37,9 @@ public:
     void request_cancel() noexcept override;
 
 private:
-    struct Cancellation final : AsyncCancellation {
-        std::atomic<bool> flag{false};
-
-        [[nodiscard]] bool cancelled() const noexcept override { return flag.load(std::memory_order_acquire); }
-    };
-
     using Payload = std::variant<domain::DriverUpdateCommand, std::string>;
+
+    [[nodiscard]] bool is_cancelled() const noexcept { return cancelled_.load(std::memory_order_acquire); }
 
     [[nodiscard]] coro::Task<DriverSessionOutcome> run_update();
     [[nodiscard]] coro::Task<DriverSessionOutcome> run_validation();
@@ -60,8 +56,8 @@ private:
                                    std::optional<std::string_view> fqdn = std::nullopt);
 
     std::shared_ptr<const AsyncPluginPackage> package_;
-    SessionDependencies dependencies_;
-    std::shared_ptr<Cancellation> cancellation_;
+    std::shared_ptr<const SessionDependencies> dependencies_;
+    std::atomic<bool> cancelled_{false};
     std::shared_ptr<AsyncHttpPump> pump_;
     HostAsyncServicesContext services_;
     AsyncStepCommands commands_;

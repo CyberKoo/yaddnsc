@@ -13,6 +13,7 @@
 #include <yaddnsc/util/format.hpp>
 
 #include "coro/cancelled.h"
+#include "domain/config/dns_config.h"
 #include "domain/error/dns_error.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
@@ -61,6 +62,9 @@ DotResolver::DotResolver(std::string host, const std::uint16_t port, EndpointOpt
     }
     options_.tls.alpn_proto.assign(ALPN_DOT.begin(), ALPN_DOT.end());
     options_.tls = net::resolve_sni(std::move(options_.tls), host_);
+    if (!options_.resolve) {
+        options_.resolve = make_bootstrap_resolver({}, options_.policy);
+    }
 }
 
 DotResolver::~DotResolver() {
@@ -80,7 +84,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
             close_requested_ = false;
             drop_stream();
         }
-        auto query_bytes = try_build_padded_query(host, Util::type_to_record_type(kind));
+        auto query_bytes = build_padded_query(host, Util::type_to_record_type(kind));
         if (!query_bytes) {
             co_return std::unexpected(std::move(query_bytes.error()));
         }
@@ -116,9 +120,6 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
         }
         SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), response->size(), host);
         co_return std::move(*response);
-    } catch (const coro::Cancelled&) {
-        drop_stream();
-        throw;
     } catch (...) {
         drop_stream();
         throw;
@@ -132,9 +133,7 @@ coro::Task<std::expected<void, domain::DnsErrorInfo>> DotResolver::ensure_stream
     if (stream_) {
         co_return {};
     }
-    auto resolved = options_.resolve
-                        ? co_await options_.resolve(host_, std::nullopt)
-                        : co_await bootstrap_resolve(host_, std::nullopt, options_.bootstrap_dns, options_.policy);
+    auto resolved = co_await options_.resolve(host_, std::nullopt);
     if (!resolved) {
         co_return std::unexpected(domain::DnsErrorInfo{
             domain::DnsError::CONNECTION,

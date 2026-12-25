@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "application/ports/resolver.h"
 #include "coro/task.hpp"
 #include "domain/config/dns_config.h"
 #include "domain/error/dns_error_info.h"
@@ -50,12 +51,12 @@ namespace dns {
 /// socket per query — while the dispatcher itself changes nothing after
 /// construction. Encrypted backends wait for admission before their attempt
 /// starts; caller cancellation bounds that wait. Internal defects propagate.
-class Dispatcher {
+class Dispatcher final : public app::ResolverPort {
 public:
     explicit Dispatcher(std::vector<std::unique_ptr<Resolver>> resolvers,
                         domain::ResolverStrategy strategy = domain::ResolverStrategy::CONCURRENT, Policy policy = {});
 
-    ~Dispatcher();
+    ~Dispatcher() override;
 
     Dispatcher(const Dispatcher&) = delete;
     Dispatcher& operator=(const Dispatcher&) = delete;
@@ -69,7 +70,7 @@ public:
     /// CONNECTION/RETRY backends they collected; zero disables that round.
     /// Attempt `n` waits `Policy::retry_backoff * n` before retrying.
     [[nodiscard]] coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> resolve(
-        std::string host, domain::RecordKind kind);
+        std::string host, domain::RecordKind kind) override;
 
     /// Backend count.
     [[nodiscard]] std::size_t size() const noexcept { return resolvers_.size(); }

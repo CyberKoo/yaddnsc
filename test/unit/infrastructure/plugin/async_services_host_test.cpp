@@ -7,8 +7,8 @@
 // an operation id the host never handed out. These cases drive the table
 // through its ABI entry points, the way a plugin would.
 //
-// The cycle's cancellation state is a plugin::AsyncCancellation: the services
-// table only ever asks it whether the cycle was cancelled.
+// The cycle's cancellation state is an atomic boolean latch: the services
+// table only ever asks whether the cycle was cancelled.
 //
 
 #include <atomic>
@@ -57,16 +57,6 @@ public:
     }
 };
 
-/// The cycle's cancellation latch, as the async services table sees it.
-class FakeAsyncCancellation final : public plugin::AsyncCancellation {
-public:
-    [[nodiscard]] bool cancelled() const noexcept override { return cancelled_.load(std::memory_order_acquire); }
-
-    void cancel() noexcept { cancelled_.store(true, std::memory_order_release); }
-
-    std::atomic<bool> cancelled_{false};
-};
-
 yaddnsc_http_request make_request() {
     yaddnsc_http_request request{};
     request.struct_size = static_cast<uint32_t>(sizeof(request));
@@ -88,14 +78,12 @@ std::string message_of(const yaddnsc_error& error) {
 
 struct AsyncServicesFixture {
     RecordingLogger logger;
-    std::shared_ptr<FakeAsyncCancellation> cancellation = std::make_shared<FakeAsyncCancellation>();
-    plugin::HostAsyncServicesContext context{logger, cancellation};
+    std::atomic<bool> cancelled{false};
+    plugin::HostAsyncServicesContext context{logger, cancelled};
     plugin::AsyncStepCommands commands;
+    std::optional<plugin::HostAsyncServicesContext::StepScope> scope;
 
-    AsyncServicesFixture() {
-        context.set_phase(plugin::HostAsyncServicesContext::Phase::BEGIN);
-        context.set_commands(&commands);
-    }
+    AsyncServicesFixture() { scope.emplace(context, plugin::HostAsyncServicesContext::Phase::BEGIN, &commands); }
 
     [[nodiscard]] yaddnsc_status start(const yaddnsc_http_request& request, uint64_t* op_id,
                                        yaddnsc_error* error) const {
@@ -186,7 +174,7 @@ TEST(AsyncServicesHost, IsCancelledFollowsTheCancellationLatch) {
     AsyncServicesFixture fixture;
 
     EXPECT_EQ(fixture.context.services().is_cancelled(fixture.context.services().context), 0);
-    fixture.cancellation->cancel();
+    fixture.cancelled.store(true, std::memory_order_release);
     EXPECT_EQ(fixture.context.services().is_cancelled(fixture.context.services().context), 1);
 }
 
@@ -204,7 +192,7 @@ TEST(AsyncServicesHost, HttpStartRejectsANullOpId) {
 
 TEST(AsyncServicesHost, HttpStartRejectsAMissingCommandSink) {
     AsyncServicesFixture fixture;
-    fixture.context.clear_commands();
+    fixture.scope.reset();
     auto request = make_request();
     yaddnsc_error error = make_error();
     uint64_t op_id = 0;
@@ -216,7 +204,8 @@ TEST(AsyncServicesHost, HttpStartRejectsAMissingCommandSink) {
 
 TEST(AsyncServicesHost, HttpStartRejectsACallOutsideAStep) {
     AsyncServicesFixture fixture;
-    fixture.context.set_phase(plugin::HostAsyncServicesContext::Phase::VALIDATE);
+    fixture.scope.reset();
+    fixture.scope.emplace(fixture.context, plugin::HostAsyncServicesContext::Phase::VALIDATE, &fixture.commands);
     auto request = make_request();
     yaddnsc_error error = make_error();
     uint64_t op_id = 0;
@@ -275,7 +264,7 @@ TEST(AsyncServicesHost, HttpStartRejectsAMalformedRequest) {
 
 TEST(AsyncServicesHost, HttpStartRejectsACancelledCycle) {
     AsyncServicesFixture fixture;
-    fixture.cancellation->cancel();
+    fixture.cancelled.store(true, std::memory_order_release);
     auto request = make_request();
     yaddnsc_error error = make_error();
     uint64_t op_id = 0;
@@ -341,7 +330,7 @@ TEST(AsyncServicesHost, HttpStartCopiesTheRequest) {
 
 TEST(AsyncServicesHost, HttpCancelRejectsAMissingCommandSink) {
     AsyncServicesFixture fixture;
-    fixture.context.clear_commands();
+    fixture.scope.reset();
     yaddnsc_error error = make_error();
 
     EXPECT_EQ(fixture.cancel(1, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
@@ -350,7 +339,8 @@ TEST(AsyncServicesHost, HttpCancelRejectsAMissingCommandSink) {
 
 TEST(AsyncServicesHost, HttpCancelRejectsACallOutsideAStep) {
     AsyncServicesFixture fixture;
-    fixture.context.set_phase(plugin::HostAsyncServicesContext::Phase::VALIDATE);
+    fixture.scope.reset();
+    fixture.scope.emplace(fixture.context, plugin::HostAsyncServicesContext::Phase::VALIDATE, &fixture.commands);
     yaddnsc_error error = make_error();
 
     EXPECT_EQ(fixture.cancel(1, &error), YADDNSC_STATUS_INVALID_ARGUMENT);

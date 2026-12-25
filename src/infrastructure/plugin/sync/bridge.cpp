@@ -33,13 +33,6 @@ namespace plugin {
 BridgeCall::BridgeCall(std::string url, http::Request request, std::shared_ptr<BridgeSession> session)
     : session_(std::move(session)), url_(std::move(url)), request_(std::move(request)) {}
 
-void BridgeCall::cancel_on_loop() noexcept {
-    cancelled_.store(true, std::memory_order_release);
-    if (live_scope_ != nullptr) {
-        live_scope_->cancel();
-    }
-}
-
 namespace {
 
 /// Fulfils a bridge promise exactly once, on every path.
@@ -108,27 +101,17 @@ coro::Task<void> serve_exchange(std::shared_ptr<const BridgeState> state, std::s
         }
         const auto remaining = fulfil.call->worker_deadline_ - steady_now;
         const auto loop_deadline = loop_now + remaining;
-        // The exchange runs in the call's own cancel scope, published as
-        // live_scope_: a workflow abandon (Bridge::cancel) cancels the in-flight
-        // exchange itself, not just the worker's wait on it.
-        auto scoped = co_await coro::with_cancel_scope(
+        // The exchange runs in the call's own cancel scope, bound through
+        // cancel_slot_: a workflow abandon (Bridge::cancel) cancels the
+        // in-flight exchange itself, not just the worker's wait on it.
+        auto scoped = co_await fulfil.call->cancel_slot_.run(
             [&state, &fulfil, loop_deadline](
                 coro::CancelScope& call_scope) -> coro::Task<std::expected<http::Response, DriverHttpError>> {
-                fulfil.call->live_scope_ = &call_scope;
-                struct ScopeBorrow {
-                    coro::CancelScope*& slot;
-                    ~ScopeBorrow() noexcept { slot = nullptr; }
-                };
-                // Clear on body unwind, before run_scoped destroys its scope
-                // and before the outer continuation can be resumed later.
-                const ScopeBorrow borrow{fulfil.call->live_scope_};
-                // Cancellation can land after the entry check but before this
-                // scope is published. Its earlier inbox lookup then saw null.
-                if (fulfil.call->is_cancelled() || (fulfil.call->session_ && fulfil.call->session_->cancelled())) {
+                if (fulfil.call->session_ && fulfil.call->session_->cancelled()) {
                     call_scope.cancel();
                 }
                 call_scope.throw_if_cancelled();
-                co_return co_await execute_driver_http(state->options, loop_deadline, fulfil.call->url_,
+                co_return co_await execute_driver_http(*state->options, loop_deadline, fulfil.call->url_,
                                                        fulfil.call->request_);
             });
         if (scoped.cancelled) {
@@ -144,68 +127,62 @@ coro::Task<void> serve_exchange(std::shared_ptr<const BridgeState> state, std::s
             result = std::unexpected(BridgeError{error.status, std::move(error.message), error.retry_after_seconds});
         }
     } catch (const coro::Cancelled&) {
-        fulfil.call->live_scope_ = nullptr;
         fulfil.call->mark_cancelled();
         result = std::unexpected(BridgeError{YADDNSC_STATUS_CANCELLED, "the request was cancelled"});
     } catch (...) {
-        // Preserve host defects for the cycle's result/root error boundary.
-        if (!fulfil.call->session_) {
-            fulfil.set(std::unexpected(BridgeError{YADDNSC_STATUS_INTERNAL_ERROR, {}}));
-            throw;  // direct Bridge users retain their group's defect boundary
-        }
+        // Preserve host defects for the owning session's result/root error boundary.
         result = std::unexpected(BridgeError{
             YADDNSC_STATUS_INTERNAL_ERROR, "the request failed due to an internal error", 0, std::current_exception()});
     }
-    fulfil.call->live_scope_ = nullptr;
     fulfil.set(std::move(result));
     co_return;
 }
 
 }  // namespace detail
 
-Bridge::Bridge(coro::LoopPoster poster, coro::NurseryToken nursery, http::Options options,
+Bridge::Bridge(coro::LoopPoster poster, std::shared_ptr<const http::Options> options,
                std::chrono::milliseconds wait_budget)
-    : poster_(poster), nursery_lifetime_(std::move(nursery)),
+    : poster_(poster),
       state_(std::make_shared<const detail::BridgeState>(detail::BridgeState{std::move(options), wait_budget})) {}
+
+Bridge::Bridge(coro::LoopPoster poster, http::Options options, std::chrono::milliseconds wait_budget)
+    : Bridge(poster, std::make_shared<const http::Options>(std::move(options)), wait_budget) {}
 
 Bridge::~Bridge() = default;
 
 // A worker retains its own lease independently of the caller and posted children.
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 std::expected<http::Response, BridgeError> Bridge::exchange(std::shared_ptr<BridgeCall> call) {
+    if (call == nullptr || call->session_ == nullptr) {
+        return std::unexpected(
+            BridgeError{YADDNSC_STATUS_INVALID_ARGUMENT, "bridge exchange requires a call with an active session"});
+    }
     // Read every member before the post: from here on the exchange touches only
     // its own locals and the shared state, so the Bridge may be destroyed while
     // the worker is still blocked on an abandoned call.
     const coro::LoopPoster poster = poster_;
-    const auto lifetime = nursery_lifetime_;
     const std::shared_ptr<const detail::BridgeState> state = state_;
     auto future = call->promise_.get_future();
     call->worker_deadline_ = std::chrono::steady_clock::now() + state->wait_budget;
 
     try {
-        // spawn_discard: the group lives for the whole daemon, so a completed
-        // exchange must leave the bookkeeping at once instead of accumulating
-        // its frame and slot until shutdown.
-        poster.post([lifetime, state, call] {
+        // spawn_discard: the session nursery owns every exchange child through
+        // retirement; discarding the handle avoids accumulating retired frames.
+        poster.post([state, call] {
             // Admission happens on the loop, where scope closure and posting
             // cannot race. The shared token survives the group it refers to.
-            const auto owner = call->session_ ? call->session_->admission_token() : lifetime;
+            const auto owner = call->session_->admission_token();
             auto* group = owner.get();
-            if (group == nullptr || group->scope().cancelled() || call->is_cancelled() ||
-                (call->session_ && call->session_->cancelled())) {
+            if (group == nullptr || group->scope().cancelled() || call->is_cancelled() || call->session_->cancelled()) {
                 call->mark_cancelled();
                 call->promise_.set_value(std::unexpected(BridgeError{YADDNSC_STATUS_CANCELLED, {}}));
                 return;
             }
             try {
-                if (call->session_) {
-                    call->session_->register_call(call);
-                }
+                call->session_->register_call(call);
                 group->spawn_discard(detail::serve_exchange(state, call));
             } catch (...) {
-                if (call->session_) {
-                    call->session_->unregister_call(call);
-                }
+                call->session_->unregister_call(call);
                 // Starting a child may allocate; dispatch failure is a request
                 // failure, not an exception escaping the loop callback.
                 call->promise_.set_value(

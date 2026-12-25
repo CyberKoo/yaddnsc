@@ -32,6 +32,7 @@ public:
         bool idle{true};
     };
 
+    AsyncHttpPump(std::shared_ptr<const http::Options> options, std::chrono::milliseconds budget);
     AsyncHttpPump(http::Options options, std::chrono::milliseconds budget);
     ~AsyncHttpPump();
 

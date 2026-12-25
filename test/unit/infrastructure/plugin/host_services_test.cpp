@@ -214,18 +214,7 @@ template<typename Mutate>
 /// borrows it, and every case here returns before an exchange could be
 /// posted, so its closed group is never observed.
 [[nodiscard]] std::unique_ptr<plugin::Bridge> make_closed_bridge(coro::Loop& loop) {
-    std::unique_ptr<plugin::Bridge> bridge;
-    auto root = [&]() -> coro::Task<void> {
-        co_await coro::with_nursery(
-            [&](coro::Nursery& group) -> coro::Task<void> {
-                bridge = std::make_unique<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                          http::Options{}, std::chrono::seconds{1});
-                co_return;
-            },
-            coro::NurseryPolicy::SUPERVISOR);
-    };
-    coro::run(loop, root());
-    return bridge;
+    return std::make_unique<plugin::Bridge>(coro::loop_poster(loop), http::Options{}, std::chrono::seconds{1});
 }
 
 /// Recording logger that can also fail, so the C-frame firewall around

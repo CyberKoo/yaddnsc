@@ -17,6 +17,7 @@
 #include "infrastructure/plugin/detail/session_dependencies.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/plugin_package.h"
+#include "infrastructure/plugin/sync/bridge.h"
 #include "support/fmt.hpp"
 
 namespace plugin {
@@ -41,12 +42,14 @@ DriverGateway::DriverGateway(const DriverCatalog& catalog, const logging::Extern
 
 DriverGateway::DriverGateway(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
                              const coro::LoopPoster poster, coro::NurseryToken cycle_nursery, Options options)
-    : catalog_(catalog), logger_(logger), poster_(poster), cycle_nursery_(std::move(cycle_nursery)),
-      options_(std::move(options)) {}
-
-SessionDependencies DriverGateway::dependencies() const {
-    return {logger_, poster_, cycle_nursery_, options_.http, options_.exchange_budget};
+    : catalog_(catalog), cycle_nursery_(std::move(cycle_nursery)) {
+    auto shared_http = std::make_shared<const http::Options>(std::move(options.http));
+    auto shared_bridge = std::make_shared<Bridge>(poster, shared_http, options.exchange_budget);
+    dependencies_ = std::make_shared<const SessionDependencies>(
+        SessionDependencies{logger, poster, std::move(shared_http), options.exchange_budget, std::move(shared_bridge)});
 }
+
+DriverGateway::~DriverGateway() noexcept = default;
 
 coro::Task<std::expected<void, domain::DriverError>> DriverGateway::update(std::string driver_name,
                                                                            domain::DriverUpdateCommand command) {
@@ -60,7 +63,7 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::update(std::
     }
 
     const std::string fqdn = command.fqdn;
-    auto session = package->create_update_session(std::move(command), dependencies());
+    auto session = package->create_update_session(std::move(command), dependencies_);
     auto& scope = co_await coro::current_scope();
     plugin::CycleRunner runner{scope, std::move(session), cycle_nursery_};
     co_await runner.wait_ready();
@@ -95,7 +98,7 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::validate_con
             0});
     }
 
-    auto session = package->create_validation_session(std::move(driver_param_json), dependencies());
+    auto session = package->create_validation_session(std::move(driver_param_json), dependencies_);
     auto& scope = co_await coro::current_scope();
     plugin::CycleRunner runner{scope, std::move(session), cycle_nursery_};
     co_await runner.wait_ready();

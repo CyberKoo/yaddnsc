@@ -62,6 +62,23 @@ public:
 private:
     enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, CLOSING, FAILED };
 
+    /// Tracks an active handshake or stream operation so `close()` defers
+    /// teardown until every in-flight operation unwinds.
+    class ActiveOpGuard {
+    public:
+        explicit ActiveOpGuard(OpenSslQuicConnection& connection) noexcept : self_(connection) { ++self_.active_ops_; }
+
+        ~ActiveOpGuard() noexcept { self_.finish_operation(); }
+
+        ActiveOpGuard(const ActiveOpGuard&) = delete;
+        ActiveOpGuard& operator=(const ActiveOpGuard&) = delete;
+        ActiveOpGuard(ActiveOpGuard&&) = delete;
+        ActiveOpGuard& operator=(ActiveOpGuard&&) = delete;
+
+    private:
+        OpenSslQuicConnection& self_;
+    };
+
     [[nodiscard]] std::expected<void, IoError> open_and_prepare();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_for_io();

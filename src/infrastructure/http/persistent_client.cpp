@@ -59,7 +59,25 @@ PersistentClient::PersistentClient(CreateKey, Origin origin, Options options)
 
 PersistentClient::~PersistentClient() = default;
 
+coro::Task<std::expected<Response, Error>> PersistentClient::Lease::exchange(std::string target,
+                                                                             const Request& request) {
+    co_return co_await client_->exchange_impl(std::move(target), request, /*session_locked=*/true);
+}
+
+coro::Task<std::expected<PersistentClient::Lease, Error>> PersistentClient::acquire() {
+    auto guard = co_await session_.admit();
+    if (!guard) {
+        co_return std::unexpected(std::move(guard.error()));
+    }
+    co_return Lease{this, std::move(*guard)};
+}
+
 coro::Task<std::expected<Response, Error>> PersistentClient::exchange(std::string target, const Request& request) {
+    co_return co_await exchange_impl(std::move(target), request, /*session_locked=*/false);
+}
+
+coro::Task<std::expected<Response, Error>> PersistentClient::exchange_impl(std::string target, const Request& request,
+                                                                           const bool session_locked) {
     if (auto valid = validate_request(request); !valid) {
         co_return std::unexpected(std::move(valid.error()));
     }
@@ -80,14 +98,16 @@ coro::Task<std::expected<Response, Error>> PersistentClient::exchange(std::strin
                 Error{ErrorCode::INVALID_URL,
                       fmt::format(R"(URL origin does not match persistent client: "{}")", redacted_url(target))});
         }
-        co_return co_await detail::exchange_redirects(std::move(*parsed), request, session_.options(), &session_);
+        co_return co_await detail::exchange_redirects(std::move(*parsed), request, session_.options(), &session_,
+                                                      session_locked);
     }
 
     auto resolved = Uri::parse(make_absolute_url(session_.scheme(), session_.host(), session_.port(), target));
     if (!resolved) {
         co_return std::unexpected(Error{ErrorCode::INVALID_URL, "invalid request URL"});
     }
-    co_return co_await detail::exchange_redirects(std::move(*resolved), request, session_.options(), &session_);
+    co_return co_await detail::exchange_redirects(std::move(*resolved), request, session_.options(), &session_,
+                                                  session_locked);
 }
 
 void PersistentClient::close() noexcept {

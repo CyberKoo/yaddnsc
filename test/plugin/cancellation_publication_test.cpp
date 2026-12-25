@@ -82,8 +82,8 @@ TEST(PluginCancellationPublication, CancelDuringRequestCopy_LoopRejectsLateAdmis
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
-            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                           http::Options{}, std::chrono::seconds{5});
+            auto bridge =
+                std::make_shared<plugin::Bridge>(coro::loop_poster(loop), http::Options{}, std::chrono::seconds{5});
             {
                 auto worker = coro::offload_joined([&] {
                     plugin::HostServicesContext context{*bridge, logger, session};
@@ -124,8 +124,8 @@ TEST(PluginAllocationFailure, PostAllocationFailure_ReportsWorkerDefectWithoutRe
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
-            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                           http::Options{}, std::chrono::seconds{5});
+            auto bridge =
+                std::make_shared<plugin::Bridge>(coro::loop_poster(loop), http::Options{}, std::chrono::seconds{5});
             auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{}, session);
             const std::weak_ptr<plugin::BridgeCall> weak = call;
             auto response = co_await coro::offload_joined([bridge, call = std::move(call)] {
@@ -155,8 +155,8 @@ TEST(PluginAllocationFailure, LoopAdmissionAllocationFailure_CompletesPromiseAnd
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
-            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
-                                                           http::Options{}, std::chrono::seconds{5});
+            auto bridge =
+                std::make_shared<plugin::Bridge>(coro::loop_poster(loop), http::Options{}, std::chrono::seconds{5});
             auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{}, session);
             const std::weak_ptr<plugin::BridgeCall> weak = call;
             const auto response = co_await coro::offload_joined([&loop, bridge, call = std::move(call)] {
