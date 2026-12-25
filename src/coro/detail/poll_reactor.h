@@ -57,6 +57,8 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return fds_.empty(); }
 
+    [[nodiscard]] bool has_user_fds() const noexcept { return fds_.size() > 1; }
+
     [[nodiscard]] bool table_changed() const noexcept { return poll_revision_ != fds_revision_; }
 
     [[nodiscard]] int poll_error() const noexcept { return poll_error_; }

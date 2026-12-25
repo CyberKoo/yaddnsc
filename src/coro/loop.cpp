@@ -212,6 +212,16 @@ void Loop::run() {
             scheduler_.reap();
             continue;
         }
+        // A coroutine that just ran may have produced loopback socket or pipe
+        // readiness without modifying the fd table. Probe non-blockingly before
+        // poll_timeout_ms() advances a virtual clock past already-ready I/O.
+        if (frames_since_poll_ > 0 && reactor_->has_user_fds() && !timers_.empty()) {
+            frames_since_poll_ = 0;
+            reactor_->poll_once(0);
+            if (scheduler_.has_ready() || !inbox_.empty_relaxed()) {
+                continue;
+            }
+        }
         reactor_->poll_once(poll_timeout_ms());
     }
     tracer_.run_finished();
