@@ -254,11 +254,20 @@ public:
         EXPECT_EQ(SSL_set_blocking_mode(listener_.get(), 0), 1);
         EXPECT_EQ(SSL_listen(listener_.get()), 1);
 
+        int wake_fds[2]{-1, -1};
+        EXPECT_EQ(::pipe(wake_fds), 0);
+        wake_read_.reset(wake_fds[0]);
+        wake_write_.reset(wake_fds[1]);
+
         thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
     }
 
     ~LoopbackDoqServer() {
         thread_.request_stop();
+        if (wake_write_) {
+            const char byte = 1;
+            [[maybe_unused]] const auto wrote = ::write(wake_write_.get(), &byte, 1);
+        }
         if (thread_.joinable()) {
             thread_.join();
         }
@@ -266,6 +275,8 @@ public:
         listener_.reset();
         ctx_.reset();
         fd_.reset();
+        wake_read_.reset();
+        wake_write_.reset();
     }
 
     [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
@@ -295,8 +306,27 @@ private:
         int completed_peer_actions = 0;
         int waiting_siblings = 0;
         while (!stop.stop_requested()) {
-            pollfd pfd{.fd = fd_.get(), .events = POLLIN, .revents = 0};
-            (void) ::poll(&pfd, 1, 10);
+            int timeout_ms = -1;
+            for (const auto& active : conns) {
+                timeval tv{};
+                int is_infinite = 1;
+                if (SSL_get_event_timeout(active.conn.get(), &tv, &is_infinite) == 1 && is_infinite == 0) {
+                    const long long ms = static_cast<long long>(tv.tv_sec) * 1000LL +
+                                         (static_cast<long long>(tv.tv_usec) + 999LL) / 1000LL;
+                    const int clamped = ms <= 0 ? 0 : static_cast<int>(std::min<long long>(ms, 1000));
+                    if (timeout_ms < 0 || clamped < timeout_ms) {
+                        timeout_ms = clamped;
+                    }
+                }
+            }
+            std::array<pollfd, 2> pfds{{
+                {.fd = fd_.get(), .events = POLLIN, .revents = 0},
+                {.fd = wake_read_.get(), .events = POLLIN, .revents = 0},
+            }};
+            (void) ::poll(pfds.data(), pfds.size(), timeout_ms);
+            if (stop.stop_requested()) {
+                break;
+            }
 
             SSL_handle_events(listener_.get());
             while (SSL* raw_conn = SSL_accept_connection(listener_.get(), SSL_ACCEPT_CONNECTION_NO_BLOCK)) {
@@ -467,6 +497,8 @@ private:
     std::array<std::uint8_t, 4> answer_ip_;
     ActionHook action_hook_;
     Utils::UniqueFd fd_;
+    Utils::UniqueFd wake_read_;
+    Utils::UniqueFd wake_write_;
     std::uint16_t port_{0};
     SslCtxPtr ctx_;
     SslPtr listener_;
@@ -559,10 +591,12 @@ TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
     options.resolve = loopback_resolver();
     dns::DoqResolver resolver("127.0.0.1", silent_port, std::move(options));
 
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto result = coro::run(loop, resolver.query("timeout.example", domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::RETRY);
+    EXPECT_EQ(clock.now(), coro::TimePoint{options.policy.connect_budget});
 }
 
 TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {

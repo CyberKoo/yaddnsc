@@ -185,6 +185,15 @@ T run_task(coro::Task<T> task) {
     return coro::run(loop, std::move(task));
 }
 
+/// Run a task to completion on a fresh loop with a ManualClock so timeout tests
+/// advance virtual time without depending on wall clock.
+template<typename T>
+T run_manual_task(coro::Task<T> task) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    return coro::run(loop, std::move(task));
+}
+
 // ---------------------------------------------------------------------------
 // runtime fd-wait checkpoint
 // ---------------------------------------------------------------------------
@@ -226,7 +235,7 @@ TEST(FdWait, wait_readable_NoData_IsCancelledByScopeTimeout) {
         timed_out = outcome.timed_out;
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
     EXPECT_TRUE(cancelled);
     EXPECT_TRUE(timed_out);
 }
@@ -374,7 +383,7 @@ TEST(TcpStream, read_some_ScopeTimesOut_ReportsCancelledAndTimedOut) {
         timed_out = outcome.timed_out;
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
     EXPECT_TRUE(timed_out);
     EXPECT_FALSE(error.has_value());  // cancellation bypasses the recoverable error channel
     // A cancelled wait leaves the connection usable.
@@ -582,7 +591,7 @@ TEST(UdpSocket, recv_from_ScopeTimesOut_ReportsCancelled) {
         timed_out = outcome.timed_out;
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
     EXPECT_TRUE(timed_out);
     EXPECT_FALSE(error.has_value());  // cancellation bypasses the recoverable error channel
 }
@@ -590,7 +599,8 @@ TEST(UdpSocket, recv_from_ScopeTimesOut_ReportsCancelled) {
 TEST(FdWait, ReusedAfterCancellationAndReadiness_DoesNotRetainRegistrationState) {
     auto pair = SocketPair::create();
     ASSERT_TRUE(pair);
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     auto root = [&]() -> coro::Task<void> {
         const auto readable = coro::wait_readable(pair->first());
         auto timeout = co_await coro::with_timeout(1ms, [&]() -> coro::Task<void> {

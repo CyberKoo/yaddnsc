@@ -160,7 +160,8 @@ TEST(Offload, offload_AbandonedWhileRunning_JobStillFinishes) {
 }
 
 TEST(Offload, offload_AbandonedWhileQueued_DropsJob) {
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     loop.set_offload_workers(1);
     std::atomic<bool> blocker_started{false};
     std::atomic<bool> release{false};
@@ -170,13 +171,12 @@ TEST(Offload, offload_AbandonedWhileQueued_DropsJob) {
     auto blocker = [&]() -> coro::Task<void> {
         co_await coro::offload([&]() {
             blocker_started.store(true);
-            while (!release.load()) {
-                std::this_thread::sleep_for(1ms);
-            }
+            release.wait(false);
         });
         co_return;
     };
     auto second = [&]() -> coro::Task<void> {
+        const ReleaseOnExit unblock{release};
         // The only worker must be busy with the blocker first, otherwise the
         // second job is admitted and runs instead of being abandoned in the
         // queue. The blocker holds the worker until released below, so the
@@ -194,7 +194,7 @@ TEST(Offload, offload_AbandonedWhileQueued_DropsJob) {
             co_return;
         });
         EXPECT_TRUE(outcome.timed_out);
-        release.store(true);
+        unblock.release();
         co_return;
     };
     auto task = [&]() -> coro::Task<void> {
@@ -219,13 +219,23 @@ TEST(Offload, offload_MoreJobsThanWorkers_BoundsConcurrency) {
     std::atomic<int> active{0};
     std::atomic<int> peak{0};
     std::atomic<int> completed{0};
+    std::atomic<int> arrived{0};
+    std::atomic<bool> release_first_wave{false};
 
-    auto job = [&active, &peak, &completed]() {
+    auto job = [&active, &peak, &completed, &arrived, &release_first_wave]() {
         const int current = active.fetch_add(1) + 1;
         int seen = peak.load();
         while (current > seen && !peak.compare_exchange_weak(seen, current)) {
         }
-        std::this_thread::sleep_for(20ms);
+        // Hold the first two workers at a deterministic rendezvous so peak
+        // concurrency reaches the worker cap without relying on wall-clock sleep.
+        const int order = arrived.fetch_add(1) + 1;
+        if (order == 1) {
+            release_first_wave.wait(false);
+        } else if (order == 2) {
+            release_first_wave.store(true);
+            release_first_wave.notify_all();
+        }
         active.fetch_sub(1);
         completed.fetch_add(1);
     };
@@ -242,7 +252,7 @@ TEST(Offload, offload_MoreJobsThanWorkers_BoundsConcurrency) {
 
     coro::run(loop, task());
     EXPECT_EQ(completed.load(), 6);
-    EXPECT_LE(peak.load(), 2);
+    EXPECT_EQ(peak.load(), 2);
 }
 
 TEST(Offload, offload_DeferredTemporaryCallable_OwnsCallableBeforeStarting) {
@@ -356,9 +366,14 @@ TEST(Offload, Joined_CooperativeWorkerReceivesStopAndIsJoined) {
 
     auto worker = [&]() -> coro::Task<void> {
         co_await coro::offload_joined([&](const std::stop_token& token) {
+            std::atomic<bool> wake{false};
+            const std::stop_callback on_stop(token, [&] {
+                wake.store(true);
+                wake.notify_one();
+            });
             started.store(true);
-            while (!token.stop_requested()) {
-                std::this_thread::sleep_for(1ms);
+            if (!token.stop_requested()) {
+                wake.wait(false);
             }
             stopped.store(true);
         });
@@ -395,7 +410,8 @@ TEST(Offload, Joined_AlreadyCancelled_DoesNotStartCallable) {
 }
 
 TEST(Offload, Joined_AdmissionCancellation_SkipsWorkWithoutWaitingForBusyWorker) {
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     loop.set_offload_workers(1);
     std::atomic<bool> blocker_started{false};
     std::atomic<bool> blocker_finished{false};
@@ -407,14 +423,13 @@ TEST(Offload, Joined_AdmissionCancellation_SkipsWorkWithoutWaitingForBusyWorker)
             // Hold the only worker until the joined job's admission deadline
             // below has fired; a fixed sleep would reopen a race between the
             // deadline and the blocker's remaining runtime on a slow machine.
-            while (!release.load()) {
-                std::this_thread::sleep_for(1ms);
-            }
+            release.wait(false);
             blocker_finished.store(true);
         });
     };
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            const ReleaseOnExit unblock{release};
             group.spawn(blocker());
             while (!blocker_started.load()) {
                 co_await coro::checkpoint();
@@ -423,7 +438,7 @@ TEST(Offload, Joined_AdmissionCancellation_SkipsWorkWithoutWaitingForBusyWorker)
                 10ms, [&]() -> coro::Task<void> { co_await coro::offload_joined([&] { ran = true; }); });
             EXPECT_TRUE(outcome.timed_out);
             EXPECT_FALSE(blocker_finished.load());
-            release.store(true);
+            unblock.release();
         });
     };
     coro::run(loop, root());
@@ -523,7 +538,8 @@ TEST(Offload, LvalueQualifiedCallable_IsInvokedAsAnOwnedLvalue) {
 }
 
 TEST(Offload, Admission_RepeatedCancellation_ReleasesCapturesBeforeWorkerFinishes) {
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     loop.set_offload_workers(1);
     std::atomic<bool> started{false};
     std::atomic<bool> release{false};
@@ -537,6 +553,7 @@ TEST(Offload, Admission_RepeatedCancellation_ReleasesCapturesBeforeWorkerFinishe
     };
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            const ReleaseOnExit unblock{release};
             group.spawn(blocker());
             while (!started.load()) {
                 co_await coro::checkpoint();
@@ -550,8 +567,7 @@ TEST(Offload, Admission_RepeatedCancellation_ReleasesCapturesBeforeWorkerFinishe
                 EXPECT_TRUE(outcome.timed_out);
                 EXPECT_TRUE(weak.expired());
             }
-            release.store(true);
-            release.notify_one();
+            unblock.release();
         });
     };
     coro::run(loop, root());

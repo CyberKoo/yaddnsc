@@ -287,6 +287,13 @@ public:
             listener_.reset();
             return;
         }
+        int wake_fds[2]{-1, -1};
+        if (::pipe(wake_fds) != 0) {
+            listener_.reset();
+            return;
+        }
+        wake_read_.reset(wake_fds[0]);
+        wake_write_.reset(wake_fds[1]);
         thread_ = std::jthread([this] { serve(); });
     }
 
@@ -295,12 +302,19 @@ public:
     /// Teardown is independent of protocol completion, including partial/no input.
     void stop() {
         if (!stop_.exchange(true)) {
+            stop_.notify_all();
+            if (wake_write_) {
+                const char byte = 1;
+                [[maybe_unused]] const auto wrote = ::write(wake_write_.get(), &byte, 1);
+            }
             wake_accept();
         }
         if (thread_.joinable()) {
             thread_.join();
         }
     }
+
+    void wait_reset() const noexcept { reset_done_.wait(false); }
 
     [[nodiscard]] int accepted() const noexcept { return accepted_.load(); }
 
@@ -325,60 +339,74 @@ public:
     }
 
 private:
+    [[nodiscard]] bool wait_readable_or_stop(const int fd) const noexcept {
+        std::array<pollfd, 2> fds{{
+            {fd, POLLIN, 0},
+            {wake_read_.get(), POLLIN, 0},
+        }};
+        for (;;) {
+            if (stop_.load()) {
+                return false;
+            }
+            const int ready = ::poll(fds.data(), fds.size(), -1);
+            if (ready < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                return false;
+            }
+            if (stop_.load() || (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                return false;
+            }
+            if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                return true;
+            }
+        }
+    }
+
     void serve() {
         while (!stop_.load()) {
             const int raw = ::accept(listener_.get(), nullptr, nullptr);
             if (raw < 0) {
                 continue;
             }
-            const Utils::UniqueFd connection{raw};
+            Utils::UniqueFd connection{raw};
             if (stop_.load()) {
                 return;
             }
             ++accepted_;
             if (mode_ == Mode::RESET) {
                 // Abort only after the client's first byte lands, so the reset
-                // never races the connect itself. Wait without a total budget:
-                // a loaded runner may take arbitrarily long to schedule the
-                // client's write, and stop_ still bounds the wait at teardown.
-                for (;;) {
-                    pollfd descriptor{connection.get(), POLLIN, 0};
-                    if (::poll(&descriptor, 1, 50) > 0) {
-                        break;
-                    }
-                    if (stop_.load()) {
-                        return;
-                    }
+                // never races the connect itself.
+                if (!wait_readable_or_stop(connection.get())) {
+                    return;
                 }
                 std::array<char, 64> chunk{};
                 (void) ::recv(connection.get(), chunk.data(), chunk.size(), MSG_DONTWAIT);
                 const struct linger abort_linger{.l_onoff = 1, .l_linger = 0};
                 ::setsockopt(connection.get(), SOL_SOCKET, SO_LINGER, &abort_linger, sizeof(abort_linger));
-                continue;  // UniqueFd closes the connection, which aborts it
+                connection.reset();
+                reset_done_.store(true);
+                reset_done_.notify_all();
+                continue;
             }
             if (mode_ == Mode::CAPTURE || mode_ == Mode::CAPTURE_HOLD) {
                 if (capture(connection.get()) && mode_ == Mode::CAPTURE_HOLD) {
                     std::array<char, 1024> discard{};
-                    while (!stop_.load()) {
-                        pollfd descriptor{connection.get(), POLLIN, 0};
-                        if (::poll(&descriptor, 1, 50) > 0) {
-                            const auto received =
-                                ::recv(connection.get(), discard.data(), discard.size(), MSG_DONTWAIT);
-                            if (received == 0) {
-                                ++closed_;
-                                break;
-                            }
-                            if (received < 0) {
-                                return;
-                            }
+                    while (wait_readable_or_stop(connection.get())) {
+                        const auto received = ::recv(connection.get(), discard.data(), discard.size(), MSG_DONTWAIT);
+                        if (received == 0) {
+                            ++closed_;
+                            break;
+                        }
+                        if (received < 0) {
+                            return;
                         }
                     }
                 }
             }
             if (mode_ == Mode::HOLD) {
-                while (!stop_.load()) {
-                    std::this_thread::sleep_for(2ms);
-                }
+                stop_.wait(false);
             }
         }
     }
@@ -386,12 +414,7 @@ private:
     bool capture(const int fd) {
         std::array<std::uint8_t, 1024> chunk{};
         std::vector<std::uint8_t> wire;
-        while (!stop_.load()) {
-            pollfd descriptor{fd, POLLIN, 0};
-            // This poll interval only admits teardown; silence is never success.
-            if (::poll(&descriptor, 1, 50) <= 0) {
-                continue;
-            }
+        while (wait_readable_or_stop(fd)) {
             const ssize_t received = ::recv(fd, chunk.data(), chunk.size(), MSG_DONTWAIT);
             if (received <= 0) {
                 return false;
@@ -433,8 +456,11 @@ private:
     int family_ = AF_INET;
     std::uint16_t port_ = 0;
     Utils::UniqueFd listener_;
+    Utils::UniqueFd wake_read_;
+    Utils::UniqueFd wake_write_;
     std::jthread thread_;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> reset_done_{false};
     std::atomic<int> accepted_{0};
     std::atomic<int> hellos_{0};
     std::atomic<int> closed_{0};
@@ -442,12 +468,16 @@ private:
     std::vector<std::uint8_t> captured_{};
 };
 
-/// Real I/O gets a system-clock failure watchdog, not a virtual-time race.
+/// Run a task on a fresh loop without a wall-clock watchdog; CTest bounds hangs.
 void run_task(coro::Task<void> task) {
     coro::Loop loop;
-    const auto outcome =
-        coro::run(loop, coro::with_timeout(2s, [&task]() -> coro::Task<void> { co_await std::move(task); }));
-    EXPECT_FALSE(outcome.timed_out);
+    coro::run(loop, std::move(task));
+}
+
+void run_manual_task(coro::Task<void> task) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    coro::run(loop, std::move(task));
 }
 
 /// A client trust context that does no certificate work: these tests never get
@@ -860,7 +890,7 @@ TEST(TcpStreamPaths, connected_AfterPeerReset_ReportsFalseWithASocketError) {
     net::TcpStream stream{loopback_v4(), peer.port()};
 
     bool connected_after_reset = true;
-    auto task = [&stream, &connected_after_reset]() -> coro::Task<void> {
+    auto task = [&stream, &peer, &connected_after_reset]() -> coro::Task<void> {
         if (!co_await stream.ensure_connected()) {
             co_return;
         }
@@ -870,13 +900,11 @@ TEST(TcpStreamPaths, connected_AfterPeerReset_ReportsFalseWithASocketError) {
         if (!co_await stream.send_all(go)) {
             co_return;
         }
-        // The abort may land just after the write; wait until the probe sees
-        // it. A reset is neither EOF (0) nor "nothing queued yet" (EAGAIN):
-        // the pending socket error settles it. The attempt cap is only a
-        // watchdog — the RST normally lands within microseconds — so a loaded
-        // runner delaying the peer thread must not exhaust it.
-        for (int attempt = 0; attempt < 30000 && stream.connected(); ++attempt) {
-            std::this_thread::sleep_for(1ms);
+        // Wait for the peer to finish aborting with SO_LINGER{1, 0}, then
+        // observe the delivered RST without any wall-clock sleep.
+        peer.wait_reset();
+        while (stream.connected()) {
+            co_await coro::checkpoint();
         }
         connected_after_reset = stream.connected();
         co_return;
@@ -935,7 +963,7 @@ TEST(TcpStreamPaths, connected_WhilePeerIsSilent_ReportsHealthy) {
         connected_after_cancel = stream.connected();
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
 
     EXPECT_TRUE(connected);
     EXPECT_TRUE(connected_after_cancel);

@@ -188,16 +188,27 @@ protected:
         }
         cert_path_ = cert;
 
+        int ready_pipe[2]{-1, -1};
+        if (::pipe(ready_pipe) != 0) {
+            FAIL() << "pipe() failed";
+        }
         pid_ = ::fork();
         if (pid_ < 0) {
+            ::close(ready_pipe[0]);
+            ::close(ready_pipe[1]);
             FAIL() << "fork() failed";
         }
         if (pid_ == 0) {
             ::setpgid(0, 0);
+            ::dup2(ready_pipe[1], STDOUT_FILENO);
+            ::close(ready_pipe[0]);
+            ::close(ready_pipe[1]);
             ::execlp("python3", "python3", TEST_DATA_DIR "/tls_echo_server.py", std::to_string(TLS_ECHO_PORT).c_str(),
                      cert.c_str(), key.c_str(), server_mode(), nullptr);
             ::_exit(127);
         }
+        ::close(ready_pipe[1]);
+        stdout_fd_.reset(ready_pipe[0]);
 
         if (!wait_until_accepting()) {
             stop();
@@ -228,30 +239,33 @@ protected:
 
 private:
     [[nodiscard]] bool wait_until_accepting() {
-        // Generous budget and short interval: fork/exec of python3 plus
-        // interpreter startup can take seconds on a loaded CI runner. A
-        // child that already exited (missing python3) never accepts — bail
-        // at once instead of burning the whole budget on a guaranteed skip.
-        const auto deadline = std::chrono::steady_clock::now() + 30s;
-        while (std::chrono::steady_clock::now() < deadline) {
-            if (pid_ > 0 && ::waitpid(pid_, nullptr, WNOHANG) == pid_) {
-                pid_ = -1;  // Reaped; stop() must not kill a recycled pid.
+        // tls_echo_server.py prints "READY ..." once bind()+listen() succeed.
+        // Blocking on the pipe eliminates wall-clock polling; if the child
+        // exits early, the write end closes and read() returns 0 immediately.
+        std::string line;
+        char ch = 0;
+        while (stdout_fd_) {
+            const ssize_t got = ::read(stdout_fd_.get(), &ch, 1);
+            if (got < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
                 return false;
             }
-            const int probe = ::socket(AF_INET, SOCK_STREAM, 0);
-            if (probe < 0) {
+            if (got == 0) {
+                if (pid_ > 0 && ::waitpid(pid_, nullptr, WNOHANG) == pid_) {
+                    pid_ = -1;
+                }
                 return false;
             }
-            sockaddr_in address{};
-            address.sin_family = AF_INET;
-            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            address.sin_port = htons(static_cast<std::uint16_t>(TLS_ECHO_PORT));
-            const bool ready = ::connect(probe, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
-            ::close(probe);
-            if (ready) {
-                return true;
+            if (ch == '\n') {
+                if (line.starts_with("READY")) {
+                    return true;
+                }
+                line.clear();
+            } else {
+                line.push_back(ch);
             }
-            std::this_thread::sleep_for(25ms);
         }
         return false;
     }
@@ -262,9 +276,11 @@ private:
             ::waitpid(pid_, nullptr, 0);
             pid_ = -1;
         }
+        stdout_fd_.reset();
     }
 
     pid_t pid_ = -1;
+    Utils::UniqueFd stdout_fd_;
     std::string directory_;
     std::string cert_path_;
 };
@@ -278,6 +294,15 @@ protected:
 template<typename T>
 T run_task(coro::Task<T> task) {
     coro::Loop loop;
+    return coro::run(loop, std::move(task));
+}
+
+/// Run a task to completion on a fresh loop with a ManualClock so timeout tests
+/// advance virtual time without relying on wall clock.
+template<typename T>
+T run_manual_task(coro::Task<T> task) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     return coro::run(loop, std::move(task));
 }
 
@@ -348,7 +373,7 @@ TEST(NetCoroTcpStream, read_some_SilentPeerWithTimeout_TimesOutWithoutKillingThe
         timed_out = outcome.timed_out;
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
 
     EXPECT_TRUE(timed_out);
     EXPECT_FALSE(error.has_value());  // cancellation bypasses the recoverable error channel
@@ -603,7 +628,7 @@ TEST_F(TlsEchoServerTest, read_some_SilentPeerWithTimeout_TimesOut) {
         timed_out = outcome.timed_out;
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
 
     EXPECT_TRUE(timed_out);
     EXPECT_FALSE(error.has_value());  // cancellation bypasses the recoverable error channel
@@ -709,7 +734,7 @@ TEST(NetCoroUdpSocket, recv_from_NoTrafficWithTimeout_TimesOut) {
         timed_out = outcome.timed_out;
         co_return;
     };
-    run_task(task());
+    run_manual_task(task());
 
     EXPECT_TRUE(timed_out);
     EXPECT_FALSE(error.has_value());  // cancellation bypasses the recoverable error channel
@@ -754,28 +779,22 @@ TEST(NetCoroDnsExchange, query_udp_Ipv6Server_RoundTrips) {
     auto reply = query;
     reply[2] |= 0x80;
     bool answered = false;
-    bool timed_out = false;
     std::vector<std::uint8_t> answer;
 
     auto task = [&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::with_timeout(2s, [&]() -> coro::Task<void> {
-            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-                group.spawn(answer_one(server, reply, answered));
-                const auto result = co_await dns::detail::query_udp(loopback_v6(), *server_port, query);
-                if (result) {
-                    answer = result->bytes;
-                    EXPECT_FALSE(result->truncated);
-                }
-                co_return;
-            });
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(answer_one(server, reply, answered));
+            const auto result = co_await dns::detail::query_udp(loopback_v6(), *server_port, query);
+            if (result) {
+                answer = result->bytes;
+                EXPECT_FALSE(result->truncated);
+            }
             co_return;
         });
-        timed_out = outcome.timed_out;
         co_return;
     };
     run_task(task());
 
-    EXPECT_FALSE(timed_out);
     EXPECT_TRUE(answered);
     EXPECT_EQ(answer, reply);
 }

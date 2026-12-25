@@ -66,7 +66,7 @@ TEST(IpSourceOffload, BlockedMetadata_TimerCancelsAndSourceMayDieBeforeWorkerEnd
                         while (!metadata_started.load()) {
                             co_await coro::checkpoint();
                         }
-                        co_await coro::sleep_for(20ms);
+                        co_await coro::checkpoint();
                         scope.cancel();
                     };
                     group.spawn_discard(cancel());
@@ -113,12 +113,10 @@ TEST(IpSourceOffload, DefaultIpv4_NoMetadata_DoesNotWaitForSaturatedPool) {
                 co_await coro::checkpoint();
             }
             ipsource::MdnsIpSource source{"test.invalid", domain::RecordKind::A, ""};
-            // Watchdog, not a latency bound: a resolve that wrongly queued behind the
-            // saturated pool would hang forever (release_worker comes only after this
-            // await), so any budget catches it; 2s absorbs CI scheduling jitter.
-            auto outcome = co_await coro::with_timeout(
-                2s, [&]() -> coro::Task<ipsource::Result> { co_return co_await source.resolve(); });
-            EXPECT_FALSE(outcome.timed_out);
+            // A resolve that wrongly queued behind the saturated pool would
+            // block forever (release_worker comes only after this await); CTest
+            // bounds hangs without introducing a wall-clock timeout here.
+            [[maybe_unused]] auto result = co_await source.resolve();
             EXPECT_TRUE(socket_opened.load());
             EXPECT_FALSE(metadata_started.load());
             release_worker.store(true);

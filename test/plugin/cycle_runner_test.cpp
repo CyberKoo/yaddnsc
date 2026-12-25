@@ -160,7 +160,8 @@ TEST(CycleRunnerTest, ActiveCallerReceivesDefectAfterRunCompletes) {
 TEST(CycleRunnerTest, CallerCancellationStillRunsCancelAndRetiresSession) {
     const auto state = std::make_shared<SessionState>();
     state->mode = SessionState::Mode::WAIT_FOR_CANCEL;
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
                   const auto outcome = co_await coro::with_timeout(5ms, [&] { return run_cycle(state, root); });
                   EXPECT_TRUE(outcome.timed_out);
@@ -173,7 +174,8 @@ TEST(CycleRunnerTest, CallerCancellationStillRunsCancelAndRetiresSession) {
 TEST(CycleRunnerTest, AbandonedCallerLeavesDefectForRootBoundary) {
     const auto state = std::make_shared<SessionState>();
     state->mode = SessionState::Mode::WAIT_FOR_CANCEL_DEFECT;
-    coro::Loop loop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     bool observed = false;
     try {
         coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {

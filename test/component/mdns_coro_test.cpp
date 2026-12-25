@@ -109,22 +109,16 @@ void expect_structured_failure(const domain::RecordKind type) {
     const bool multicast = multicast_available(family);
 
     ipsource::MdnsIpSource source{unanswerable_hostname(), type, ""};
-    coro::Loop loop;
-    const auto start = std::chrono::steady_clock::now();
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     const auto result = coro::run(loop, source.resolve());
-    const auto elapsed = std::chrono::steady_clock::now() - start;
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, IpSourceError::Code::UNAVAILABLE);
     if (multicast) {
-        // The query went out and the response window elapsed; it must not have
-        // hung past it.
-        EXPECT_GE(elapsed, 400ms);
+        // The response window elapsed on the virtual clock without hanging.
+        EXPECT_EQ(clock.now(), coro::TimePoint{2000ms});
     }
-    // Watchdog only: the production response window is 2s (mdns.cpp), and a
-    // broken resolve would hang far past it. Runner scheduling slack must not
-    // trip this bound, so it is not a latency measurement.
-    EXPECT_LT(elapsed, 30s);
 }
 
 }  // namespace
@@ -202,12 +196,14 @@ protected:
 };
 
 TEST_F(MdnsReceiveTest, MixedDiscards_BackOffAndAcceptTheLaterAnswer) {
-    // UDP delivery and the receive deadline must use the same real clock.
-    coro::Loop loop;
+    // All burst datagrams and the matching answer are queued on loopback before
+    // receive() starts, so ManualClock drives the two 1ms backoff sleeps
+    // deterministically without depending on wall clock.
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
     auto task = [&]() -> coro::Task<void> {
         co_await send_burst();
         EXPECT_TRUE((co_await sender_.send_to(address_, port_, answer_)).has_value());
-        const auto started = loop.now();
         const auto outcome = co_await coro::with_timeout(5s, [this] { return receive(); });
         EXPECT_FALSE(outcome.timed_out);
         if (!outcome.has_value())
@@ -219,8 +215,8 @@ TEST_F(MdnsReceiveTest, MixedDiscards_BackOffAndAcceptTheLaterAnswer) {
         if (!(**outcome).empty()) {
             EXPECT_EQ((**outcome).front().address.to_string(), "192.0.2.42");
         }
-        // Two bursts of 32 each back off for 1 ms; real I/O may take longer.
-        EXPECT_GE(loop.now() - started, 2ms);
+        // Two bursts of 32 discards each back off for 1ms on the virtual clock.
+        EXPECT_EQ(clock.now(), coro::TimePoint{2ms});
     };
     coro::run(loop, task());
 }

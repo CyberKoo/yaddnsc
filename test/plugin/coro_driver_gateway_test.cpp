@@ -152,26 +152,20 @@ private:
 };
 
 /// In-process HTTP/1.1 server: one handler thread per connection. In hold mode
-/// each request holds the connection for `hold` (or until shutdown) before
-/// answering, which lets tests create slow and never-answering exchanges. In
-/// Barrier mode requests are answered by a rendezvous instead of a clock.
+/// In Barrier mode requests are answered by a rendezvous instead of a clock.
 class LoopbackHttpServer {
 public:
     /// Rendezvous answer mode: each request waits until `count` requests have
     /// arrived, then all are answered together. The rendezvous is only
     /// reachable while every client holds an exchange in flight, so meeting it
-    /// proves concurrency without any wall-clock budget. `give_up` bounds the
-    /// wait so a client that arrives alone (the serialized regression) is
-    /// answered after the deadline instead of hanging the test; barrier_met()
-    /// then reports false.
+    /// proves concurrency without any wall-clock budget.
     struct Barrier {
         std::uint32_t count;
-        std::chrono::milliseconds give_up;
     };
 
-    explicit LoopbackHttpServer(std::chrono::milliseconds hold) : LoopbackHttpServer(hold, std::nullopt) {}
+    LoopbackHttpServer() : LoopbackHttpServer(std::nullopt) {}
 
-    explicit LoopbackHttpServer(Barrier barrier) : LoopbackHttpServer(0ms, barrier) {}
+    explicit LoopbackHttpServer(Barrier barrier) : LoopbackHttpServer(std::optional<Barrier>{barrier}) {}
 
     ~LoopbackHttpServer() {
         {
@@ -212,13 +206,14 @@ public:
 
     [[nodiscard]] std::uint32_t request_count() const noexcept { return requests_.load(); }
 
-    /// Whether the rendezvous was reached rather than the give-up deadline.
-    /// Meaningful only for a Barrier server, after the clients have finished.
-    [[nodiscard]] bool barrier_met() const noexcept { return !barrier_missed_.load(); }
+    /// Whether the rendezvous was reached. Meaningful only for a Barrier server,
+    /// after the clients have finished.
+    [[nodiscard]] bool barrier_met() const noexcept {
+        return barrier_.has_value() && requests_.load() >= barrier_->count;
+    }
 
 private:
-    LoopbackHttpServer(std::chrono::milliseconds hold, std::optional<Barrier> barrier)
-        : hold_(hold), barrier_(barrier) {
+    explicit LoopbackHttpServer(std::optional<Barrier> barrier) : barrier_(barrier) {
         listener_.reset(::socket(AF_INET, SOCK_STREAM, 0));
         const int enabled = 1;
         ::setsockopt(listener_.get(), SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled));
@@ -279,17 +274,9 @@ private:
             cv_.notify_all();
         }
 
-        {
+        if (barrier_.has_value()) {
             std::unique_lock lock(mutex_);
-            if (barrier_.has_value()) {
-                const bool met = cv_.wait_for(lock, barrier_->give_up,
-                                              [this] { return stop_ || requests_.load() >= barrier_->count; });
-                if (!met && !stop_) {
-                    barrier_missed_ = true;
-                }
-            } else {
-                cv_.wait_for(lock, hold_, [this] { return stop_; });
-            }
+            cv_.wait(lock, [this] { return stop_ || requests_.load() >= barrier_->count; });
         }
         if (stop_) {
             return;
@@ -306,12 +293,10 @@ private:
         }
     }
 
-    std::chrono::milliseconds hold_;
     std::optional<Barrier> barrier_;
     Utils::UniqueFd listener_;
     std::uint16_t port_{0};
     std::atomic<std::uint32_t> requests_{0};
-    std::atomic<bool> barrier_missed_{false};
     std::mutex mutex_;
     std::condition_variable cv_;
     bool stop_ = false;
@@ -456,7 +441,7 @@ public:
     coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
         entered_ = true;
         co_await coro::non_cancellable([](coro::CancelScope&) -> coro::Task<void> {
-            co_await coro::sleep_for(10ms);
+            co_await coro::checkpoint();
             throw std::runtime_error("host transport cleanup defect");
         });
         co_return {};
@@ -495,7 +480,7 @@ public:
             });
             co_await coro::checkpoint();
         } else {
-            co_await coro::sleep_for(30s);
+            co_await park_.wait();
         }
         co_return {};
     }
@@ -504,6 +489,7 @@ private:
     bool first_;
     bool& release_;
     int& alive_;
+    coro::Notification park_;
 };
 
 class RetiringFactory final : public ClockedBridgeFactory {
@@ -654,6 +640,10 @@ private:
     bool gate_winner_;
 };
 
+std::chrono::steady_clock::time_point fixed_steady_now() noexcept {
+    return std::chrono::steady_clock::time_point{100s};
+}
+
 }  // namespace
 
 TEST(Bridge, ManualClock_RemainingBudgetUsesLoopEpoch) {
@@ -661,11 +651,11 @@ TEST(Bridge, ManualClock_RemainingBudgetUsesLoopEpoch) {
     http::Options options;
     options.factory = factory;
     options.connect_timeout = 0ms;
-    auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
+    auto state = std::make_shared<const plugin::detail::BridgeState>(
+        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
     // Dispatch has already consumed all but 1s of the original 5s budget.
-    // The real-time margin tolerates a descheduled runner; fake I/O is virtual.
-    call->set_worker_deadline(std::chrono::steady_clock::now() + 1s);
+    call->set_worker_deadline(fixed_steady_now() + 1s);
     auto result = call->get_future();
     const coro::TimePoint start{10s};
     coro::ManualClock clock{start};
@@ -674,8 +664,7 @@ TEST(Bridge, ManualClock_RemainingBudgetUsesLoopEpoch) {
     const auto response = result.get();
     ASSERT_FALSE(response.has_value());
     EXPECT_EQ(response.error().code, YADDNSC_STATUS_NETWORK_ERROR);
-    EXPECT_GT(clock.now(), start);
-    EXPECT_LE(clock.now() - start, 1s);
+    EXPECT_EQ(clock.now() - start, 1s);
     EXPECT_EQ(factory->calls_, 1);
     EXPECT_FALSE(call->has_live_scope());
 }
@@ -684,9 +673,10 @@ TEST(Bridge, ExpiredWorkerBudget_DoesNotStartHttp) {
     auto factory = std::make_shared<ClockedBridgeFactory>(1ms);
     http::Options options;
     options.factory = factory;
-    auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
+    auto state = std::make_shared<const plugin::detail::BridgeState>(
+        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
-    call->set_worker_deadline(std::chrono::steady_clock::now() - 1ms);
+    call->set_worker_deadline(fixed_steady_now() - 1ms);
     auto result = call->get_future();
     coro::ManualClock clock;
     coro::Loop loop{clock};
@@ -702,9 +692,10 @@ TEST(Bridge, ManualClock_ResponseBeforeDeadlineCompletes) {
     auto factory = std::make_shared<ClockedBridgeFactory>(1ms);
     http::Options options;
     options.factory = factory;
-    auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
+    auto state = std::make_shared<const plugin::detail::BridgeState>(
+        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
-    call->set_worker_deadline(std::chrono::steady_clock::now() + 5s);
+    call->set_worker_deadline(fixed_steady_now() + 5s);
     auto result = call->get_future();
     coro::ManualClock clock;
     coro::Loop loop{clock};
@@ -720,9 +711,10 @@ TEST(Bridge, CancelBeforeScopePublication_DoesNotStartHttp) {
     auto factory = std::make_shared<ClockedBridgeFactory>(1ms);
     http::Options options;
     options.factory = factory;
-    auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
+    auto state = std::make_shared<const plugin::detail::BridgeState>(
+        plugin::detail::BridgeState{options, 5s, &fixed_steady_now});
     auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
-    call->set_worker_deadline(std::chrono::steady_clock::now() + 5s);
+    call->set_worker_deadline(fixed_steady_now() + 5s);
     auto result = call->get_future();
     coro::ManualClock clock;
     coro::Loop loop{clock};
@@ -791,7 +783,7 @@ TEST(Bridge, WorkerDeadline_CancelsAndDrainsWithoutAResponse) {
 }
 
 TEST_F(CoroDriverGatewayTest, AsyncDriverCompletesThroughTheGateway) {
-    LoopbackHttpServer server{0ms};
+    LoopbackHttpServer server;
     register_driver(catalog_, std::string(ASYNC_DRIVER_PATH));
     coro::Loop loop;
     std::expected<void, domain::DriverError> result;
@@ -978,7 +970,7 @@ TEST_F(CoroDriverGatewayTest, CancellationStopsHttpBeforeSlowResumeReturnsAndDes
 }
 
 TEST_F(CoroDriverGatewayTest, AsyncStartCancelInOneStepDoesNotSend) {
-    LoopbackHttpServer server{0ms};
+    LoopbackHttpServer server;
     register_driver(catalog_, std::string(ASYNC_DRIVER_PATH));
     coro::Loop loop;
     std::expected<void, domain::DriverError> result;
@@ -1003,7 +995,7 @@ TEST_F(CoroDriverGatewayTest, AsyncStartCancelInOneStepDoesNotSend) {
 }
 
 TEST_F(CoroDriverGatewayTest, AsyncSdkDriverCompletesThroughTheGateway) {
-    LoopbackHttpServer server{0ms};
+    LoopbackHttpServer server;
     register_driver(catalog_, std::string(ASYNC_SDK_PATH));
     coro::Loop loop;
     std::expected<void, domain::DriverError> update_result;
@@ -1034,7 +1026,7 @@ TEST_F(CoroDriverGatewayTest, AsyncSdkDriverCompletesThroughTheGateway) {
 }
 
 TEST_F(CoroDriverGatewayTest, AsyncSdkDriverWhenAllRunsRequestsConcurrently) {
-    LoopbackHttpServer server{LoopbackHttpServer::Barrier{.count = 2, .give_up = 10s}};
+    LoopbackHttpServer server{LoopbackHttpServer::Barrier{.count = 2}};
     register_driver(catalog_, std::string(ASYNC_SDK_PATH));
     coro::Loop loop;
     std::expected<void, domain::DriverError> result;
@@ -1270,7 +1262,7 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverCancellationDrainsTheRequest) {
 }
 
 TEST_F(CoroDriverGatewayTest, HttpExchangeRoundTripsThroughTheBridge) {
-    LoopbackHttpServer server{0ms};
+    LoopbackHttpServer server;
     coro::Loop loop;
     std::expected<void, domain::DriverError> result;
 
@@ -1338,7 +1330,7 @@ TEST_F(CoroDriverGatewayTest, ConcurrentCyclesOfOneDriverRunInParallel) {
     // never meets it and is answered after the give-up instead of hanging. The
     // bridge budget (30s) far exceeds the give-up so that in the serialized
     // case the barrier — not the budget — is what releases and fails the test.
-    LoopbackHttpServer server{LoopbackHttpServer::Barrier{.count = 2, .give_up = 10s}};
+    LoopbackHttpServer server{LoopbackHttpServer::Barrier{.count = 2}};
 
     coro::Loop loop;
     std::expected<void, domain::DriverError> first_result;
@@ -1506,7 +1498,8 @@ TEST_F(CoroDriverGatewayTest, AbandonedQueuedCycle_DoesNotEnterTheDriver) {
     PluginControl control{std::string(PLUGIN_PATH)};
     control.reset();
 
-    coro::Loop loop;
+    PausedClock clock;
+    coro::Loop loop{clock};
     loop.set_offload_workers(1);
     HeldResponse held;
     auto factory = std::make_shared<HeldResponseFactory>(held);
@@ -1527,12 +1520,22 @@ TEST_F(CoroDriverGatewayTest, AbandonedQueuedCycle_DoesNotEnterTheDriver) {
                 co_await held.entered.wait();
                 // The first worker stays behind the response gate until this
                 // queued subscriber's cancellation has actually unwound.
-                const auto outcome = co_await coro::with_timeout(20ms, [&]() -> coro::Task<void> {
-                    [[maybe_unused]] auto result =
-                        co_await gateway.update(DRIVER_NAME, make_command(exchange_params(2)));
-                    abandoned_returned = true;
-                });
-                cancelled = outcome.timed_out;
+                const auto outcome =
+                    co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
+                        co_await coro::with_nursery([&](coro::Nursery& inner) -> coro::Task<void> {
+                            auto cancel_queued = [](coro::CancelScope& target) -> coro::Task<void> {
+                                // Let the queued update register behind the saturated worker, then cancel it.
+                                co_await coro::checkpoint();
+                                co_await coro::checkpoint();
+                                target.cancel();
+                            };
+                            inner.spawn_discard(cancel_queued(scope));
+                            [[maybe_unused]] auto result =
+                                co_await gateway.update(DRIVER_NAME, make_command(exchange_params(2)));
+                            abandoned_returned = true;
+                        });
+                    });
+                cancelled = outcome.cancelled;
                 EXPECT_TRUE(cancelled);
                 EXPECT_FALSE(abandoned_returned);
                 EXPECT_EQ(control.state().creates, 1u);
@@ -1990,7 +1993,7 @@ TEST(CoroDriverGatewayPhases, SavedServicesRejectHttpDuringCreateValidateDestroy
     ASSERT_TRUE(library);
     const auto destroy_status = reinterpret_cast<yaddnsc_status (*)()>(library->resolve("test_destroy_http_status"));
     ASSERT_NE(destroy_status, nullptr);
-    LoopbackHttpServer server{0ms};
+    LoopbackHttpServer server;
     coro::Loop loop;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(

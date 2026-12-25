@@ -101,6 +101,15 @@ T run_task(coro::Task<T> task) {
     return coro::run(loop, std::move(task));
 }
 
+/// Run a task on a fresh loop with a ManualClock so timeout and retry-window
+/// tests advance virtual time deterministically without wall-clock sleeps.
+template<typename T>
+T run_manual_task(coro::Task<T> task) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    return coro::run(loop, std::move(task));
+}
+
 /// In-process HTTP/1.1 server: serves `max_requests` requests on one
 /// connection, the first with chunked framing and the rest with Content-Length.
 class LoopbackHttpServer {
@@ -204,12 +213,21 @@ public:
         if (::access(path.c_str(), R_OK) != 0) {
             return false;
         }
+        int ready_pipe[2]{-1, -1};
+        if (::pipe(ready_pipe) != 0) {
+            return false;
+        }
         pid_ = ::fork();
         if (pid_ < 0) {
+            ::close(ready_pipe[0]);
+            ::close(ready_pipe[1]);
             return false;
         }
         if (pid_ == 0) {
             ::setpgid(0, 0);
+            ::dup2(ready_pipe[1], STDOUT_FILENO);
+            ::close(ready_pipe[0]);
+            ::close(ready_pipe[1]);
             std::vector<char*> argv;
             argv.push_back(const_cast<char*>("python3"));
             argv.push_back(const_cast<char*>(path.c_str()));
@@ -220,6 +238,8 @@ public:
             ::execvp("python3", argv.data());
             ::_exit(127);
         }
+        ::close(ready_pipe[1]);
+        stdout_fd_.reset(ready_pipe[0]);
         return true;
     }
 
@@ -229,43 +249,49 @@ public:
             ::waitpid(pid_, nullptr, 0);
             pid_ = -1;
         }
+        stdout_fd_.reset();
     }
 
     PythonServer(const PythonServer&) = delete;
     PythonServer& operator=(const PythonServer&) = delete;
 
-    /// Probe a TCP listener until it accepts or the budget runs out. The
-    /// budget is generous: fork/exec of python3 plus interpreter startup can
-    /// take seconds on a loaded CI runner. A child that already exited
-    /// (missing python3, a failing script) never accepts — bail at once
-    /// instead of burning the whole budget on a guaranteed skip.
-    [[nodiscard]] bool wait_for_tcp(const std::uint16_t port, const std::chrono::milliseconds budget = 30s) {
-        const auto deadline = std::chrono::steady_clock::now() + budget;
-        while (std::chrono::steady_clock::now() < deadline) {
-            if (pid_ > 0 && ::waitpid(pid_, nullptr, WNOHANG) == pid_) {
-                pid_ = -1;  // Reaped; the destructor must not kill a recycled pid.
+    [[nodiscard]] int stdout_fd() const noexcept { return stdout_fd_.get(); }
+
+    /// Wait for the server script's "READY ..." line after bind()+listen(),
+    /// avoiding wall-clock polling. If the child exits early, the pipe closes
+    /// and read() returns EOF immediately.
+    [[nodiscard]] bool wait_for_tcp(const std::uint16_t /*port*/) {
+        std::string line;
+        char ch = 0;
+        while (stdout_fd_) {
+            const ssize_t got = ::read(stdout_fd_.get(), &ch, 1);
+            if (got < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
                 return false;
             }
-            const int probe = ::socket(AF_INET, SOCK_STREAM, 0);
-            if (probe < 0) {
+            if (got == 0) {
+                if (pid_ > 0 && ::waitpid(pid_, nullptr, WNOHANG) == pid_) {
+                    pid_ = -1;
+                }
                 return false;
             }
-            sockaddr_in address{};
-            address.sin_family = AF_INET;
-            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            address.sin_port = htons(port);
-            const bool ready = ::connect(probe, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
-            ::close(probe);
-            if (ready) {
-                return true;
+            if (ch == '\n') {
+                if (line.starts_with("READY")) {
+                    return true;
+                }
+                line.clear();
+            } else {
+                line.push_back(ch);
             }
-            std::this_thread::sleep_for(25ms);
         }
         return false;
     }
 
 private:
     pid_t pid_{-1};
+    Utils::UniqueFd stdout_fd_;
 };
 
 /// Create a throwaway self-signed certificate for an IP-SAN endpoint.
@@ -573,23 +599,46 @@ TEST(NetCoroDns, doh_scopeTimeout_abortsTheQuery) {
     options.tls_context = client_context({.verify_peer = false});
     dns::DohResolver resolver{*Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
 
-    // doh_server.py accepts this name and then never answers, so only the
-    // caller's cancel scope can end the wait — the transport has no timeout.
-    bool timed_out = false;
+    // doh_server.py prints "HELD" once it receives this name and then never
+    // answers, so cancelling on that readiness signal deterministically tests
+    // scope cancellation without any wall-clock timer.
+    bool cancelled = false;
     std::optional<domain::DnsErrorInfo> error;
     run_task([&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::with_timeout(300ms, [&]() -> coro::Task<void> {
-            auto result = co_await resolver.query("doh-timeout.yaddnsc.test", domain::RecordKind::A);
-            if (!result) {
-                error = result.error();
-            }
-            co_return;
+        const auto outcome = co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                auto cancel_on_held = [](const int fd, coro::CancelScope& target) -> coro::Task<void> {
+                    std::string line;
+                    char ch = 0;
+                    for (;;) {
+                        EXPECT_FALSE(co_await coro::wait_readable(fd));
+                        const ssize_t got = ::read(fd, &ch, 1);
+                        if (got <= 0) {
+                            break;
+                        }
+                        if (ch == '\n') {
+                            if (line == "HELD") {
+                                break;
+                            }
+                            line.clear();
+                        } else {
+                            line.push_back(ch);
+                        }
+                    }
+                    target.cancel();
+                };
+                group.spawn_discard(cancel_on_held(server.stdout_fd(), scope));
+                auto result = co_await resolver.query("doh-timeout.yaddnsc.test", domain::RecordKind::A);
+                if (!result) {
+                    error = result.error();
+                }
+            });
         });
-        timed_out = outcome.timed_out;
+        cancelled = outcome.cancelled;
         co_return;
     }());
 
-    EXPECT_TRUE(timed_out);
+    EXPECT_TRUE(cancelled);
     EXPECT_FALSE(error.has_value());  // cancellation bypasses the recoverable error channel
 }
 
@@ -743,19 +792,13 @@ TEST(NetCoroDns, udpDistinguishesInvalidLocalMalformedRemoteAndStrayPackets) {
         net::UdpSocket server;
         ASSERT_TRUE(server.bind(loopback_v4(), 0));
         const auto port = *server.local_port();
-        bool timed_out = true;
         std::optional<std::expected<dns::detail::UdpAnswer, domain::DnsErrorInfo>> result;
         run_task([&]() -> coro::Task<void> {
             co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
                 group.spawn(answer_udp(server, kind));
-                auto outcome = co_await coro::with_timeout(
-                    1s, [&]() { return dns::detail::query_udp(loopback_v4(), port, query); });
-                timed_out = outcome.timed_out;
-                if (!timed_out)
-                    result.emplace(std::move(*outcome));
+                result.emplace(co_await dns::detail::query_udp(loopback_v4(), port, query));
             });
         }());
-        ASSERT_FALSE(timed_out);
         ASSERT_TRUE(result);
         if (kind == UdpReplyCase::MALFORMED) {
             ASSERT_FALSE(*result);
@@ -795,7 +838,7 @@ TEST(NetCoroDns, strayFloodCannotResetTheUdpBudgetOrStarveItsTimer) {
     const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build();
     bool timed_out = true;
     std::optional<std::expected<dns::detail::UdpAnswer, domain::DnsErrorInfo>> result;
-    run_task([&]() -> coro::Task<void> {
+    run_manual_task([&]() -> coro::Task<void> {
         co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
             co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
                 group.spawn(flood_unrelated_replies(server));
@@ -835,7 +878,7 @@ TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
     const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build();
     std::optional<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> result;
     const dns::Policy test_policy{.attempt_budget = 1500ms, .connect_budget = 500ms, .wire_budget = 1000ms};
-    run_task([&]() -> coro::Task<void> {
+    run_manual_task([&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             group.spawn(answer_udp(server, UdpReplyCase::LATE_TC));
             result.emplace(co_await dns::detail::query_classic(loopback_v4(), port, query, test_policy));
@@ -906,7 +949,7 @@ TEST(NetCoroDns, bootstrap_returnsAvailableFamilyInsteadOfWaitingForSilentSiblin
         const std::vector<domain::DnsServer> servers{{"127.0.0.1", *server.local_port()}};
         bool timed_out = true;
         std::vector<domain::InetAddress> addresses;
-        run_task([&]() -> coro::Task<void> {
+        run_manual_task([&]() -> coro::Task<void> {
             co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
                 group.spawn(answer_bootstrap(server, 0, ipv6 ? 16 : 4, ipv6 ? 28 : 1));
                 auto outcome = co_await coro::with_timeout(
@@ -938,7 +981,7 @@ TEST(NetCoroDns, Bootstrap_TwoSilentServers_StillReachesHealthyThirdWithinAttemp
     };
     std::optional<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>> result;
     bool timed_out = true;
-    run_task([&]() -> coro::Task<void> {
+    run_manual_task([&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             group.spawn(answer_bootstrap(healthy, 0, 4, 1));
             const auto outcome = co_await coro::with_timeout(dns::Policy{}.attempt_budget, [&]() {

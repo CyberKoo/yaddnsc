@@ -267,7 +267,7 @@ async def handle_tcp_client(reader: asyncio.StreamReader,
 
         if qname == TCP_TIMEOUT_HOST:
             # Accept connection but never respond — resolver times out and closes.
-            await asyncio.sleep(30)  # Much longer than resolver's 1s TCP timeout
+            await asyncio.Event().wait()
             return
 
         if qname == TCP_ERROR_HOST:
@@ -363,11 +363,16 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, handle_sig)
 
-    # Start UDP (always) and TCP (unless --udp-only).
+    # Start UDP (always) and TCP (unless --udp-only), binding both before
+    # announcing readiness so clients never have to poll for open ports.
     udp_transport = await create_udp_endpoint(HOST, port, records)
-    tcp_task = None
+    tcp_server = None
     if not udp_only:
-        tcp_task = asyncio.create_task(run_tcp(HOST, port, records))
+        tcp_server = await asyncio.start_server(
+            lambda r, w: handle_tcp_client(r, w, records),
+            HOST, port,
+            reuse_address=True,
+        )
 
     print(f"READY port={port}", flush=True)
 
@@ -375,12 +380,9 @@ async def main() -> None:
 
     # Graceful shutdown.
     udp_transport.close()
-    if tcp_task is not None:
-        tcp_task.cancel()
-        try:
-            await tcp_task
-        except asyncio.CancelledError:
-            pass
+    if tcp_server is not None:
+        tcp_server.close()
+        await tcp_server.wait_closed()
 
 
 if __name__ == "__main__":

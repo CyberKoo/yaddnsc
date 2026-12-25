@@ -210,8 +210,9 @@ async def handle_doh_client(reader: asyncio.StreamReader,
 
         # Special behaviour hostnames
         if qname == TIMEOUT_HOST:
-            # Hang forever — never respond.
-            await asyncio.sleep(3600)
+            # Notify tests waiting on deterministic arrival, then hang forever.
+            print("HELD", flush=True)
+            await asyncio.Event().wait()
             return
 
         if qname == HTTP_404_HOST:

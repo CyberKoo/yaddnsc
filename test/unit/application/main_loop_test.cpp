@@ -1171,14 +1171,11 @@ TEST(MainLoop, StopSignalCancelsStartupValidation) {
         .policy = app::UpdatePolicy{.driver_validation_budget = 3600s},
     };
     app::MainLoopOutcome main_loop_outcome = app::MainLoopOutcome::CONFIGURATION_REJECTED;
-    const auto timed = coro::run(loop, coro::with_timeout(5s, [&]() {
-                                     return coro::with_nursery([&](coro::Nursery& nursery) -> coro::Task<void> {
-                                         nursery.spawn_discard(sender());
-                                         main_loop_outcome = co_await app::main_loop(config, services);
-                                         nursery.cancel();
-                                     });
-                                 }));
-    EXPECT_FALSE(timed.timed_out);
+    coro::run(loop, coro::with_nursery([&](coro::Nursery& nursery) -> coro::Task<void> {
+                  nursery.spawn_discard(sender());
+                  main_loop_outcome = co_await app::main_loop(config, services);
+                  nursery.cancel();
+              }));
     EXPECT_TRUE(signal_sent);
     EXPECT_TRUE(stop.requested());
     EXPECT_TRUE(validation_cancelled);

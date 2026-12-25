@@ -32,11 +32,11 @@ TEST(CoroObservation, InBurstTimerAndIoWaitForWholeBatchExecutionAndRetirement) 
             EXPECT_EQ(measurement.retired, children);
             EXPECT_EQ(measurement.timer_saw_retired, children);
             EXPECT_EQ(measurement.io_saw_retired, children);
-            EXPECT_LE(measurement.event_ready, measurement.execution_end);
-            EXPECT_LE(measurement.execution_end, measurement.retirement_begin);
-            EXPECT_LE(measurement.retirement_begin, measurement.retirement_end);
-            EXPECT_LE(measurement.retirement_end, measurement.timer_resumed);
-            EXPECT_LE(measurement.retirement_end, measurement.io_resumed);
+            EXPECT_LT(measurement.event_ready_seq, measurement.execution_end_seq);
+            EXPECT_LT(measurement.execution_end_seq, measurement.retirement_begin_seq);
+            EXPECT_LT(measurement.retirement_begin_seq, measurement.retirement_end_seq);
+            EXPECT_LT(measurement.retirement_end_seq, measurement.timer_resumed_seq);
+            EXPECT_LT(measurement.retirement_end_seq, measurement.io_resumed_seq);
         }
     }
 }
