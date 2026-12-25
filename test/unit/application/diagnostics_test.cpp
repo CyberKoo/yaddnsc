@@ -325,6 +325,32 @@ TEST(ApplicationDiagnostics, ListInterfaces_CollectsAddresses) {
     EXPECT_TRUE(items[1].addresses.empty());
 }
 
+TEST(ApplicationDiagnostics, DescribeDriver_ForwardsCatalogResult) {
+    MockDriverCatalogPort catalog;
+    app::DriverDescription expected{};
+    expected.name = "alpha";
+    expected.version = "1.0";
+    ON_CALL(catalog, describe("alpha")).WillByDefault(::testing::Return(expected));
+
+    const auto described = app::describe_driver(catalog, "alpha");
+    ASSERT_TRUE(described.has_value());
+    EXPECT_EQ(described->name, "alpha");
+    EXPECT_EQ(described->version, "1.0");
+}
+
+TEST(ApplicationDiagnostics, InterfaceAddresses_ForwardsPortResult) {
+    MockNetworkInterfaces interfaces;
+    ON_CALL(interfaces, addresses("lo"))
+        .WillByDefault(::testing::Return(std::vector<domain::InetAddress>{
+            domain::InetAddress(*domain::Inet4Address::parse("127.0.0.1")),
+        }));
+
+    const auto addresses = app::interface_addresses(interfaces, "lo");
+    ASSERT_TRUE(addresses.has_value());
+    ASSERT_EQ(addresses->size(), 1U);
+    EXPECT_EQ((*addresses)[0].to_string(), "127.0.0.1");
+}
+
 TEST(ApplicationDiagnostics, DnsResolve_SelfCancelledPort_PropagatesCancellation) {
     testing::StrictMock<MockResolver> resolver;
     EXPECT_CALL(resolver, resolve("example.com", domain::RecordKind::A))

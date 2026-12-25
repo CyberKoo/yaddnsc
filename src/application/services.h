@@ -8,11 +8,9 @@
 #include <chrono>
 
 #include "application/ports/driver_update.h"
-#include "application/ports/gateway_factory.h"
 #include "application/ports/ip_source.h"
 #include "application/ports/log.h"
 #include "application/ports/resolver.h"
-#include "application/ports/stop_signal.h"
 
 namespace app {
 
@@ -37,8 +35,8 @@ struct UpdatePolicy {
     std::chrono::seconds max_retry_after{3600};
 };
 
-/// Services — what one update cycle needs. All references are non-owning and
-/// must outlive the run.
+/// Services — what the daemon update stack needs. All references are non-owning
+/// and must outlive the run.
 struct Services {
     ResolverPort& resolver;
     IpSourcePort& ip_source;
@@ -46,20 +44,6 @@ struct Services {
     /// validates a driver's parameters.
     DriverUpdatePort& gateway;
     const LoggerPort& logger;
-    UpdatePolicy policy{};
-};
-
-/// RuntimeServices — what the main loop needs.
-///
-/// The driver gateway starts bridge coroutines in the root nursery. Its factory
-/// is called once inside the run; runner-owned resources keep the gateway alive
-/// until every bridge coroutine has retired.
-struct RuntimeServices {
-    ResolverPort& resolver;
-    IpSourcePort& ip_source;
-    const LoggerPort& logger;
-    GatewayFactoryPort& gateway_factory;
-    StopSignalPort& stop_signal;
     UpdatePolicy policy{};
 };
 

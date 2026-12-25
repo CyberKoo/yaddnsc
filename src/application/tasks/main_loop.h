@@ -1,8 +1,6 @@
 #ifndef YADDNSC_APPLICATION_TASKS_MAIN_LOOP_H
 #define YADDNSC_APPLICATION_TASKS_MAIN_LOOP_H
 
-#include <memory>
-
 #include "coro/task.hpp"
 
 namespace domain {
@@ -10,7 +8,9 @@ struct RuntimeConfig;
 }
 
 namespace app {
-struct RuntimeServices;
+class DriverValidationPort;
+struct Services;
+class StopSignalPort;
 
 /// How the run ended. The process exit status is the command handler's to
 /// choose — the loop reports which of these happened, not how the OS should
@@ -28,13 +28,13 @@ enum class MainLoopOutcome {
 /// Validate driver parameters, then run one supervised task per subdomain.
 /// A stop request cancels the work scope; the process adapter handles repeated
 /// Ctrl-C throughout startup, execution and drain. Already-latched requests
-/// prevent work from starting. Root-child defects cancel the run and propagate;
-/// subdomain defects remain isolated by the nested supervisor group.
-/// Gateway and service borrows remain alive until root children have drained.
-/// Returns the named outcome; ancestor cancellation propagates. Call inside
-/// coro::run with both stop callbacks installed.
-[[nodiscard]] coro::Task<MainLoopOutcome> main_loop(std::shared_ptr<const domain::RuntimeConfig> config,
-                                                    RuntimeServices services);
+/// prevent work from starting. Stop-watcher defects cancel the run and
+/// propagate; subdomain defects remain isolated by the supervisor group.
+/// Caller-owned ports (including the driver gateway and its host nursery) must
+/// outlive this coroutine. Returns the named outcome; ancestor cancellation
+/// propagates.
+[[nodiscard]] coro::Task<MainLoopOutcome> main_loop(const domain::RuntimeConfig& config, Services services,
+                                                    DriverValidationPort& validation, StopSignalPort& stop_signal);
 
 }  // namespace app
 

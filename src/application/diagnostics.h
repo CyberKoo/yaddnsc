@@ -2,7 +2,9 @@
 #define YADDNSC_APPLICATION_DIAGNOSTICS_H
 
 #include <expected>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "application/ports/driver_catalog.h"
@@ -32,6 +34,10 @@ struct DriverListItem {
 /// into the item; allocation failures and other unexpected exceptions propagate.
 [[nodiscard]] std::vector<DriverListItem> list_drivers(const DriverCatalogPort& catalog);
 
+/// Describe one loaded driver by name through the catalog port.
+[[nodiscard]] std::expected<DriverDescription, domain::DriverError> describe_driver(const DriverCatalogPort& catalog,
+                                                                                    std::string_view name);
+
 /// One row of `interface list`: an interface name and its addresses.
 using InterfaceListItem = InterfaceInfo;
 
@@ -39,6 +45,10 @@ using InterfaceListItem = InterfaceInfo;
 /// enumeration pass (NetworkInterfacesPort::list()), so an interface that
 /// disappears mid-listing simply has no row.
 [[nodiscard]] std::vector<InterfaceListItem> list_interfaces(const NetworkInterfacesPort& interfaces);
+
+/// Query the addresses of a single named network interface.
+[[nodiscard]] std::optional<std::vector<domain::InetAddress>> interface_addresses(
+    const NetworkInterfacesPort& interfaces, const std::string& name);
 
 /// Outcome of one DNS lookup.
 struct DnsResolveOutcome {

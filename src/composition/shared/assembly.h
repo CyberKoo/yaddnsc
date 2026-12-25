@@ -10,6 +10,7 @@
 
 #include "application/services.h"
 #include "domain/config/runtime_config.h"
+#include "domain/error/error.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/tls/context.h"
@@ -17,10 +18,6 @@
 #include "infrastructure/plugin/driver_gateway.h"
 
 #include "min_update_interval.h"
-
-namespace domain {
-struct ConfigError;
-}  // namespace domain
 
 namespace dns {
 class Dispatcher;
@@ -36,6 +33,14 @@ class ExternalLogger;
 }  // namespace logging
 
 namespace Composition::internal {
+
+/// Failure returned when assembling a DriverCatalog from config/driver files.
+struct CatalogLoadError {
+    enum class Kind { CONFIG, PLUGIN };
+    Kind kind;
+    std::string message;
+};
+
 /// Production defaults shared by the command assembly paths.
 inline constexpr dns::Policy DNS_POLICY{};
 /// Per-record budget for one driver's configuration validation. Injected, not
@@ -50,14 +55,14 @@ inline constexpr app::UpdatePolicy UPDATE_POLICY{
     .min_update_interval = YADDNSC_MIN_UPDATE_INTERVAL,
 };
 /// Internal startup helpers; call on the main thread before coro::run.
-/// Configuration and loader failures abort the command; allocation defects propagate.
-[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> try_load_runtime_config(
+/// Configuration and loader failures return error values; allocation defects propagate.
+[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_runtime_config(
     const std::string& path);
-[[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& path);
-[[nodiscard]] domain::ResolverSettings load_resolver_config(const std::string& path);
-[[nodiscard]] DriverCatalog load_driver_catalog(const std::string& path);
-[[nodiscard]] DriverCatalog load_catalog(const domain::DriverSettings& settings);
-[[nodiscard]] DriverCatalog load_catalog(const domain::RuntimeConfig& config);
+[[nodiscard]] std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_resolver_config(
+    const std::string& path);
+[[nodiscard]] std::expected<DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& path);
+[[nodiscard]] std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::DriverSettings& settings);
+[[nodiscard]] std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::RuntimeConfig& config);
 [[nodiscard]] std::vector<std::string> collect_config_error_messages(std::span<const domain::ConfigError> errors);
 [[nodiscard]] std::string format_config_errors(std::span<const domain::ConfigError> errors);
 [[nodiscard]] std::shared_ptr<const net::TlsContext> make_default_tls_context();
@@ -65,12 +70,10 @@ inline constexpr app::UpdatePolicy UPDATE_POLICY{
                                                    std::shared_ptr<const net::TlsContext> tls_context);
 [[nodiscard]] plugin::DriverGateway::Options make_gateway_options(const http::Options& options);
 /// The single dispatcher recipe: DNS_POLICY, the shared trust context, and
-/// the factory's std::invalid_argument translated into a ConfigException. The
-/// factory checks protect direct callers too, so drift from static validation
-/// stays a configuration failure instead of an internal exception type
-/// escaping into a command's presentation.
-[[nodiscard]] std::unique_ptr<dns::Dispatcher> make_dispatcher(
-    const domain::ResolverSettings& resolver, const std::shared_ptr<const net::TlsContext>& tls_context);
+/// factory rejections returned as a ConfigError so drift from static validation
+/// stays a configuration failure.
+[[nodiscard]] std::expected<std::unique_ptr<dns::Dispatcher>, domain::ConfigError> make_dispatcher(
+    const domain::ResolverSettings& resolver, const http::Options& http_options);
 /// A run loop with trace diagnostics already wired; the caller owns it until
 /// coro::run returns.
 [[nodiscard]] std::unique_ptr<coro::Loop> make_traced_loop();

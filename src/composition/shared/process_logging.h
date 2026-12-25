@@ -1,18 +1,45 @@
 #ifndef YADDNSC_COMPOSITION_SHARED_PROCESS_LOGGING_H
 #define YADDNSC_COMPOSITION_SHARED_PROCESS_LOGGING_H
 
-#include <functional>
+#include <exception>
 #include <optional>
 
 #include "application/ports/log_level.h"
+#include "infrastructure/logging/async_logging.h"
+#include "infrastructure/logging/level_scope.h"
 
 namespace Composition::internal {
 
-/// Own the asynchronous logging pipeline with an optional application-level override.
-[[nodiscard]] int with_logging(std::optional<app::LogLevel> requested, const std::function<int()>& action);
+/// RAII owner of the process-wide asynchronous logging session and its
+/// verbosity override. Construct after installing process signal masks so the
+/// async drain thread inherits them; destruction restores the level and drains
+/// queued records before shutting down the logging pipeline.
+class ProcessLogging {
+public:
+    explicit ProcessLogging(std::optional<app::LogLevel> requested);
 
-/// Own the asynchronous logging pipeline with all log emission suppressed.
-[[nodiscard]] int with_logging_off(const std::function<int()>& action);
+    /// Construct a logging session with all emission suppressed (`off`).
+    [[nodiscard]] static ProcessLogging silent();
+
+    ~ProcessLogging() noexcept;
+
+    ProcessLogging(const ProcessLogging&) = delete;
+    ProcessLogging& operator=(const ProcessLogging&) = delete;
+    ProcessLogging(ProcessLogging&&) = delete;
+    ProcessLogging& operator=(ProcessLogging&&) = delete;
+
+private:
+    struct SilentTag {};
+
+    explicit ProcessLogging(SilentTag);
+
+    logging::Session session_;
+    logging::LevelScope level_;
+};
+
+/// Report an unhandled startup exception through the default logger before
+/// tearing down the logging pipeline. Safe when ProcessLogging failed to start.
+void report_bootstrap_failure(const std::exception& error) noexcept;
 
 }  // namespace Composition::internal
 

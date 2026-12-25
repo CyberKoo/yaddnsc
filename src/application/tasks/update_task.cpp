@@ -47,12 +47,8 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         .interface = subdomain.interface,
         .param = subdomain.ip_source_param,
     };
-    const auto source_result = co_await coro::with_timeout(
-        services.policy.ip_source_budget,
-        [&services,
-         query]() -> coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> {
-            co_return co_await services.ip_source.resolve(query);
-        });
+    const auto source_result =
+        co_await coro::with_timeout(services.policy.ip_source_budget, services.ip_source.resolve(query));
     if (source_result.timed_out) {
         // Our own budget fired: a transient source
         // failure, not an abort — skip this cycle.
@@ -91,12 +87,8 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         // surfaces in seconds instead of holding the whole cycle to
         // cycle budget. Timeout is a scope property composed here, not an
         // I/O parameter — the new exchange layer has none.
-        const auto read = co_await coro::with_timeout(
-            services.policy.dns_read_budget,
-            [&services, &task,
-             &subdomain]() -> coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> {
-                co_return co_await services.resolver.resolve(task.fqdn, subdomain.type);
-            });
+        const auto read = co_await coro::with_timeout(services.policy.dns_read_budget,
+                                                      services.resolver.resolve(task.fqdn, subdomain.type));
 
         if (read.timed_out) {
             // Our own budget fired: a transient read failure, not an abort —

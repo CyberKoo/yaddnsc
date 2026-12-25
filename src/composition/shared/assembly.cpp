@@ -6,7 +6,6 @@
 #include <expected>
 #include <memory>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,7 +16,6 @@
 #include "coro/host.h"
 #include "coro/loop.h"
 #include "domain/error/error.h"
-#include "infrastructure/config/config_exception.h"
 #include "infrastructure/config/loader.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
@@ -26,7 +24,6 @@
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/plugin/driver_loader.h"
-#include "infrastructure/plugin/plugin_load_exception.h"
 #include "infrastructure/plugin/plugin_package.h"
 
 #include "config_cmake.h"
@@ -110,25 +107,27 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     return {.http = http_options, .exchange_budget = std::chrono::seconds(5)};
 }
 
-[[nodiscard]] std::unique_ptr<dns::Dispatcher> make_dispatcher(
-    const domain::ResolverSettings& resolver, const std::shared_ptr<const net::TlsContext>& tls_context) {
+[[nodiscard]] std::expected<std::unique_ptr<dns::Dispatcher>, domain::ConfigError> make_dispatcher(
+    const domain::ResolverSettings& resolver, const http::Options& http_options) {
     dns::DispatcherDependencies deps;
-    deps.tls_context = tls_context;
-    deps.user_agent = YADDNSC::get_full_version();
+    deps.tls_context = http_options.tls_context;
+    deps.resolve = http_options.resolve;
+    deps.user_agent = http_options.user_agent;
 #if YADDNSC_HAS_DOQ
-    if (tls_context != nullptr && std::ranges::any_of(resolver.servers, [](const domain::DnsServer& server) {
-            return server.address.starts_with("quic://");
-        })) {
-        if (auto quic_ctx = net::QuicContext::create_from(*tls_context)) {
+    if (http_options.tls_context != nullptr &&
+        std::ranges::any_of(resolver.servers,
+                            [](const domain::DnsServer& server) { return server.address.starts_with("quic://"); })) {
+        if (auto quic_ctx = net::QuicContext::create_from(*http_options.tls_context)) {
             deps.quic_context = std::move(*quic_ctx);
         } else {
             SPDLOG_WARN("Failed to initialize QUIC trust context; DoQ targets will fail to connect");
         }
     }
 #endif
-    auto dispatcher = dns::make_dispatcher(resolver, resolver.bootstrap_servers, deps, DNS_POLICY);
+    auto dispatcher = dns::make_dispatcher(resolver, deps, DNS_POLICY);
     if (!dispatcher) {
-        throw ConfigException(dispatcher.error());
+        return std::unexpected(
+            domain::ConfigError{domain::ConfigError::Code::INVALID_RESOLVER, std::move(dispatcher.error())});
     }
     return std::move(*dispatcher);
 }
@@ -177,7 +176,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 
 /// Load exactly one validated runtime configuration for a composition path.
 /// No runtime dependency may re-normalize the raw DTO afterwards.
-[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> try_load_runtime_config(
+[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_runtime_config(
     const std::string& config_path) {
     auto config = Config::load_and_validate_runtime_config(config_path);
     if (!config.has_value()) {
@@ -187,31 +186,24 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     return std::move(*config);
 }
 
-[[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& config_path) {
-    auto config = try_load_runtime_config(config_path);
-    if (!config.has_value()) {
-        throw ConfigException(format_config_errors(config.error()));
-    }
-    return std::move(*config);
-}
-
-[[nodiscard]] domain::ResolverSettings load_resolver_config(const std::string& config_path) {
+[[nodiscard]] std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_resolver_config(
+    const std::string& config_path) {
     auto resolver = Config::load_and_validate_resolver_settings(config_path);
     if (!resolver.has_value()) {
-        throw ConfigException(format_config_errors(resolver.error()));
+        return std::unexpected(std::move(resolver.error()));
     }
     fill_bootstrap_servers(*resolver);
     return std::move(*resolver);
 }
 
 /// Fill a catalog with the configured drivers.
-DriverCatalog load_catalog(const domain::DriverSettings& settings) {
+std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::DriverSettings& settings) {
     auto loaded = DriverLoader::load(settings);
     if (!loaded) {
-        if (loaded.error().code == plugin::DriverLoadError::Code::INVALID_SETTINGS) {
-            throw ConfigException(loaded.error().message);
-        }
-        throw PluginLoadException(loaded.error().message);
+        const auto kind = loaded.error().code == plugin::DriverLoadError::Code::INVALID_SETTINGS
+                              ? CatalogLoadError::Kind::CONFIG
+                              : CatalogLoadError::Kind::PLUGIN;
+        return std::unexpected(CatalogLoadError{kind, std::move(loaded.error().message)});
     }
 
     for (const auto& warning : loaded->warnings) {
@@ -231,12 +223,16 @@ DriverCatalog load_catalog(const domain::DriverSettings& settings) {
     return catalog;
 }
 
-DriverCatalog load_catalog(const domain::RuntimeConfig& config) {
+std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::RuntimeConfig& config) {
     return load_catalog(config.drivers);
 }
 
-DriverCatalog load_driver_catalog(const std::string& config_path) {
-    return load_catalog(Config::load_driver_settings(config_path));
+std::expected<DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& config_path) {
+    auto settings = Config::load_driver_settings(config_path);
+    if (!settings) {
+        return std::unexpected(CatalogLoadError{CatalogLoadError::Kind::CONFIG, std::move(settings.error().message)});
+    }
+    return load_catalog(*settings);
 }
 
 }  // namespace Composition::internal

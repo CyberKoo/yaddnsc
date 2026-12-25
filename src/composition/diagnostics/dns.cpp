@@ -16,7 +16,7 @@
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/config/loader.h"
-#include "infrastructure/dns/resolver/resolver_adapter.h"
+#include "infrastructure/dns/resolver/dispatcher.h"
 #include "support/uri/uri.h"
 
 namespace coro {
@@ -48,15 +48,20 @@ namespace {
 }  // namespace
 
 int run_dns_resolve(const app::DnsResolveRequest& request) {
-    const auto resolver = internal::load_resolver_config(request.config_path);
+    auto resolver = internal::load_resolver_config(request.config_path);
+    if (!resolver.has_value()) {
+        return Cli::present_error(internal::format_config_errors(resolver.error()));
+    }
     const auto tls_context = internal::make_default_tls_context();
-    const auto dispatcher = internal::make_dispatcher(resolver, tls_context);
-    dns::DispatcherResolverPort resolver_port{*dispatcher};
+    const auto http_options = internal::make_coro_http_options(*resolver, tls_context);
+    auto dispatcher = internal::make_dispatcher(*resolver, http_options);
+    if (!dispatcher.has_value()) {
+        return Cli::present_error(dispatcher.error().message);
+    }
     // A plain root preserves the default Ctrl-C disposition for this one-shot request.
     auto loop = internal::make_traced_loop();
-    auto bounded = coro::run(*loop, coro::with_timeout(internal::DNS_DIAGNOSTIC_BUDGET, [&resolver_port, &request] {
-        return app::dns_resolve(resolver_port, request.host, request.type);
-    }));
+    auto bounded = coro::run(*loop, coro::with_timeout(internal::DNS_DIAGNOSTIC_BUDGET,
+                                                       app::dns_resolve(**dispatcher, request.host, request.type)));
     const app::DnsResolveOutcome outcome =
         bounded.timed_out
             ? app::DnsResolveOutcome{
@@ -76,13 +81,16 @@ int run_dns_resolve(const app::DnsResolveRequest& request) {
 
 int run_dns_resolver(const app::DnsResolverRequest& request) {
     // Intentionally show the raw DTO: inspection must work even when runtime validation fails.
-    const auto resolver = Config::load_raw_resolver_view(request.config_path);
+    auto resolver = Config::load_raw_resolver_view(request.config_path);
+    if (!resolver.has_value()) {
+        return Cli::present_error(resolver.error().message);
+    }
     std::vector<Cli::DnsServerView> servers;
-    servers.reserve(resolver.servers.size());
-    for (const auto& server : resolver.servers) {
+    servers.reserve(resolver->servers.size());
+    for (const auto& server : resolver->servers) {
         servers.push_back(make_dns_server_view(server));
     }
-    return Cli::present_dns_resolver(resolver.use_custom_servers, resolver.strategy, servers);
+    return Cli::present_dns_resolver(resolver->use_custom_servers, resolver->strategy, servers);
 }
 
 }  // namespace Composition::detail

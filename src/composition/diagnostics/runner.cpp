@@ -1,5 +1,6 @@
 #include "runner.h"
 
+#include <cstdlib>
 #include <exception>
 #include <optional>
 #include <variant>
@@ -13,38 +14,67 @@
 
 namespace {
 
-template<typename... Fs>
-struct Overloaded : Fs... {
-    using Fs::operator()...;
+struct DiagnosticDispatcher {
+    [[nodiscard]] int operator()(const app::DriverListRequest& r) const {
+        return Composition::detail::run_driver_list(r);
+    }
+
+    [[nodiscard]] int operator()(const app::DriverInfoRequest& r) const {
+        return Composition::detail::run_driver_info(r);
+    }
+
+    [[nodiscard]] int operator()(const app::InterfaceListRequest& r) const {
+        return Composition::detail::run_interface_list(r);
+    }
+
+    [[nodiscard]] int operator()(const app::InterfaceIpRequest& r) const {
+        return Composition::detail::run_interface_ip(r);
+    }
+
+    [[nodiscard]] int operator()(const app::DnsResolveRequest& r) const {
+        return Composition::detail::run_dns_resolve(r);
+    }
+
+    [[nodiscard]] int operator()(const app::DnsResolverRequest& r) const {
+        return Composition::detail::run_dns_resolver(r);
+    }
+
+    [[nodiscard]] int operator()(const app::ConfigShowRequest& r) const {
+        return Composition::detail::run_config_show(r);
+    }
+
+    [[nodiscard]] int operator()(const app::ConfigTestRequest& r) const {
+        return Composition::detail::run_config_test(r);
+    }
+
+    [[nodiscard]] int operator()(const app::InfoRequest& r) const { return Composition::detail::run_info(r); }
 };
 
-[[nodiscard]] int dispatch(const app::DiagnosticRequest& request) {
-    return std::visit(Overloaded{
-                          [](const app::DriverListRequest& r) { return Composition::detail::run_driver_list(r); },
-                          [](const app::DriverInfoRequest& r) { return Composition::detail::run_driver_info(r); },
-                          [](const app::InterfaceListRequest& r) { return Composition::detail::run_interface_list(r); },
-                          [](const app::InterfaceIpRequest& r) { return Composition::detail::run_interface_ip(r); },
-                          [](const app::DnsResolveRequest& r) { return Composition::detail::run_dns_resolve(r); },
-                          [](const app::DnsResolverRequest& r) { return Composition::detail::run_dns_resolver(r); },
-                          [](const app::ConfigShowRequest& r) { return Composition::detail::run_config_show(r); },
-                          [](const app::ConfigTestRequest& r) { return Composition::detail::run_config_test(r); },
-                          [](const app::InfoRequest& r) { return Composition::detail::run_info(r); },
-                      },
-                      request);
+[[nodiscard]] bool is_quiet_config_test(const app::DiagnosticRequest& request) noexcept {
+    const auto* test = std::get_if<app::ConfigTestRequest>(&request);
+    return test != nullptr && test->quiet;
+}
+
+[[nodiscard]] int execute_diagnostic(const app::DiagnosticRequest& request) {
+    try {
+        return std::visit(DiagnosticDispatcher{}, request);
+    } catch (const std::exception& error) {
+        return Cli::present_error(error);
+    }
 }
 
 }  // namespace
 
 int Composition::run_diagnostic(const app::DiagnosticRequest& request, const std::optional<app::LogLevel> log_level) {
-    const auto run_action = [&] {
-        try {
-            return dispatch(request);
-        } catch (const std::exception& error) {
-            return Cli::present_error(error);
+    try {
+        if (is_quiet_config_test(request)) {
+            const auto logging = Composition::internal::ProcessLogging::silent();
+            return execute_diagnostic(request);
         }
-    };
-    if (const auto* test = std::get_if<app::ConfigTestRequest>(&request); test != nullptr && test->quiet) {
-        return Composition::internal::with_logging_off(run_action);
+        const Composition::internal::ProcessLogging logging{log_level};
+        return execute_diagnostic(request);
+    } catch (const std::exception& error) {
+        Composition::internal::report_bootstrap_failure(error);
+        return EXIT_FAILURE;
     }
-    return Composition::internal::with_logging(log_level, run_action);
 }

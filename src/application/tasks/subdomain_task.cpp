@@ -11,6 +11,7 @@
 #include <expected>
 #include <optional>
 #include <random>
+#include <string_view>
 
 #include "application/log_macros.h"
 #include "application/services.h"
@@ -29,15 +30,6 @@
 namespace app {
 
 namespace {
-
-/// A failed forced cycle remains due until publishing succeeds.
-[[nodiscard]] bool evaluate_force(int force_interval, coro::TimePoint last_force, coro::TimePoint now) noexcept {
-    if (force_interval <= 0) {
-        return false;
-    }
-    const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - last_force).count();
-    return elapsed >= force_interval;
-}
 
 constexpr unsigned int MAX_BACKOFF_FAILURES = 30U;
 
@@ -138,6 +130,89 @@ struct NextSchedule {
     return deadline;
 }
 
+/// Pure cadence, force-update, and retry-backoff state machine for one subdomain.
+class SubdomainSchedule {
+public:
+    struct Step {
+        std::optional<coro::TimePoint> deadline;
+        bool retry_after_clamped{false};
+    };
+
+    SubdomainSchedule(const int update_interval, const int force_interval, const UpdatePolicy& policy,
+                      const coro::TimePoint start) noexcept
+        : update_interval_(update_interval), force_interval_(force_interval), policy_(policy),
+          // First cycle forced when the interval is positive: start one full
+          // interval in the past, independent of system uptime.
+          last_force_(force_interval > 0 ? start - std::chrono::seconds{force_interval} : coro::TimePoint{}),
+          next_start_(start) {}
+
+    /// A failed forced cycle remains due until publishing succeeds.
+    [[nodiscard]] bool should_force(const coro::TimePoint cycle_start) const noexcept {
+        if (force_interval_ <= 0) {
+            return false;
+        }
+        return std::chrono::duration_cast<std::chrono::seconds>(cycle_start - last_force_).count() >= force_interval_;
+    }
+
+    [[nodiscard]] Step on_cycle_finished(const bool succeeded, const bool skipped_no_address, const bool was_forced,
+                                         const int retry_after_seconds, const coro::TimePoint now) noexcept {
+        if (succeeded) {
+            consecutive_failures_ = 0;
+            if (was_forced) {
+                last_force_ = now;
+            }
+        } else if (!skipped_no_address && consecutive_failures_ < MAX_BACKOFF_FAILURES) {
+            ++consecutive_failures_;
+        }
+
+        const auto schedule = compute_cycle_schedule(update_interval_, succeeded, skipped_no_address,
+                                                     retry_after_seconds, consecutive_failures_, policy_);
+        const auto deadline = compute_next_start(now, next_start_, schedule.delay, schedule.anchored_at_failure);
+        if (deadline) {
+            next_start_ = *deadline;
+        }
+        return Step{.deadline = deadline, .retry_after_clamped = schedule.retry_after_clamped};
+    }
+
+    [[nodiscard]] std::optional<coro::TimePoint> on_defect(const coro::TimePoint cycle_start,
+                                                           const coro::TimePoint now) noexcept {
+        if (consecutive_failures_ < MAX_BACKOFF_FAILURES) {
+            ++consecutive_failures_;
+        }
+        // Preserve the restart policy: a defect keeps force updates due on the
+        // next cycle and backs off across consecutive failures.
+        last_force_ = force_interval_ > 0 ? cycle_start - std::chrono::seconds{force_interval_} : coro::TimePoint{};
+        const auto delay = compute_backoff_delay(update_interval_, consecutive_failures_, policy_.max_failure_backoff);
+        const auto deadline = compute_next_start(now, next_start_, delay, /*anchored_at_failure=*/true);
+        if (deadline) {
+            next_start_ = *deadline;
+        }
+        return deadline;
+    }
+
+private:
+    int update_interval_;
+    int force_interval_;
+    UpdatePolicy policy_;
+    coro::TimePoint last_force_;
+    // Scheduled cycle start; plain intervals advance in whole steps so neither
+    // cycle duration nor timer latency drifts the long-run cadence.
+    coro::TimePoint next_start_;
+    unsigned int consecutive_failures_{0};
+};
+
+[[nodiscard]] int resolve_update_interval(const int configured, const int configured_min, const std::string_view fqdn,
+                                          const LoggerPort& logger) {
+    const int min_interval = std::max(1, configured_min);
+    if (configured > 0) {
+        return configured;
+    }
+    // Configurations built without static validation still need a pacing wait.
+    YLOG_WARN(logger, "Subdomain \"{}\" has a non-positive update interval ({}); clamping to the minimum {}s", fqdn,
+              configured, min_interval);
+    return min_interval;
+}
+
 }  // namespace
 
 coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain::SubdomainConfig& subdomain,
@@ -148,17 +223,8 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
         .fqdn = domain::make_fqdn(domain.name, subdomain.name),
     };
 
-    const int min_interval = std::max(1, services.policy.min_update_interval);
-    int update_interval = subdomain.update_interval;
-    // Configurations built without static validation still need a pacing wait.
-    if (update_interval <= 0) {
-        YLOG_WARN(services.logger,
-                  "Subdomain \"{}\" has a non-positive update interval ({}); clamping to the minimum {}s", task.fqdn,
-                  update_interval, min_interval);
-        update_interval = min_interval;
-    }
-
-    const int force_interval = domain.force_update;
+    const int update_interval = resolve_update_interval(subdomain.update_interval, services.policy.min_update_interval,
+                                                        task.fqdn, services.logger);
 
     if (const auto jitter = compute_startup_jitter(services.policy.max_startup_jitter, update_interval);
         jitter > std::chrono::milliseconds::zero()) {
@@ -166,32 +232,16 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
         co_await coro::sleep_for(jitter);
     }
 
-    // First cycle forced when the interval is positive: start one full interval
-    // in the past, so the elapsed time never depends on system uptime.
-    coro::TimePoint last_force =
-        force_interval > 0 ? co_await coro::current_time() - std::chrono::seconds(force_interval) : coro::TimePoint{};
-
-    // Scheduled cycle start; the plain interval advances it in whole steps
-    // instead of re-sampling the clock after each wake-up.
-    coro::TimePoint next_start = co_await coro::current_time();
-    unsigned int consecutive_failures = 0;
-
+    SubdomainSchedule schedule{update_interval, domain.force_update, services.policy, co_await coro::current_time()};
     for (;;) {
-        // The plain interval is anchored at the scheduled cycle start, not at
-        // the time the timer actually fired: a slow cycle or a late wake-up
-        // shortens the following wait, so neither the cycle duration nor timer
-        // latency accumulates into the long-run cadence. A cycle that overran
-        // its interval is followed by an immediate one, and the schedule
-        // restarts there instead of catching up with a burst of cycles.
         const auto cycle_start = co_await coro::current_time();
+        std::optional<coro::TimePoint> next_deadline;
+        bool defect = false;
         try {
-            task.force_update = evaluate_force(force_interval, last_force, cycle_start);
+            task.force_update = schedule.should_force(cycle_start);
 
-            const auto outcome = co_await coro::with_timeout(services.policy.update_budget,
-                                                             [&task, &services]() -> coro::Task<UpdateCycleOutcome> {
-                                                                 co_return co_await update_task(task, services);
-                                                             });
-
+            const auto outcome =
+                co_await coro::with_timeout(services.policy.update_budget, update_task(task, services));
             if (outcome.timed_out) {
                 YLOG_WARN(services.logger, "Update cycle for \"{}\" timed out after {}ms", task.fqdn,
                           services.policy.update_budget.count());
@@ -203,61 +253,35 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
             const int retry_after_seconds =
                 (!outcome.timed_out && !outcome->has_value()) ? outcome->error().retry_after_seconds : 0;
 
-            if (succeeded) {
-                consecutive_failures = 0;
-                if (task.force_update) {
-                    last_force = co_await coro::current_time();
-                }
-            } else if (!skipped_no_address && consecutive_failures < MAX_BACKOFF_FAILURES) {
-                ++consecutive_failures;
-            }
-
-            const auto schedule = compute_cycle_schedule(update_interval, succeeded, skipped_no_address,
-                                                         retry_after_seconds, consecutive_failures, services.policy);
-            if (schedule.retry_after_clamped) {
+            const auto step = schedule.on_cycle_finished(succeeded, skipped_no_address, task.force_update,
+                                                         retry_after_seconds, co_await coro::current_time());
+            if (step.retry_after_clamped) {
                 YLOG_WARN(services.logger, "Provider retry hint for \"{}\" is clamped from {}s to {}s", task.fqdn,
                           retry_after_seconds, services.policy.max_retry_after.count());
             }
-
-            const auto now = co_await coro::current_time();
-            const auto deadline = compute_next_start(now, next_start, schedule.delay, schedule.anchored_at_failure);
-            if (!deadline) {
-                YLOG_ERROR(services.logger, "Update schedule for \"{}\" exhausted the timer range", task.fqdn);
-                co_return;
-            }
-            next_start = *deadline;
-
-            co_await coro::sleep_until(next_start);
-            continue;
+            next_deadline = step.deadline;
         } catch (const coro::Cancelled&) {
             YLOG_DEBUG(services.logger, "Subdomain task for \"{}\" stopped", task.fqdn);
             throw;
         } catch (const std::exception& error) {
             YLOG_ERROR(services.logger, "Update cycle for \"{}\" failed; retrying with backoff: {}", task.fqdn,
                        error.what());
+            defect = true;
         } catch (...) {
             YLOG_ERROR(services.logger,
                        "Update cycle for \"{}\" failed with a non-standard exception; retrying with backoff",
                        task.fqdn);
+            defect = true;
         }
 
-        // Preserve the former restart policy: a defect makes the next cycle
-        // forced when force updates are enabled, and backs off across repeated
-        // consecutive failures.
-        if (consecutive_failures < MAX_BACKOFF_FAILURES) {
-            ++consecutive_failures;
+        if (defect) {
+            next_deadline = schedule.on_defect(cycle_start, co_await coro::current_time());
         }
-        last_force = force_interval > 0 ? cycle_start - std::chrono::seconds(force_interval) : coro::TimePoint{};
-        const auto delay =
-            compute_backoff_delay(update_interval, consecutive_failures, services.policy.max_failure_backoff);
-        const auto now = co_await coro::current_time();
-        const auto deadline = compute_next_start(now, next_start, delay, /*anchored_at_failure=*/true);
-        if (!deadline) {
+        if (!next_deadline) {
             YLOG_ERROR(services.logger, "Update schedule for \"{}\" exhausted the timer range", task.fqdn);
             co_return;
         }
-        next_start = *deadline;
-        co_await coro::sleep_until(next_start);
+        co_await coro::sleep_until(*next_deadline);
     }
 }
 
