@@ -109,31 +109,66 @@ guard_check("HTTP protocol sub-layer must not depend on parent HTTP client/sessi
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.cpp)
 
 # ------------------------------------------------------------------------------
-# 1. domain: no infrastructure, third-party libraries or cancellation plumbing
-#    support: pure host-internal utilities — no domain/application/infrastructure/OpenSSL
+# 1. domain: no infrastructure, upper layers, coro, third-party libraries or
+#    cancellation plumbing (only support/ip_literal.h is permitted from support/)
+#    support: pure host-internal utilities — no upper layers or third-party libs
 # ------------------------------------------------------------------------------
-guard_check("domain must not include infrastructure/Glaze/spdlog/CLI11/CancellationToken"
-    "${INC_RE}[<\"](infrastructure/|glaze/|spdlog/|CLI/|[^\">]*[Cc]ancellation[Tt]oken[^\">]*)"
+guard_check("domain must not include upper layers, coro, infrastructure, third-party libraries, or CancellationToken"
+    "${INC_RE}[<\"](application/|coro/|cli/|composition/|daemon/|infrastructure/|glaze/|spdlog/|CLI/|[^\">]*[Cc]ancellation[Tt]oken[^\">]*)"
     ${PROJECT_SOURCE_DIR}/src/domain/*.h
     ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
     ${PROJECT_SOURCE_DIR}/src/domain/*.cpp)
 
-guard_check("support must not depend on domain, application, infrastructure, coro, or OpenSSL"
-    "${INC_RE}[<\"](domain/|application/|infrastructure/|coro/|openssl/)"
+file(GLOB_RECURSE domain_support_check_files RELATIVE ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/domain/*.h
+    ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/domain/*.cpp)
+foreach (f ${domain_support_check_files})
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}[<\"]support/")
+    foreach (line ${lines})
+        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
+            continue()
+        endif ()
+        if (line MATCHES "${INC_RE}\"support/ip_literal\\.h\"")
+            continue()
+        endif ()
+        string(STRIP "${line}" stripped)
+        set(violations "${violations}\n  ${f}: domain may include only support/ip_literal.h from support/\n      ${stripped}")
+    endforeach ()
+endforeach ()
+
+guard_check("support must not depend on upper layers, coro, or third-party runtime libraries"
+    "${INC_RE}[<\"](domain/|application/|infrastructure/|coro/|cli/|composition/|daemon/|openssl/|glaze/|spdlog/|CLI/)"
     ${PROJECT_SOURCE_DIR}/src/support/*.h
     ${PROJECT_SOURCE_DIR}/src/support/*.hpp
     ${PROJECT_SOURCE_DIR}/src/support/*.cpp)
 
 # ------------------------------------------------------------------------------
-# coro: like domain, the coroutine runtime is a base module. It holds no logging
-# backend — loop trace diagnostics leave through the injected Loop::TraceSink,
-# and composition wires that sink to the central backend.
+# coro: like domain, the coroutine runtime is a base module. It must not depend
+# on business/application/infrastructure layers or a logging backend — loop
+# trace diagnostics leave through the injected Loop::TraceSink, and composition
+# wires that sink to the central backend.
 # ------------------------------------------------------------------------------
 guard_check("the coroutine runtime must not include a logging backend (composition wires Loop::TraceSink)"
     "${INC_RE}[<\"]spdlog/"
     ${PROJECT_SOURCE_DIR}/src/coro/*.h
     ${PROJECT_SOURCE_DIR}/src/coro/*.hpp
     ${PROJECT_SOURCE_DIR}/src/coro/*.cpp)
+
+guard_check("the coroutine runtime must not depend on business layers or third-party I/O"
+    "${INC_RE}[<\"](domain/|application/|infrastructure/|cli/|composition/|daemon/|glaze/|CLI/|openssl/)"
+    ${PROJECT_SOURCE_DIR}/src/coro/*.h
+    ${PROJECT_SOURCE_DIR}/src/coro/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/coro/*.cpp)
+
+# ------------------------------------------------------------------------------
+# Public SDK/util headers under include/yaddnsc/ must never include host src/
+# modules or host-only libraries.
+# ------------------------------------------------------------------------------
+guard_check("public headers under include/yaddnsc/ must not include host src/ modules"
+    "${INC_RE}[<\"](src/|domain/|application/|infrastructure/|coro/|cli/|composition/|daemon/|support/|spdlog/|CLI/|magic_enum/)"
+    ${PROJECT_SOURCE_DIR}/include/yaddnsc/*.h
+    ${PROJECT_SOURCE_DIR}/include/yaddnsc/*.hpp)
 
 # ------------------------------------------------------------------------------
 # coro/detail is runtime-private. Host code bridging foreign threads into the

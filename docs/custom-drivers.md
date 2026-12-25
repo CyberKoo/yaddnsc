@@ -234,7 +234,7 @@ The SDK headers in `include/yaddnsc/sdk/` are the source of truth for the plugin
 
 ## SDK source API and migration notes
 
-`<yaddnsc/sdk/version.hpp>` exposes `YADDNSC_SDK_VERSION` and its major/minor/patch macros, initially matching the application version. The CMake package version selects source compatibility; the descriptor's ABI version selects runtime compatibility. Only the C ABI is a stable binary interface. Installed headers under `yaddnsc/sdk` and `yaddnsc/util` are supported source APIs; their documented namespace aliases do not create separate implementations. CMake is the formal build entry point; pkg-config is deferred until a consumer needs it.
+`<yaddnsc/sdk/version.hpp>` exposes `YADDNSC_SDK_VERSION` and its major/minor/patch macros, initially matching the application version. The CMake package version selects source compatibility; the descriptor's ABI version selects runtime compatibility. Only the C ABI is a stable binary interface. Installed headers under `<yaddnsc/sdk/...>` are the supported public plugin source API; `<yaddnsc/util/...>` holds the shared internal backing headers re-exported through `<yaddnsc/sdk/...>` and must not be included directly by plugins. CMake is the formal build entry point; pkg-config is deferred until a consumer needs it.
 
 Source changes for this SDK revision:
 

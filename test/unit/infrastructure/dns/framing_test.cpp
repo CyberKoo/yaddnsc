@@ -1,5 +1,5 @@
 //
-// Unit tests for dns/wire/framing.h — the classic TCP length-prefix codec.
+// Unit tests for infrastructure/dns/codec/framing.hpp — the classic TCP length-prefix codec.
 //
 // Tests cover:
 //   - frame_message: prefix encoding, the 65535-octet protocol ceiling

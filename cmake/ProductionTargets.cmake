@@ -93,10 +93,15 @@ if (YADDNSC_HAS_DOQ)
         src/infrastructure/network/factory/default_quic_factory.cpp
     )
 endif ()
+# Header-only log-level query helper shared by infrastructure modules that
+# guard lazy formatting without pulling in yaddnsc_application.
+add_library(yaddnsc_logging_level INTERFACE)
+target_link_libraries(yaddnsc_logging_level INTERFACE yaddnsc_internal_headers spdlog::spdlog)
+
 yaddnsc_production_module(yaddnsc_net)
 target_link_libraries(yaddnsc_net
     PUBLIC yaddnsc_coro yaddnsc_domain
-    PRIVATE OpenSSL::SSL OpenSSL::Crypto spdlog::spdlog yaddnsc_fmt
+    PRIVATE OpenSSL::SSL OpenSSL::Crypto spdlog::spdlog yaddnsc_logging_level yaddnsc_fmt
 )
 
 # Low-level DNS exchange, bootstrap lookup and /etc/resolv.conf discovery.
@@ -110,7 +115,7 @@ add_library(yaddnsc_dns_bootstrap STATIC
 yaddnsc_production_module(yaddnsc_dns_bootstrap)
 target_link_libraries(yaddnsc_dns_bootstrap
     PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
-    PRIVATE yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog yaddnsc_logging_level magic_enum yaddnsc_fmt
 )
 
 # Coroutine HTTP client and protocol implementation.
@@ -151,7 +156,7 @@ endif ()
 yaddnsc_production_module(yaddnsc_dns)
 target_link_libraries(yaddnsc_dns
     PUBLIC yaddnsc_domain yaddnsc_dns_endpoint yaddnsc_net yaddnsc_coro yaddnsc_application
-    PRIVATE yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog yaddnsc_logging_level magic_enum yaddnsc_fmt
 )
 
 # Domain layer — pure rules and value types (no I/O, threading, or clock reads).
@@ -269,8 +274,8 @@ add_library(yaddnsc_plugin_infrastructure STATIC
 )
 yaddnsc_production_module(yaddnsc_plugin_infrastructure)
 target_link_libraries(yaddnsc_plugin_infrastructure
-    PUBLIC yaddnsc_application
-    PRIVATE yaddnsc_http yaddnsc_net spdlog::spdlog yaddnsc_fmt ${CMAKE_DL_LIBS}
+    PUBLIC yaddnsc_application yaddnsc_http
+    PRIVATE yaddnsc_net spdlog::spdlog yaddnsc_fmt ${CMAKE_DL_LIBS}
 )
 
 # Async IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort and
@@ -287,7 +292,7 @@ add_library(yaddnsc_ip_source STATIC
 yaddnsc_production_module(yaddnsc_ip_source)
 target_link_libraries(yaddnsc_ip_source
     PUBLIC yaddnsc_domain yaddnsc_application yaddnsc_http yaddnsc_net yaddnsc_coro
-    PRIVATE yaddnsc_ip_source_system yaddnsc_dns_codec spdlog::spdlog yaddnsc_fmt
+    PRIVATE yaddnsc_ip_source_system yaddnsc_dns_codec spdlog::spdlog yaddnsc_logging_level yaddnsc_fmt
 )
 
 add_library(yaddnsc_logging_adapter STATIC
@@ -297,7 +302,7 @@ add_library(yaddnsc_logging_adapter STATIC
 )
 yaddnsc_production_module(yaddnsc_logging_adapter)
 target_link_libraries(yaddnsc_logging_adapter
-    PUBLIC yaddnsc_application
+    PUBLIC yaddnsc_application yaddnsc_logging_level
     PRIVATE spdlog::spdlog
 )
 

@@ -1,5 +1,5 @@
 //
-// Unit tests for dns/wire/builder.h — dns::QueryBuilder.
+// Unit tests for infrastructure/dns/codec/builder.h — dns::QueryBuilder.
 //
 // Tests cover:
 //   - Header field encoding (ID, flags, counts)

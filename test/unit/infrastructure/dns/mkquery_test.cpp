@@ -1,5 +1,5 @@
 //
-// Unit tests for dns/wire/query.h — DNS query packet construction.
+// Unit tests for infrastructure/dns/codec/builder.h — DNS query packet construction.
 //
 // Tests:
 //   - mkquery constructs a valid RFC 1035 query packet.

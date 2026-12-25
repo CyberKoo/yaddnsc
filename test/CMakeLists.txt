@@ -125,6 +125,8 @@ target_link_libraries(yaddnsc_prod_all INTERFACE
     yaddnsc_composition_shared
     yaddnsc_composition_daemon
     yaddnsc_composition_diagnostics
+    yaddnsc_uri
+    yaddnsc_dns_endpoint
     yaddnsc_dns_codec
     yaddnsc_ip_source_system
     yaddnsc_net
