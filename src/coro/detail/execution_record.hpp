@@ -15,8 +15,8 @@
 // all run there.
 //
 
-#ifndef YADDNSC_CORO_DETAIL_EXECUTION_RECORD_H
-#define YADDNSC_CORO_DETAIL_EXECUTION_RECORD_H
+#ifndef YADDNSC_CORO_DETAIL_EXECUTION_RECORD_HPP
+#define YADDNSC_CORO_DETAIL_EXECUTION_RECORD_HPP
 
 #include <cassert>
 #include <coroutine>
@@ -246,9 +246,9 @@ private:
         }
     }
 
-    /// The loop owns every membership link below; it queues and unlinks the
-    /// record and is otherwise free to inspect it through this declaration.
-    friend class ::coro::Loop;
+    /// The scheduler owns every membership link below; it queues and unlinks the
+    /// record and executes the reap transaction.
+    friend class ExecutionScheduler;
 
     std::coroutine_handle<> frame_{};
     Loop* loop_ = nullptr;
@@ -277,4 +277,4 @@ private:
 
 }  // namespace coro::detail
 
-#endif  // YADDNSC_CORO_DETAIL_EXECUTION_RECORD_H
+#endif  // YADDNSC_CORO_DETAIL_EXECUTION_RECORD_HPP

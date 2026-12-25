@@ -293,14 +293,17 @@ TEST(CoroSyscallFailure, Dispatch_UnregisteringAndDestroyingPeer_RevokesOnlyItsS
             }
         } callbacks{loop, completed};
 
-        callbacks.first = {
-            .fd = read_end.get(), .events = POLLIN, .fn = &Callbacks::remove_peer, .context = &callbacks};
+        auto init_entry = [&](coro::detail::FdEntry& target, void (*fn)(void*, short) noexcept) {
+            target.fd = read_end.get();
+            target.events = POLLIN;
+            target.fn = fn;
+            target.context = &callbacks;
+        };
+        init_entry(callbacks.first, &Callbacks::remove_peer);
         // Both peers deliberately share fd, callback and context. Revocation
         // must identify the registration, not any of those borrowed values.
-        *callbacks.victim = {
-            .fd = read_end.get(), .events = POLLIN, .fn = &Callbacks::fire_peer, .context = &callbacks};
-        callbacks.survivor = {
-            .fd = read_end.get(), .events = POLLIN, .fn = &Callbacks::fire_peer, .context = &callbacks};
+        init_entry(*callbacks.victim, &Callbacks::fire_peer);
+        init_entry(callbacks.survivor, &Callbacks::fire_peer);
         coro::detail::LoopAccess::add_fd(loop, callbacks.first);
         coro::detail::LoopAccess::add_fd(loop, *callbacks.victim);
         coro::detail::LoopAccess::add_fd(loop, callbacks.survivor);

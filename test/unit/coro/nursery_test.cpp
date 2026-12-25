@@ -10,7 +10,7 @@
 
 #include "coro/coro.h"
 #include "coro/detail/nursery_join.hpp"
-#include "coro/host.hpp"
+#include "coro/host.h"
 
 namespace {
 

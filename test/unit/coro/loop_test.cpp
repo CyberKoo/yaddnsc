@@ -30,8 +30,6 @@ struct CountingClock final : coro::Clock {
         return clock.now();
     }
 
-    bool manual() const noexcept override { return true; }
-
     void jump_to(coro::TimePoint time) noexcept override { clock.jump_to(time); }
 };
 

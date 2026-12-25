@@ -46,7 +46,7 @@
 #include <yaddnsc/util/format.hpp>
 
 #include "coro/coro.h"
-#include "coro/detail/execution_record.h"
+#include "coro/detail/execution_record.hpp"
 #include "coro/detail/nursery_join.hpp"
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
@@ -1858,17 +1858,14 @@ TEST_F(CoroDriverGatewayTest, CompletionPublishedBeforeCallerResumes_Cancellatio
                             co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
                                 auto task = gateway.update(
                                     DRIVER_NAME, make_command(defect ? exchange_params(1) : R"({"op":"success"})"));
-                                // Test-only frame observation: transfer ownership back to a
-                                // Task immediately; no production hook or detached frame.
-                                const auto frame = coro::detail::TaskAccess::release(task);
-                                task = frame.promise().get_return_object();
+                                const auto* promise = coro::detail::TaskAccess::observe_promise(task);
                                 auto cancel = [&]() -> coro::Task<void> {
                                     // This observer is queued before the gateway's first
                                     // resume. Arm only after its initial result subscription.
-                                    while (frame.promise().exec->resume_queued()) {
+                                    while (promise->exec->resume_queued()) {
                                         co_await coro::checkpoint();
                                     }
-                                    while (!frame.promise().exec->resume_queued()) {
+                                    while (!promise->exec->resume_queued()) {
                                         co_await coro::checkpoint();
                                     }
                                     cancelled_queued_result = true;

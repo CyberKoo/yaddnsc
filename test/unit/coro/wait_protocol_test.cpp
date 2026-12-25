@@ -15,8 +15,8 @@
 #include "coro/detail/inbox_node.h"
 #include "coro/detail/nursery_join.hpp"
 #include "coro/detail/offload_admission.h"
-#include "coro/detail/offload_job.h"
-#include "coro/host.hpp"
+#include "coro/detail/offload_job.hpp"
+#include "coro/host.h"
 
 namespace {
 
@@ -37,7 +37,7 @@ void disarm_other(void* context) noexcept {
 
 TEST(CoroWaitProtocol, CancellationCallback_DisarmsSuccessorWithoutLosingOlderSubscription) {
     int a = 0, b = 0, c = 0;
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     coro::CancelObserver older{scope, &c, count_notification};
     coro::CancelObserver middle{scope, &b, count_notification};
     DisarmContext context{middle, a};
@@ -54,7 +54,7 @@ TEST(CoroWaitProtocol, CancellationCallback_DisarmsSuccessorWithoutLosingOlderSu
 
 TEST(CoroWaitProtocol, AlreadyCancelledObserver_NotifiesInlineOnceWithoutArming) {
     int calls = 0;
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     scope.cancel();
     {
         coro::CancelObserver observer{scope, &calls, count_notification};
@@ -69,8 +69,7 @@ TEST(CoroWaitProtocol, AlreadyCancelledObserver_NotifiesInlineOnceWithoutArming)
 struct ArbitrationWait {
     coro::CancelScope& scope;
     int& cancellations;
-    coro::detail::CancelSubscription subscription{};
-    coro::detail::WaitOperation operation{subscription};
+    coro::detail::WaitOperation operation{};
     bool fail_registration = false;
 
     ArbitrationWait(coro::CancelScope& target, int& calls, bool fail = false)
@@ -354,9 +353,11 @@ TEST(CoroWaitProtocol, JoinedCancellation_WaitsForWorkerAndCallableDestruction) 
 
 TEST(CoroWaitProtocol, AdmitOffload_ImmediateSubmissionClearsAdmissionJobAndBreaksSelfLease) {
     coro::Loop loop;
+
     struct LeaseSlot : coro::detail::OffloadSlot {
         std::atomic<bool>* ran = nullptr;
     };
+
     auto state = std::make_shared<LeaseSlot>();
     const std::weak_ptr<LeaseSlot> weak = state;
     std::atomic<bool> ran{false};

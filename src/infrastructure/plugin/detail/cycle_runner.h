@@ -5,7 +5,7 @@
 #include <optional>
 #include <string_view>
 
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "coro/notification.hpp"
 #include "infrastructure/plugin/detail/driver_session.h"
 

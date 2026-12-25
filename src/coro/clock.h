@@ -29,11 +29,6 @@ public:
     /// Current time. Must not throw (the loop calls it from noexcept paths).
     [[nodiscard]] virtual TimePoint now() const noexcept = 0;
 
-    /// A manual clock never waits on timers: the loop jumps it to the next
-    /// timer deadline instead of sleeping; without timers, poll() still waits
-    /// for fd readiness or cross-thread posts.
-    [[nodiscard]] virtual bool manual() const noexcept { return false; }
-
     /// Advance a manual clock to `tp`. No-op for real clocks.
     virtual void jump_to([[maybe_unused]] TimePoint tp) noexcept {}
 };
@@ -56,8 +51,6 @@ public:
     explicit ManualClock(TimePoint start = TimePoint{}) noexcept : now_(start) {}
 
     [[nodiscard]] TimePoint now() const noexcept override { return now_; }
-
-    [[nodiscard]] bool manual() const noexcept override { return true; }
 
     void jump_to(TimePoint tp) noexcept override {
         if (tp > now_) {

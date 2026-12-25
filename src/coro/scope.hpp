@@ -25,7 +25,7 @@
 #include <utility>
 
 #include "coro/cancel_scope.h"
-#include "coro/detail/context_awaitables.h"  // IWYU pragma: export
+#include "coro/detail/context_awaitables.hpp"  // IWYU pragma: export
 #include "coro/detail/scope_runner.hpp"
 #include "coro/scope_outcome.hpp"  // IWYU pragma: export
 #include "coro/time.h"

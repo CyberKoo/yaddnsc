@@ -12,7 +12,7 @@
 #ifndef YADDNSC_CORO_NOW_HPP
 #define YADDNSC_CORO_NOW_HPP
 
-#include "coro/detail/context_awaitables.h"  // IWYU pragma: export
+#include "coro/detail/context_awaitables.hpp"  // IWYU pragma: export
 
 namespace coro {
 

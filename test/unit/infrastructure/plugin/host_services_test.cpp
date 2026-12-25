@@ -40,7 +40,8 @@
 #include "application/ports/log.h"
 #include "coro/cancel_scope.h"
 #include "coro/fwd.h"
-#include "coro/host.hpp"
+#include "coro/host.h"
+#include "coro/scope.hpp"
 #include "coro/loop.h"
 #include "coro/run.hpp"
 #include "coro/task.hpp"
@@ -634,19 +635,25 @@ TEST_F(HostServicesTest, Exchange_LongHostExceptionMessage_IsClampedToTheCallbac
 
 TEST_F(HostServicesTest, Exchange_CancelledException_BecomesCancelledStatus) {
     const auto services = context_->make_services();
-    coro::CancelScope scope;
-    scope.cancel();
-    cancellation_origin = &scope;
-
     const auto request = valid_request();
     auto response = sized_response();
     auto error = sized_error();
-    yaddnsc_status status;
-    {
-        const InjectFault fault{Fault::cancelled};
-        status = services.http_exchange(services.context, &request, &response, &error);
-    }
-    cancellation_origin = nullptr;
+    yaddnsc_status status = YADDNSC_STATUS_OK;
+
+    coro::Loop cancel_loop;
+    coro::run(cancel_loop, [&]() -> coro::Task<void> {
+        [[maybe_unused]] auto outcome =
+            co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
+                scope.cancel();
+                cancellation_origin = &scope;
+                {
+                    const InjectFault fault{Fault::cancelled};
+                    status = services.http_exchange(services.context, &request, &response, &error);
+                }
+                cancellation_origin = nullptr;
+                co_return;
+            });
+    }());
 
     EXPECT_EQ(status, YADDNSC_STATUS_CANCELLED);
     EXPECT_EQ(error.status, YADDNSC_STATUS_CANCELLED);

@@ -19,7 +19,7 @@
 #ifndef YADDNSC_CORO_SLEEP_HPP
 #define YADDNSC_CORO_SLEEP_HPP
 
-#include "coro/detail/sleep_awaitable.h"  // IWYU pragma: export
+#include "coro/detail/sleep_awaitable.hpp"  // IWYU pragma: export
 #include "coro/time.h"
 
 namespace coro {

@@ -22,12 +22,15 @@
 #include "coro/detail/intrusive_list.hpp"
 
 namespace coro {
+class CancelScope;
 class Cancelled;
 
 namespace detail {
 class CancelSubscription;
 enum class CancelCause;
 struct ScopeAccess;
+struct ScopeConstructKey;
+void link_subscription(CancelScope& scope, CancelSubscription& subscription) noexcept;
 }  // namespace detail
 
 /// A node in the cancel-scope tree.
@@ -40,10 +43,9 @@ struct ScopeAccess;
 /// from another thread.
 class CancelScope {
 public:
-    /// `parent` may be null for the root scope; `shielded` marks a scope that
-    /// ignores ancestor cancellation (see non_cancellable). Registration is
-    /// allocation-free; the parent must outlive this scope.
-    explicit CancelScope(CancelScope* parent = nullptr, bool shielded = false) noexcept;
+    /// Runtime-only constructor; application code always borrows scopes from
+    /// combinators or the implicit context (see docs/coroutine.md).
+    explicit CancelScope(detail::ScopeConstructKey, CancelScope* parent = nullptr, bool shielded = false) noexcept;
 
     /// Detaches from the parent. Precondition: no subscription or child scope
     /// remains (a scope is destroyed only after its subtree has finished).
@@ -80,6 +82,7 @@ public:
 
 private:
     friend struct detail::ScopeAccess;
+    friend void detail::link_subscription(CancelScope& scope, detail::CancelSubscription& subscription) noexcept;
 
     /// Runtime-only: absorb only our cancellation, never an active ancestor's.
     [[nodiscard]] bool absorbs(const Cancelled& error) const noexcept;

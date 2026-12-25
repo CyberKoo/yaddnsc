@@ -108,8 +108,6 @@ public:
 
     [[nodiscard]] coro::TimePoint now() const noexcept override { return now_; }
 
-    [[nodiscard]] bool manual() const noexcept override { return true; }
-
     void jump_to(coro::TimePoint tp) noexcept override {
         if (tp > now_) {
             now_ = tp + lateness_;

@@ -8,11 +8,13 @@
 #include <exception>
 
 #include "coro/cancelled.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/access.h"
+#include "coro/detail/wait_operation.hpp"
 
 namespace coro {
 
-CancelScope::CancelScope(CancelScope* parent, bool shielded) noexcept : parent_(parent), shielded_(shielded) {
+CancelScope::CancelScope(detail::ScopeConstructKey, CancelScope* parent, bool shielded) noexcept
+    : parent_(parent), shielded_(shielded) {
     sibling_hook_.bind(*this);
     if (parent_ != nullptr) {
         parent_->children_.push_back(sibling_hook_);
@@ -139,5 +141,13 @@ void CancelScope::wake_subscriptions() noexcept {
 void CancelScope::cancel() noexcept {
     cancel(detail::CancelCause::REQUESTED);
 }
+
+namespace detail {
+
+void link_subscription(CancelScope& scope, CancelSubscription& subscription) noexcept {
+    scope.add_subscriber(subscription);
+}
+
+}  // namespace detail
 
 }  // namespace coro

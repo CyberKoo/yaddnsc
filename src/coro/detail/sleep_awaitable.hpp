@@ -1,6 +1,6 @@
 // Coroutine runtime — the timer awaitable behind sleep_for / sleep_until.
-#ifndef YADDNSC_CORO_DETAIL_SLEEP_AWAITABLE_H
-#define YADDNSC_CORO_DETAIL_SLEEP_AWAITABLE_H
+#ifndef YADDNSC_CORO_DETAIL_SLEEP_AWAITABLE_HPP
+#define YADDNSC_CORO_DETAIL_SLEEP_AWAITABLE_HPP
 
 #include <cassert>
 #include <coroutine>
@@ -9,9 +9,9 @@
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"
 #include "coro/detail/promise_base.h"
-#include "coro/detail/time_math.h"
+#include "coro/detail/time_math.hpp"
 #include "coro/detail/timer_node.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "coro/loop.h"
 #include "coro/time.h"
 
@@ -92,11 +92,12 @@ public:
         }
     }
 
-public:
+private:
+    friend class SleepAwaitable;
+
     SleepAwaiter(Duration delay, TimePoint deadline, bool relative) noexcept
         : delay_(delay), deadline_(deadline), relative_(relative) {}
 
-private:
     static void disarm(SleepAwaiter& self) noexcept {
         if (self.armed_) {
             LoopAccess::remove_timer(*self.loop_, self.timer_);
@@ -128,8 +129,7 @@ private:
     Loop* loop_ = nullptr;
     CancelScope* scope_ = nullptr;
     TimerNode timer_{};
-    CancelSubscription subscription_{};
-    detail::WaitOperation wait_{subscription_};
+    detail::WaitOperation wait_{};
     bool armed_ = false;
 };
 
@@ -153,4 +153,4 @@ private:
 
 }  // namespace coro::detail
 
-#endif  // YADDNSC_CORO_DETAIL_SLEEP_AWAITABLE_H
+#endif  // YADDNSC_CORO_DETAIL_SLEEP_AWAITABLE_HPP

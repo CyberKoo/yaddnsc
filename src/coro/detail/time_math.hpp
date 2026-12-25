@@ -1,6 +1,6 @@
 // Coroutine runtime — saturating arithmetic for public time values.
-#ifndef YADDNSC_CORO_DETAIL_TIME_MATH_H
-#define YADDNSC_CORO_DETAIL_TIME_MATH_H
+#ifndef YADDNSC_CORO_DETAIL_TIME_MATH_HPP
+#define YADDNSC_CORO_DETAIL_TIME_MATH_HPP
 
 #include "coro/time.h"
 
@@ -33,4 +33,4 @@ namespace coro::detail {
 
 }  // namespace coro::detail
 
-#endif  // YADDNSC_CORO_DETAIL_TIME_MATH_H
+#endif  // YADDNSC_CORO_DETAIL_TIME_MATH_HPP

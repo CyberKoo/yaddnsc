@@ -9,11 +9,11 @@
 #include <vector>
 
 #include "coro/detail/access.h"
-#include "coro/detail/context_awaitables.h"
+#include "coro/detail/context_awaitables.hpp"
 #include "coro/detail/nursery_state.hpp"
 #include "coro/group_error.h"
-#include "coro/task.hpp"
 #include "coro/nursery.hpp"
+#include "coro/task.hpp"
 
 namespace coro::detail {
 
@@ -40,15 +40,14 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
         }
     } cleanup{resources, fn, storage};
 
-    auto& state = storage.emplace(execution.loop(), execution.scope(), policy);
-    state.runner = &execution;
+    auto& state = storage.emplace(execution.loop(), execution.scope(), execution, policy);
     Nursery nursery{&state};
 
     std::exception_ptr body_error;
     bool body_cancelled = false;
     try {
         Task<void> body = std::invoke(*fn, nursery, *resources);
-        co_await TaskAccess::await_in_scope(body, *execution.loop(), state.scope);
+        co_await TaskAccess::await_in_scope(body, *execution.loop(), state.scope());
     } catch (const Cancelled&) {
         body_error = std::current_exception();
         body_cancelled = true;
@@ -58,16 +57,13 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
 
     state.close();
     if (body_error) {
-        if (!state.supervisor && !body_cancelled && !state.first_error) {
-            state.first_error = body_error;
-        }
-        ScopeAccess::cancel(state.scope, CancelCause::REQUESTED);
+        state.on_body_failed(body_error, body_cancelled);
     }
     co_await AllDoneAwaitable{&state};
 
-    if (!state.supervisor) {
-        if (state.first_error) {
-            std::rethrow_exception(state.first_error);
+    if (!state.is_supervisor()) {
+        if (auto first = state.first_error()) {
+            std::rethrow_exception(first);
         }
     } else {
         auto unobserved = state.unobserved_errors();
@@ -82,10 +78,10 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
         if (body_error) {
             std::rethrow_exception(body_error);
         }
-        state.scope.throw_if_cancelled();
+        state.scope().throw_if_cancelled();
     } catch (const Cancelled& cancellation) {
-        if (!ScopeAccess::absorbs(state.scope, cancellation)) {
-            ScopeAccess::rethrow_unabsorbed(state.scope, cancellation);
+        if (!ScopeAccess::absorbs(state.scope(), cancellation)) {
+            ScopeAccess::rethrow_unabsorbed(state.scope(), cancellation);
         }
     }
 }

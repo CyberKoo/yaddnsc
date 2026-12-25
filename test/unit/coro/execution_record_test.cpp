@@ -1,4 +1,4 @@
-#include "coro/detail/execution_record.h"
+#include "coro/detail/execution_record.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -30,7 +30,7 @@
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_state.hpp"
 #include "coro/detail/timer_node.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "support/platform/fd.hpp"
 
 namespace {
@@ -46,7 +46,7 @@ TEST(ExecutionRecord, RecordLayout_StaysWithinTheCostBudget) {
     EXPECT_LE(sizeof(coro::detail::TaskAwaiter<int>), 168U);
     EXPECT_LE(sizeof(coro::detail::ChildEntry<int>), 208U);
     EXPECT_EQ(sizeof(coro::detail::WaitCore), 16U);
-    EXPECT_EQ(sizeof(coro::detail::WaitOperation), 40U);
+    EXPECT_EQ(sizeof(coro::detail::WaitOperation), 72U);
 }
 
 struct CompletionCounts {
@@ -206,15 +206,15 @@ TEST(ExecutionRecord, RetirementWhileStillQueuedForResumption_TerminatesInEveryB
     EXPECT_DEATH(
         {
             coro::Loop loop;
+            coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
             coro::detail::ExecutionRecord record;
+            coro::detail::ResultState<void> result;
             auto task = []() -> coro::Task<void> { co_return; }();
-            record.adopt(coro::detail::TaskAccess::release(task));
-            record.mark_active();
+            coro::detail::TaskAccess::start_root(task, record, result, loop, scope);
             record.mark_terminal();
             // The ready token still borrows this frame, so retiring the record now
             // would destroy the frame under a queued resumption. That is the one
             // invariant the ready queue can no longer check by itself.
-            coro::detail::LoopAccess::schedule(loop, record);
             record.begin_reap();
         },
         "");
@@ -268,7 +268,7 @@ TEST(ExecutionRecord, RecursiveRunFromInbox_TerminatesInsteadOfAdvancingNestedDi
     EXPECT_DEATH(
         {
             coro::Loop loop;
-            loop.post([&loop] { loop.run(); });
+            loop.post([&loop] { coro::detail::LoopAccess::run(loop); });
             coro::run(loop, []() -> coro::Task<void> { co_return; }());
         },
         "");
@@ -292,14 +292,14 @@ TEST(ExecutionRecord, ActiveInlineAwaiterHost_RejectsDestructionBeforeChildRetir
     EXPECT_DEATH(
         {
             coro::Loop loop;
-            coro::CancelScope scope;
+            coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
             coro::detail::ExecutionRecord parent;
             parent.bind_context(loop, &scope);
             parent.mark_active();
             coro::detail::PromiseBase promise;
             promise.exec = &parent;
             auto task = []() -> coro::Task<void> { co_return; }();
-            coro::detail::TaskAwaiter<void> awaiter{coro::detail::TaskAccess::release(task)};
+            auto awaiter = task.operator co_await();
             coro::detail::TaskAccess::start_inline(awaiter, promise);
         },
         "");

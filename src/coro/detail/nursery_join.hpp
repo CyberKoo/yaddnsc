@@ -18,7 +18,7 @@
 #include "coro/cancel_scope.h"
 #include "coro/detail/nursery_state.hpp"
 #include "coro/detail/promise_base.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 
 namespace coro::detail {
 
@@ -78,25 +78,6 @@ public:
         return true;
     }
 
-    /// Hand the reservation back so another consumer may still claim the result.
-    void release() noexcept {
-        if (!reserved_) {
-            return;
-        }
-        if (entry_->join_waiter == &wait_) {
-            entry_->join_waiter = nullptr;
-        }
-        if (entry_->owner != nullptr) {
-            entry_->owner->release_entry_reservation(*entry_);
-        } else {
-            entry_->result()->release_reservation();
-        }
-        reserved_ = false;
-        if (entry_->owner != nullptr) {
-            entry_->owner->wake_next(entry_->channel);
-        }
-    }
-
     T await_resume() {
         if (wait_.started()) {
             wait_.begin_resume();
@@ -124,6 +105,22 @@ public:
     }
 
 private:
+    /// Hand the reservation back so another consumer may still claim the result.
+    void release() noexcept {
+        if (!reserved_) {
+            return;
+        }
+        if (entry_->join_waiter == &wait_) {
+            entry_->join_waiter = nullptr;
+        }
+        reserved_ = false;
+        if (entry_->owner != nullptr) {
+            entry_->owner->release_claim(*entry_);
+        } else {
+            entry_->result()->release_reservation();
+        }
+    }
+
     /// A cancelled wait gives the reservation back and resumes; the producer is
     /// untouched, and the result stays consumable.
     static CancelAction on_cancel(void* context) noexcept {
@@ -133,8 +130,7 @@ private:
 
     std::shared_ptr<ChildEntry<T>> entry_;
     CancelScope* scope_ = nullptr;
-    CancelSubscription subscription_{};
-    WaitOperation wait_{subscription_};
+    WaitOperation wait_{};
     bool reserved_ = false;
 };
 

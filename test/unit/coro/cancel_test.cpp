@@ -22,7 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
-#include "coro/detail/time_math.h"
+#include "coro/detail/time_math.hpp"
 
 namespace {
 

@@ -3,7 +3,7 @@
 //
 // A top-level type rather than a nested `AsyncMutex::Guard`, because the lock
 // awaitable has to be defined without AsyncMutex being complete (see
-// detail/mutex_state.h) and may not name anything nested inside it. The nested
+// detail/mutex_state.hpp) and may not name anything nested inside it. The nested
 // alias remains for callers that prefer to spell it through the mutex.
 //
 
@@ -12,7 +12,7 @@
 
 #include <utility>
 
-#include "coro/detail/mutex_state.h"
+#include "coro/detail/mutex_state.hpp"
 
 namespace coro {
 

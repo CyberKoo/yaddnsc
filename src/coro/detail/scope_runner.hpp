@@ -15,10 +15,10 @@
 
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"
-#include "coro/detail/context_awaitables.h"
+#include "coro/detail/context_awaitables.hpp"
 #include "coro/detail/result_box.hpp"
 #include "coro/detail/task_promise.hpp"
-#include "coro/detail/time_math.h"
+#include "coro/detail/time_math.hpp"
 #include "coro/detail/timer_node.h"
 #include "coro/loop.h"
 #include "coro/scope_outcome.hpp"
@@ -50,7 +50,7 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
     using R = BodyResult<Fn>;
     auto& execution = co_await CurrentRecord{};
     Loop& loop = *execution.loop();
-    CancelScope scope{execution.scope(), spec.shielded};
+    CancelScope scope{ScopeAccess::construct_key(), execution.scope(), spec.shielded};
     TimerNode timer{};
     if (spec.use_timeout || spec.use_deadline) {
         const TimePoint deadline = spec.use_deadline ? spec.deadline : saturated_deadline(loop.now(), spec.timeout);

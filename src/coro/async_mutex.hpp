@@ -7,10 +7,10 @@
 // cancelled waiter leaves the queue and observes `coro::Cancelled`.
 //
 // The mutex is a thin owner of detail::MutexState. The lock awaitable lives in
-// detail/mutex_wait.h and deliberately cannot name AsyncMutex — awaiting a
+// detail/mutex_wait.hpp and deliberately cannot name AsyncMutex — awaiting a
 // member requires its awaitable to be complete at the call site, so this header
 // includes that one and the dependency may not run back. See
-// detail/mutex_state.h.
+// detail/mutex_state.hpp.
 //
 
 #ifndef YADDNSC_CORO_ASYNC_MUTEX_HPP
@@ -19,8 +19,8 @@
 #include <cassert>
 #include <exception>
 
-#include "coro/detail/mutex_state.h"
-#include "coro/detail/mutex_wait.h"  // IWYU pragma: export
+#include "coro/detail/mutex_state.hpp"
+#include "coro/detail/mutex_wait.hpp"  // IWYU pragma: export
 #include "coro/mutex_guard.hpp"
 
 namespace coro {
@@ -45,8 +45,8 @@ public:
     AsyncMutex& operator=(AsyncMutex&&) = delete;
 
     ~AsyncMutex() noexcept {
-        assert(!state_.locked && "destroying locked AsyncMutex");
-        if (state_.locked) {
+        assert(!state_.locked() && "destroying locked AsyncMutex");
+        if (state_.locked()) {
             std::terminate();
         }
     }
@@ -58,7 +58,7 @@ public:
     [[nodiscard]] detail::AsyncMutexLockAwaitable lock() noexcept { return detail::AsyncMutexLockAwaitable{state_}; }
 
     /// True while the mutex is held by someone.
-    [[nodiscard]] bool locked() const noexcept { return state_.locked; }
+    [[nodiscard]] bool locked() const noexcept { return state_.locked(); }
 
 private:
     detail::MutexState state_;

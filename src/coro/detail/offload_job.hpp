@@ -3,8 +3,8 @@
 // The job holds a shared_ptr to the combined callable/result state, so both
 // outlive an abandoned await. Atomic cancellation/completion and stop state
 // cross threads; all waiter registration is confined to the loop.
-#ifndef YADDNSC_CORO_DETAIL_OFFLOAD_JOB_H
-#define YADDNSC_CORO_DETAIL_OFFLOAD_JOB_H
+#ifndef YADDNSC_CORO_DETAIL_OFFLOAD_JOB_HPP
+#define YADDNSC_CORO_DETAIL_OFFLOAD_JOB_HPP
 
 #include <atomic>
 #include <cassert>
@@ -23,7 +23,7 @@
 #include "coro/detail/offload_admission.h"
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_box.hpp"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "coro/loop.h"
 
 namespace coro::detail {
@@ -293,12 +293,11 @@ private:
     std::shared_ptr<State> state_;
     /// The wait this awaitable parks on. It lives in the awaiting frame, and the
     /// slot only borrows it through attached_waiter while the await is live.
-    CancelSubscription subscription_{};
-    WaitOperation wait_{subscription_};
+    WaitOperation wait_{};
     /// The scope this await parked on, kept for the resume-side priority check.
     CancelScope* scope_ = nullptr;
 };
 
 }  // namespace coro::detail
 
-#endif  // YADDNSC_CORO_DETAIL_OFFLOAD_JOB_H
+#endif  // YADDNSC_CORO_DETAIL_OFFLOAD_JOB_HPP

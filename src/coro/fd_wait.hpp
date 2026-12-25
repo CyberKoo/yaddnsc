@@ -27,7 +27,7 @@
 #ifndef YADDNSC_CORO_FD_WAIT_HPP
 #define YADDNSC_CORO_FD_WAIT_HPP
 
-#include "coro/detail/fd_awaitable.h"  // IWYU pragma: export
+#include "coro/detail/fd_awaitable.hpp"  // IWYU pragma: export
 
 namespace coro {
 

@@ -1,12 +1,12 @@
 //
-// Coroutine runtime — the host extension surface (coro/host.hpp).
+// Coroutine runtime — the host extension surface (coro/host.h).
 //
 // The contracts the plugin host relies on: a CancelObserver fires exactly once
 // on scope cancellation — inline during construction when the scope is already
 // cancelled — and a NurseryToken outlives its group without dangling.
 //
 
-#include "coro/host.hpp"
+#include "coro/host.h"
 
 #include <coroutine>
 #include <string>
@@ -14,11 +14,12 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
+#include "coro/detail/access.h"
 
 namespace {
 
 TEST(HostSurface, ObserverFiresOnCancel) {
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     int fired = 0;
     {
         const coro::CancelObserver observer{scope, &fired, [](void* owner) noexcept { ++*static_cast<int*>(owner); }};
@@ -32,7 +33,7 @@ TEST(HostSurface, ObserverFiresOnCancel) {
 }
 
 TEST(HostSurface, ObserverOnCancelledScopeFiresDuringConstruction) {
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     scope.cancel();
     int fired = 0;
     const coro::CancelObserver observer{scope, &fired, [](void* owner) noexcept { ++*static_cast<int*>(owner); }};
@@ -41,7 +42,7 @@ TEST(HostSurface, ObserverOnCancelledScopeFiresDuringConstruction) {
 }
 
 TEST(HostSurface, ObserverFiresOnceAcrossRepeatedCancels) {
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     int fired = 0;
     const coro::CancelObserver observer{scope, &fired, [](void* owner) noexcept { ++*static_cast<int*>(owner); }};
     scope.cancel();
@@ -50,7 +51,7 @@ TEST(HostSurface, ObserverFiresOnceAcrossRepeatedCancels) {
 }
 
 TEST(HostSurface, DisarmedObserverIsNotNotified) {
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     int fired = 0;
     coro::CancelObserver observer{scope, &fired, [](void* owner) noexcept { ++*static_cast<int*>(owner); }};
     observer.disarm();
@@ -60,7 +61,7 @@ TEST(HostSurface, DisarmedObserverIsNotNotified) {
 }
 
 TEST(HostSurface, DestroyedObserverIsNotNotified) {
-    coro::CancelScope scope;
+    coro::CancelScope scope{coro::detail::ScopeAccess::construct_key()};
     int fired = 0;
     {
         const coro::CancelObserver observer{scope, &fired, [](void* owner) noexcept { ++*static_cast<int*>(owner); }};

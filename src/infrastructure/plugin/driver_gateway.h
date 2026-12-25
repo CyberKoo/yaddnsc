@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "application/ports/gateway.h"
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "infrastructure/http/types.h"
 
 class DriverCatalog;

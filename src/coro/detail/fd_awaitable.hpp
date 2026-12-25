@@ -1,6 +1,6 @@
 // Coroutine runtime — the poll() awaitable behind wait_readable / wait_writable.
-#ifndef YADDNSC_CORO_DETAIL_FD_AWAITABLE_H
-#define YADDNSC_CORO_DETAIL_FD_AWAITABLE_H
+#ifndef YADDNSC_CORO_DETAIL_FD_AWAITABLE_HPP
+#define YADDNSC_CORO_DETAIL_FD_AWAITABLE_HPP
 
 #include <cassert>
 #include <coroutine>
@@ -14,7 +14,7 @@
 #include "coro/detail/access.h"
 #include "coro/detail/fd_entry.h"
 #include "coro/detail/promise_base.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "coro/loop.h"
 
 namespace coro::detail {
@@ -104,10 +104,11 @@ public:
         return {};
     }
 
-public:
+private:
+    friend class FdAwaitable;
+
     FdAwaiter(int fd, short events) noexcept : fd_(fd), events_(events) {}
 
-private:
     /// Loop dispatch: unregister first (so the next poll() round cannot fire this
     /// registration twice), then report the completion. The wait operation
     /// arbitrates, so a dispatch that races a cancellation still resumes once.
@@ -134,8 +135,7 @@ private:
     Loop* loop_ = nullptr;
     CancelScope* scope_ = nullptr;
     FdEntry entry_{};
-    CancelSubscription subscription_{};
-    detail::WaitOperation wait_{subscription_};
+    detail::WaitOperation wait_{};
 };
 
 /// Reusable readiness operation; borrows the fd until each await finishes.
@@ -156,4 +156,4 @@ private:
 
 }  // namespace coro::detail
 
-#endif  // YADDNSC_CORO_DETAIL_FD_AWAITABLE_H
+#endif  // YADDNSC_CORO_DETAIL_FD_AWAITABLE_HPP

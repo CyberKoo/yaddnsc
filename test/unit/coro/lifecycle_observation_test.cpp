@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
+#include "coro/detail/access.h"
 #include "coro/detail/pipe.h"
 #include "support/coro/burst_latency.hpp"
 #include "support/coro/payload_residency.hpp"
@@ -25,7 +26,7 @@ TEST(CoroObservation, InBurstTimerAndIoWaitForWholeBatchExecutionAndRetirement) 
             const test::BurstSettings settings{children, mode == 1 ? 256 : 0, mode == 2 ? 256 : 0, read_end.get(),
                                                write_end.get()};
             coro::run(loop, test::observe_ready_burst(settings, clock, measurement));
-            EXPECT_TRUE(loop.session_complete());
+            EXPECT_TRUE(coro::detail::LoopAccess::session_complete(loop));
             EXPECT_TRUE(measurement.io_ok);
             EXPECT_EQ(measurement.executed, children);
             EXPECT_EQ(measurement.retired, children);

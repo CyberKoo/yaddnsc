@@ -5,13 +5,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <coroutine>
 #include <source_location>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
-
-#include <coroutine>
 
 #include <gtest/gtest.h>
 
@@ -97,4 +96,19 @@ TEST(TraceSink, ClearedSink_StaysSilent) {
 
     EXPECT_EQ(coro::run(loop, forty_two()), 42);
     EXPECT_TRUE(recorder.records.empty());
+}
+
+TEST(TraceSink, OffloadWorkersQuery_DoesNotSpawnPoolAndFirstOffloadTracesPoolCreation) {
+    TraceRecorder recorder;
+    coro::Loop loop;
+    loop.set_trace_sink(&record_trace, &recorder);
+    loop.set_offload_workers(1);
+    EXPECT_EQ(loop.offload_workers(), 1U);
+    EXPECT_TRUE(recorder.records.empty());
+
+    EXPECT_EQ(coro::run(loop, coro::offload([] { return 7; })), 7);
+    const auto created = std::ranges::find_if(recorder.records, [](const TraceRecord& record) {
+        return record.message.find("Created offload pool with 1 worker(s)") != std::string::npos;
+    });
+    EXPECT_NE(created, recorder.records.end());
 }

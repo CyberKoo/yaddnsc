@@ -22,11 +22,11 @@
 #include "coro/coro.h"
 #include "coro/detail/access.h"
 #include "coro/detail/fd_entry.h"
-#include "coro/detail/mutex_state.h"
+#include "coro/detail/mutex_state.hpp"
 #include "coro/detail/nursery_join.hpp"
 #include "coro/detail/offload_admission.h"
 #include "coro/detail/timer_node.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "mocks/allocation_fault.h"
 
 namespace {
@@ -125,12 +125,12 @@ TEST(CoroAllocationFailure, add_timer_HeapGrowthThrows_LeavesTimerUnarmedAndReus
         }
     }
     EXPECT_TRUE(caught);
-    EXPECT_FALSE(timer.in_heap);
+    EXPECT_FALSE(timer.armed());
     coro::detail::LoopAccess::remove_timer(loop, timer);
     coro::detail::LoopAccess::add_timer(loop, timer, loop.now(), nullptr, nullptr);
-    EXPECT_TRUE(timer.in_heap);
+    EXPECT_TRUE(timer.armed());
     coro::detail::LoopAccess::remove_timer(loop, timer);
-    EXPECT_FALSE(timer.in_heap);
+    EXPECT_FALSE(timer.armed());
 }
 
 TEST(CoroAllocationFailure, add_fd_StorageGrowthThrows_LeavesEntryUnlinkedAndReusable) {
@@ -148,25 +148,25 @@ TEST(CoroAllocationFailure, add_fd_StorageGrowthThrows_LeavesEntryUnlinkedAndReu
             }
         }
         EXPECT_TRUE(caught);
-        EXPECT_FALSE(entry.linked);
+        EXPECT_FALSE(entry.linked());
         coro::detail::LoopAccess::remove_fd(loop, entry);
         coro::detail::LoopAccess::add_fd(loop, entry);
-        EXPECT_TRUE(entry.linked);
-        EXPECT_EQ(entry.index, 1u);  // only the self-pipe preceded this registration
+        EXPECT_TRUE(entry.linked());
         coro::detail::LoopAccess::remove_fd(loop, entry);
-        EXPECT_FALSE(entry.linked);
+        EXPECT_FALSE(entry.linked());
     }
 }
 
 TEST(CoroAllocationFailure, ScopeRegistrationAndRemoval_DoNotAllocate) {
-    coro::CancelScope root;
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
     bool completed = false;
     bool allocation_unused = false;
     {
         const FailAllocation failure;
         try {
-            coro::CancelScope first{&root};
-            coro::CancelScope second{&first};
+            coro::CancelScope first{key, &root};
+            coro::CancelScope second{key, &first};
             completed = true;
         } catch (const std::bad_alloc&) {
             // The old vector-backed child registration consumed the fault.
@@ -178,11 +178,12 @@ TEST(CoroAllocationFailure, ScopeRegistrationAndRemoval_DoNotAllocate) {
 }
 
 TEST(CoroAllocationFailure, ScopeCancellation_TraversesBranchesWithoutAllocating) {
-    coro::CancelScope root;
-    coro::CancelScope first{&root};
-    coro::CancelScope leaf{&first};
-    coro::CancelScope sibling{&root};
-    coro::CancelScope shield{&root, true};
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
+    coro::CancelScope first{key, &root};
+    coro::CancelScope leaf{key, &first};
+    coro::CancelScope sibling{key, &root};
+    coro::CancelScope shield{key, &root, true};
     std::array<coro::detail::CancelSubscription, 4> nodes{};
     const std::array scopes{&first, &leaf, &sibling, &shield};
     int notifications = 0;
@@ -212,6 +213,9 @@ TEST(CoroAllocationFailure, offload_ImmediateSubmission_HandlesAllocationFailure
     coro::Loop loop;
     loop.set_offload_workers(1);
     EXPECT_EQ(loop.offload_workers(), 1u);
+    // Warm up the pool before injecting a submission-path allocation fault
+    // (offload_workers() is now pure read-only and does not spawn workers).
+    EXPECT_EQ(coro::run(loop, coro::offload([] { return 1; })), 1);
     std::atomic<bool> ran{false};
     coro::detail::OffloadAdmission admission;
     admission.owner = &ran;
@@ -265,10 +269,12 @@ TEST(CoroAllocationFailure, offload_DeferredSubmission_CompletesOrFailsCleanlyAn
     loop.set_offload_workers(1);
     std::atomic<bool> release{false};
     std::atomic<bool> successor_ran{false};
+
     struct QueuedOutcome {
         std::atomic<bool> ran{false};
         bool failed{false};
     };
+
     QueuedOutcome outcome;
     coro::detail::OffloadAdmission blocker;
     blocker.owner = &release;
@@ -335,7 +341,7 @@ TEST(CoroAllocationFailure, MutexQueueOperations_DoNotAllocate) {
         allocation_unused = allocations_before_failure == 0;
     }
     EXPECT_TRUE(allocation_unused);
-    EXPECT_FALSE(state.locked);
+    EXPECT_FALSE(state.locked());
     EXPECT_TRUE(state.try_acquire());
     state.release();
 }

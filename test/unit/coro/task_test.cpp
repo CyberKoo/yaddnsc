@@ -31,15 +31,15 @@
 
 #include "coro/coro.h"
 #include "coro/detail/nursery_join.hpp"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 
 namespace coro::detail {
-struct FdEntry;
-struct NurseryState;
+class FdEntry;
+class NurseryState;
 template<typename T>
 struct ChildEntry;
 struct PromiseBase;
-struct TimerNode;
+class TimerNode;
 }  // namespace coro::detail
 
 namespace {

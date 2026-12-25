@@ -27,9 +27,17 @@
 # everything else is the standard library and POSIX.
 add_library(yaddnsc_coro STATIC
     src/coro/cancel_scope.cpp
+    src/coro/host.cpp
     src/coro/loop.cpp
     src/coro/stop_signals.cpp
+    src/coro/detail/execution_scheduler.cpp
+    src/coro/detail/inbox.cpp
+    src/coro/detail/loop_tracer.cpp
+    src/coro/detail/nursery_state.cpp
+    src/coro/detail/offload_dispatcher.cpp
     src/coro/detail/pipe.cpp
+    src/coro/detail/poll_reactor.cpp
+    src/coro/detail/timer_heap.cpp
 )
 yaddnsc_production_module(yaddnsc_coro)
 target_link_libraries(yaddnsc_coro PRIVATE BS_thread_pool yaddnsc_fmt)

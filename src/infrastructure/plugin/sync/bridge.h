@@ -56,7 +56,7 @@
 
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "coro/notification.hpp"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 #include "coro/task.hpp"
 #include "infrastructure/http/types.h"

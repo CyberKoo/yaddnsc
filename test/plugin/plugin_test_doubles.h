@@ -28,7 +28,7 @@
 
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "infrastructure/plugin/async/package.h"
 #include "infrastructure/plugin/plugin_error.h"
 #include "infrastructure/plugin/plugin_loader.h"

@@ -121,14 +121,14 @@ guard_check("the coroutine runtime must not include a logging backend (compositi
 # ------------------------------------------------------------------------------
 # coro/detail is runtime-private. Host code bridging foreign threads into the
 # runtime (custom awaitables, cancellation observers, group lifetime tokens)
-# goes through the opaque primitives in coro/host.hpp instead of touching the
+# goes through the opaque primitives in coro/host.h instead of touching the
 # waiter bookkeeping directly. Tests stay white-box and are not scanned here.
 # ------------------------------------------------------------------------------
-guard_check("coro detail headers are runtime-private outside src/coro (hosts use coro/host.hpp)"
+guard_check("coro detail headers are runtime-private outside src/coro (hosts use coro/host.h)"
     "${INC_RE}[<\"]coro/detail/"
     ${NON_CORO_SRC_GLOBS})
 
-guard_check("coro detail types are runtime-private outside src/coro (hosts use coro/host.hpp)"
+guard_check("coro detail types are runtime-private outside src/coro (hosts use coro/host.h)"
     "(^|[^A-Za-z_0-9])coro::detail"
     ${NON_CORO_SRC_GLOBS})
 

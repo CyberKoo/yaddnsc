@@ -3,17 +3,17 @@
 // Depends on leaf headers only (the guard and the shared state), never on
 // async_mutex.hpp: awaiting a member function requires that member's awaitable
 // to be complete at the call site, so async_mutex.hpp includes *this* header
-// and this header must not include that one. See detail/mutex_state.h.
-#ifndef YADDNSC_CORO_DETAIL_MUTEX_WAIT_H
-#define YADDNSC_CORO_DETAIL_MUTEX_WAIT_H
+// and this header must not include that one. See detail/mutex_state.hpp.
+#ifndef YADDNSC_CORO_DETAIL_MUTEX_WAIT_HPP
+#define YADDNSC_CORO_DETAIL_MUTEX_WAIT_HPP
 
-#include <cassert>
 #include <coroutine>
 
-#include "coro/detail/access.h"
-#include "coro/detail/mutex_state.h"
+#include "coro/cancel_scope.h"
+#include "coro/detail/execution_record.hpp"
+#include "coro/detail/mutex_state.hpp"
 #include "coro/detail/promise_base.h"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "coro/mutex_guard.hpp"
 
 namespace coro::detail {
@@ -26,8 +26,6 @@ namespace coro::detail {
 /// and await_resume takes the lock before it looks at cancellation.
 class AsyncMutexLockAwaiter {
 public:
-    explicit AsyncMutexLockAwaiter(MutexState& state) noexcept : state_(&state) {}
-
     AsyncMutexLockAwaiter(const AsyncMutexLockAwaiter&) = delete;
     AsyncMutexLockAwaiter& operator=(const AsyncMutexLockAwaiter&) = delete;
     AsyncMutexLockAwaiter(AsyncMutexLockAwaiter&&) = delete;
@@ -75,6 +73,10 @@ public:
     }
 
 private:
+    friend class AsyncMutexLockAwaitable;
+
+    explicit AsyncMutexLockAwaiter(MutexState& state) noexcept : state_(&state) {}
+
     /// Leave the queue before hand-off, or retain the granted lock afterwards.
     /// Cancellation still runs after queueing; await_resume returns that lock.
     static CancelAction on_cancel(void* context) noexcept {
@@ -87,8 +89,7 @@ private:
     MutexState* state_ = nullptr;
     CancelScope* scope_ = nullptr;
     MutexWaiter queued_{};
-    CancelSubscription subscription_{};
-    WaitOperation wait_{subscription_};
+    WaitOperation wait_{};
     bool cancelled_ = false;
 };
 
@@ -105,4 +106,4 @@ private:
 
 }  // namespace coro::detail
 
-#endif  // YADDNSC_CORO_DETAIL_MUTEX_WAIT_H
+#endif  // YADDNSC_CORO_DETAIL_MUTEX_WAIT_HPP

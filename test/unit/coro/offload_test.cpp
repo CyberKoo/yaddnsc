@@ -30,7 +30,7 @@
 
 #include "coro/coro.h"
 #include "coro/detail/access.h"
-#include "coro/detail/execution_record.h"
+#include "coro/detail/execution_record.hpp"
 #include "coro/detail/nursery_join.hpp"
 #include "coro/detail/offload_admission.h"
 #include "coro/detail/result_state.hpp"
@@ -449,7 +449,7 @@ TEST(Offload, RootExit_PumpsInboxUntilAbandonedWorkersFinish) {
     std::atomic<bool> release{false};
     const ReleaseOnExit unblock{release};
     const ReleaseOnExit unblock_callback{callback};
-    coro::CancelScope root_scope;
+    coro::CancelScope root_scope{coro::detail::ScopeAccess::construct_key()};
     coro::detail::ExecutionRecord root_record;
     coro::detail::ResultState<void> root_result;
 
@@ -492,7 +492,7 @@ TEST(Offload, RootExit_PumpsInboxUntilAbandonedWorkersFinish) {
     // Unlike a body-return flag, this callback runs only after frame destruction,
     // result publication and the root's transition to RETIRED.
     root_record.bind_completion<nullptr, &Retirement::on_retired>(&retirement);
-    loop.run();
+    coro::detail::LoopAccess::run(loop);
     EXPECT_EQ(root_record.phase(), coro::detail::ExecutionPhase::RETIRED);
     EXPECT_TRUE(root_result.ready());
     EXPECT_EQ(root_result.content(), coro::detail::ResultContent::VALUE);

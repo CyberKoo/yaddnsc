@@ -8,20 +8,17 @@
 #include <cassert>
 #include <coroutine>
 #include <exception>
-#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 
 #include "coro/cancel_scope.h"
-#include "coro/cancelled.h"
-#include "coro/detail/access.h"
-#include "coro/detail/execution_record.h"
+#include "coro/detail/execution_record.hpp"
+#include "coro/detail/execution_scheduler.h"
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_state.hpp"
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 #include "coro/fwd.h"
-#include "coro/loop.h"
 
 namespace coro::detail {
 
@@ -46,7 +43,7 @@ struct FinalSuspend {
     template<typename Promise>
     void await_suspend(std::coroutine_handle<Promise> handle) const noexcept {
         PromiseBase& promise = handle.promise();
-        LoopAccess::mark_terminal(*promise.exec->loop(), *promise.exec);
+        mark_execution_terminal(*promise.exec->loop(), *promise.exec);
     }
 
     void await_resume() const noexcept {}
@@ -91,7 +88,7 @@ struct Activation {
         if (parent != nullptr) {
             record.attach_to(*parent);
         }
-        LoopAccess::register_execution(loop, record);
+        register_execution(loop, record);
     }
 };
 
@@ -154,17 +151,9 @@ struct TaskPromise<void> : PromiseBase {
 /// commit leaves the task destroyable and no half-started record behind.
 struct TaskAccess {
     template<typename T>
-    [[nodiscard]] static auto release(Task<T>& task) noexcept {
-        return task.release();
-    }
-
-    template<typename T>
     static TaskAwaiter<T> await_in_scope(Task<T>& task, Loop& loop, CancelScope& scope) noexcept;
 
-    /// Root activation: the record and result live in the run() session, the
-    /// execution tree starts here and nothing wakes it — the session observes
-    /// completion through the loop's exit predicate. `task` must be valid; the
-    /// session checks that before calling.
+    /// Root activation: the record and result live in the run() session.
     template<typename T>
     static void start_root(Task<T>& task, ExecutionRecord& record, ResultState<T>& result, Loop& loop,
                            CancelScope& scope) noexcept {
@@ -174,7 +163,26 @@ struct TaskAccess {
         Activation::commit(promise, record, result, loop, &scope, nullptr, nullptr);
         record.adopt(handle);
         record.mark_active();
-        LoopAccess::schedule(loop, record);
+        schedule_execution(loop, record);
+    }
+
+    /// Child activation (Nursery::spawn / spawn_discard): unifies all three
+    template<typename T>
+    [[nodiscard]] static const PromiseBase* observe_promise(const Task<T>& task) noexcept {
+        return task.handle_ ? &task.handle_.promise() : nullptr;
+    }
+
+    /// frame activation paths inside TaskAccess without exposing Task::release().
+    template<auto ON_TERMINAL, auto ON_RETIRED, typename T>
+    static void start_child(Task<T>& task, ExecutionRecord& record, ResultState<T>& result, Loop& loop,
+                            CancelScope& scope, ExecutionRecord& parent, void* completion_context) noexcept {
+        const auto handle = task.release();
+        TaskPromise<T>& promise = handle.promise();
+        promise.result = &result;
+        Activation::commit<ON_TERMINAL, ON_RETIRED>(promise, record, result, loop, &scope, &parent, completion_context);
+        record.adopt(handle);
+        record.mark_active();
+        schedule_execution(loop, record);
     }
 
     /// Inline activation (co_await task): the child's record and result live in
@@ -193,7 +201,7 @@ struct TaskAccess {
         awaiter.handle_ = {};
         awaiter.record_.adopt(handle);
         awaiter.record_.mark_active();
-        LoopAccess::schedule(loop, awaiter.record_);
+        schedule_execution(loop, awaiter.record_);
         awaiter.wait_.commit_suspend();
     }
 };

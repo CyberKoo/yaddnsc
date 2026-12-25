@@ -18,7 +18,7 @@
 
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"
-#include "coro/detail/execution_record.h"
+#include "coro/detail/execution_record.hpp"
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_state.hpp"
 #include "coro/detail/task_promise.hpp"  // IWYU pragma: export
@@ -55,7 +55,7 @@ template<typename T>
     if (!task.valid()) {
         throw std::logic_error("coro::run requires a valid task");
     }
-    CancelScope root;
+    CancelScope root{detail::ScopeAccess::construct_key()};
     // Preparation: the stable storage the root's execution needs. Nothing below
     // this point can fail, so the task is released only once the record and its
     // result slot exist at their final addresses.
@@ -63,7 +63,7 @@ template<typename T>
     detail::ResultState<T> result;
     detail::TaskAccess::start_root(task, record, result, loop, root);
     try {
-        loop.run();
+        detail::LoopAccess::run(loop);
     } catch (...) {
         // A dispatch failure can lose inbox completions or a detached ready
         // batch. Unwinding parked frames cannot safely recover that state.

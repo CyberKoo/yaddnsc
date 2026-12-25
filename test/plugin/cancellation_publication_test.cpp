@@ -20,7 +20,7 @@
 #include "application/ports/log.h"
 #include "coro/coro.h"
 #include "coro/detail/nursery_join.hpp"
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
 #include "domain/network/inet_address.h"

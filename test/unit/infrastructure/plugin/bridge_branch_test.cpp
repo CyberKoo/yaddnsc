@@ -31,7 +31,7 @@
 #include "coro/checkpoint.hpp"
 #include "coro/clock.h"
 #include "coro/fwd.h"
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "coro/loop.h"
 #include "coro/notification.hpp"
 #include "coro/offload.hpp"

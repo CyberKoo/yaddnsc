@@ -13,7 +13,7 @@
 #include "coro/cancel_scope.h"
 #include "coro/cancelled.h"
 #include "coro/detail/access.h"  // IWYU pragma: keep — arm() calls the inline link_subscription() defined here
-#include "coro/detail/wait_operation.h"
+#include "coro/detail/wait_operation.hpp"
 
 namespace {
 
@@ -44,16 +44,17 @@ private:
 };
 
 TEST(CancelTree, BranchTraversal_PreservesPreorderWaiterOrderAndShieldBoundaries) {
-    coro::CancelScope root;
-    coro::CancelScope first{&root};
-    coro::CancelScope leaf{&first};
-    coro::CancelScope shield{&first, true};
-    coro::CancelScope shield_leaf{&shield};
-    coro::CancelScope after_shield{&first};
-    coro::CancelScope second{&root};
-    coro::CancelScope second_leaf{&second};
-    coro::CancelScope tail_shield{&root, true};
-    coro::CancelScope tail{&root};
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
+    coro::CancelScope first{key, &root};
+    coro::CancelScope leaf{key, &first};
+    coro::CancelScope shield{key, &first, true};
+    coro::CancelScope shield_leaf{key, &shield};
+    coro::CancelScope after_shield{key, &first};
+    coro::CancelScope second{key, &root};
+    coro::CancelScope second_leaf{key, &second};
+    coro::CancelScope tail_shield{key, &root, true};
+    coro::CancelScope tail{key, &root};
     std::vector<int> order;
     order.reserve(11);
     WaitProbe root_wait{root, order, 0};
@@ -91,10 +92,11 @@ TEST(CancelTree, BranchTraversal_PreservesPreorderWaiterOrderAndShieldBoundaries
 }
 
 TEST(CancelTree, ChildCancellation_DoesNotWalkIntoAncestorsOrTheirOtherChildren) {
-    coro::CancelScope root;
-    coro::CancelScope branch{&root};
-    coro::CancelScope leaf{&branch};
-    coro::CancelScope sibling{&root};
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
+    coro::CancelScope branch{key, &root};
+    coro::CancelScope leaf{key, &branch};
+    coro::CancelScope sibling{key, &root};
     std::vector<int> order;
     order.reserve(4);
     WaitProbe root_wait{root, order, 0};
@@ -111,16 +113,17 @@ TEST(CancelTree, ChildCancellation_DoesNotWalkIntoAncestorsOrTheirOtherChildren)
 }
 
 TEST(CancelTree, RemovingHeadMiddleAndTail_PreservesRemainingSiblingLinks) {
-    coro::CancelScope root;
-    auto head = std::make_unique<coro::CancelScope>(&root);
-    auto middle = std::make_unique<coro::CancelScope>(&root);
-    auto first_live = std::make_unique<coro::CancelScope>(&root);
-    auto second_live = std::make_unique<coro::CancelScope>(&root);
-    auto tail = std::make_unique<coro::CancelScope>(&root);
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
+    auto head = std::make_unique<coro::CancelScope>(key, &root);
+    auto middle = std::make_unique<coro::CancelScope>(key, &root);
+    auto first_live = std::make_unique<coro::CancelScope>(key, &root);
+    auto second_live = std::make_unique<coro::CancelScope>(key, &root);
+    auto tail = std::make_unique<coro::CancelScope>(key, &root);
     middle.reset();
     head.reset();
     tail.reset();
-    auto appended = std::make_unique<coro::CancelScope>(&root);
+    auto appended = std::make_unique<coro::CancelScope>(key, &root);
     std::vector<int> order;
     order.reserve(3);
     {
@@ -133,15 +136,16 @@ TEST(CancelTree, RemovingHeadMiddleAndTail_PreservesRemainingSiblingLinks) {
     first_live.reset();
     second_live.reset();
     appended.reset();
-    const coro::CancelScope late_child{&root};  // reuse an emptied child list
+    const coro::CancelScope late_child{key, &root};  // reuse an emptied child list
     EXPECT_TRUE(late_child.cancelled());
 }
 
 TEST(CancelTree, ConstObserverSiblings_AllowMembershipUpdates) {
-    coro::CancelScope root;
-    const coro::CancelScope first{&root};
-    auto middle = std::make_unique<coro::CancelScope>(&root);
-    const coro::CancelScope last{&root};
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
+    const coro::CancelScope first{key, &root};
+    auto middle = std::make_unique<coro::CancelScope>(key, &root);
+    const coro::CancelScope last{key, &root};
     middle.reset();
     root.cancel();
     EXPECT_TRUE(first.cancelled());
@@ -165,12 +169,13 @@ struct ScopeChain {
 
 bool cancel_deep_chain() {
     constexpr std::size_t DEPTH = 100000;
-    coro::CancelScope root;
+    const auto key = coro::detail::ScopeAccess::construct_key();
+    coro::CancelScope root{key};
     ScopeChain chain;
     chain.scopes.reserve(DEPTH);
     coro::CancelScope* parent = &root;
     for (std::size_t i = 0; i < DEPTH; ++i) {
-        chain.scopes.push_back(std::make_unique<coro::CancelScope>(parent));
+        chain.scopes.push_back(std::make_unique<coro::CancelScope>(key, parent));
         parent = chain.scopes.back().get();
     }
     std::vector<int> order;
@@ -204,18 +209,18 @@ TEST(CancelTree, DeepChain_CancelsWithoutGrowingTheNativeStack) {
 }
 
 TEST(CancelTree, DestroyingParentWithLiveChild_FailsExplicitly) {
-    EXPECT_DEATH(
-        {
-            auto parent = std::make_unique<coro::CancelScope>();
-            const coro::CancelScope child{parent.get()};
-            parent.reset();
-        },
-        "");
+    auto destroy_parent_early = [] {
+        const auto key = coro::detail::ScopeAccess::construct_key();
+        auto parent = std::make_unique<coro::CancelScope>(key);
+        const coro::CancelScope child{key, parent.get()};
+        parent.reset();
+    };
+    EXPECT_DEATH(destroy_parent_early(), "");
 }
 
 TEST(CancelTree, RethrowUnabsorbed_StripsDestroyedScopeOriginAgainstAddressReuse) {
     std::optional<coro::CancelScope> slot;
-    slot.emplace();
+    slot.emplace(coro::detail::ScopeAccess::construct_key());
     const coro::CancelScope* const original_address = &*slot;
     slot->cancel();
 
@@ -234,7 +239,7 @@ TEST(CancelTree, RethrowUnabsorbed_StripsDestroyedScopeOriginAgainstAddressReuse
     // Destroy the original scope and construct a fresh cancelled scope at the
     // exact same address to detect dangling origin_ ABA mis-absorption.
     slot.reset();
-    slot.emplace();
+    slot.emplace(coro::detail::ScopeAccess::construct_key());
     ASSERT_EQ(&*slot, original_address);
     slot->cancel();
 
@@ -247,6 +252,9 @@ TEST(CancelTree, RethrowUnabsorbed_StripsDestroyedScopeOriginAgainstAddressReuse
     EXPECT_FALSE(absorbed_by_reused_scope);
 }
 
-static_assert(std::is_nothrow_constructible_v<coro::CancelScope, coro::CancelScope*, bool>);
+static_assert(!std::is_constructible_v<coro::CancelScope>);
+static_assert(!std::is_constructible_v<coro::CancelScope, coro::CancelScope*, bool>);
+static_assert(
+    std::is_nothrow_constructible_v<coro::CancelScope, coro::detail::ScopeConstructKey, coro::CancelScope*, bool>);
 
 }  // namespace

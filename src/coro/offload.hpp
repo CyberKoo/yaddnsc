@@ -32,7 +32,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "coro/detail/offload_job.h"
+#include "coro/detail/offload_job.hpp"
 #include "coro/task.hpp"
 
 namespace coro {

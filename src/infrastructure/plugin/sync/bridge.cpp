@@ -22,7 +22,7 @@
 
 #include "coro/cancel_scope.h"
 #include "coro/cancelled.h"
-#include "coro/host.hpp"
+#include "coro/host.h"
 #include "coro/loop.h"
 #include "coro/now.hpp"
 #include "coro/nursery.hpp"

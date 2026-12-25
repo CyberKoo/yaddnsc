@@ -27,7 +27,6 @@
 #include "coro/detail/promise_base.h"
 #include "coro/detail/task_promise.hpp"  // IWYU pragma: export
 #include "coro/fwd.h"
-#include "coro/loop.h"
 
 namespace coro {
 
