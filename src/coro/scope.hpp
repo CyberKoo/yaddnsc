@@ -24,10 +24,13 @@
 
 #include <utility>
 
+#include <concepts>
+
 #include "coro/cancel_scope.h"
 #include "coro/detail/context_awaitables.hpp"  // IWYU pragma: export
 #include "coro/detail/scope_runner.hpp"
 #include "coro/scope_outcome.hpp"  // IWYU pragma: export
+#include "coro/task.hpp"
 #include "coro/time.h"
 
 namespace coro {
@@ -44,8 +47,16 @@ namespace coro {
 /// move-constructible, not move-assignable.
 /// Failure: allocation may throw; a body defect is rethrown.
 template<typename Fn>
+    requires std::invocable<Fn&>
 [[nodiscard]] auto with_timeout(Duration timeout, Fn fn) {
     return detail::run_scoped([fn = std::move(fn)](CancelScope&) mutable { return fn(); },
+                              detail::ScopeSpec{.use_timeout = true, .timeout = timeout});
+}
+
+/// Run an already-constructed lazy `Task<T>` in a scope with duration `timeout`.
+template<typename T>
+[[nodiscard]] auto with_timeout(Duration timeout, Task<T> task) {
+    return detail::run_scoped([task = std::move(task)](CancelScope&) mutable { return std::move(task); },
                               detail::ScopeSpec{.use_timeout = true, .timeout = timeout});
 }
 
@@ -53,8 +64,16 @@ template<typename Fn>
 ///
 /// Same contract as with_timeout, with the deadline expressed absolutely.
 template<typename Fn>
+    requires std::invocable<Fn&>
 [[nodiscard]] auto with_deadline(TimePoint deadline, Fn fn) {
     return detail::run_scoped([fn = std::move(fn)](CancelScope&) mutable { return fn(); },
+                              detail::ScopeSpec{.use_deadline = true, .deadline = deadline});
+}
+
+/// Run an already-constructed lazy `Task<T>` in a scope with an absolute `deadline`.
+template<typename T>
+[[nodiscard]] auto with_deadline(TimePoint deadline, Task<T> task) {
+    return detail::run_scoped([task = std::move(task)](CancelScope&) mutable { return std::move(task); },
                               detail::ScopeSpec{.use_deadline = true, .deadline = deadline});
 }
 

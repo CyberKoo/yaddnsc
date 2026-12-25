@@ -155,8 +155,9 @@ guard_check("coro detail types are runtime-private outside src/coro (hosts use c
 #    include runtime internals themselves; application code cannot name them.
 # ------------------------------------------------------------------------------
 set(application_coro_headers
-    async_mutex.hpp cancel_scope.h cancelled.h checkpoint.hpp fwd.h group_error.h mutex_guard.hpp notification.hpp
-    now.hpp nursery.hpp offload.hpp scope.hpp scope_outcome.hpp sleep.hpp task.hpp time.h with_nursery.hpp)
+    async_mutex.hpp bounded_race.hpp cancel_scope.h cancel_slot.hpp cancelled.h checkpoint.hpp fwd.h group_error.h
+    mutex_guard.hpp notification.hpp now.hpp nursery.hpp offload.hpp scope.hpp scope_outcome.hpp sleep.hpp task.hpp
+    time.h with_nursery.hpp)
 file(GLOB_RECURSE application_check_files RELATIVE ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src/application/*.h
     ${PROJECT_SOURCE_DIR}/src/application/*.hpp

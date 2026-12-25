@@ -5,6 +5,7 @@
 // coroutine body; these tests use EXPECT_* only.
 //
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <compare>
@@ -21,6 +22,8 @@
 
 #include <gtest/gtest.h>
 
+#include "coro/bounded_race.hpp"
+#include "coro/cancel_slot.hpp"
 #include "coro/coro.h"
 #include "coro/detail/time_math.hpp"
 
@@ -806,4 +809,153 @@ TEST(CancelScope, DeadlineScope_ManualCancelInsideOuterScopes_PropagatesCleanlyA
         EXPECT_NO_THROW(coro::run(loop, task()));
         EXPECT_TRUE(outer_cancelled);
     }
+}
+
+TEST(CancelScope, with_timeout_TaskOverload_CompletesAndTimesOut) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    auto fast_value = []() -> coro::Task<int> {
+        co_await coro::sleep_for(5ms);
+        co_return 42;
+    };
+    auto slow_void = []() -> coro::Task<void> { co_await coro::sleep_for(5s); };
+
+    auto root = [&]() -> coro::Task<void> {
+        const auto ok = co_await coro::with_timeout(100ms, fast_value());
+        EXPECT_FALSE(ok.timed_out);
+        EXPECT_TRUE(ok.has_value());
+        if (ok.has_value()) {
+            EXPECT_EQ(*ok, 42);
+        }
+
+        const auto expired = co_await coro::with_timeout(20ms, slow_void());
+        EXPECT_TRUE(expired.timed_out);
+        EXPECT_FALSE(expired.completed);
+    };
+
+    coro::run(loop, root());
+    EXPECT_EQ(clock.now(), coro::TimePoint{25ms});
+}
+
+TEST(CancelScope, with_deadline_TaskOverload_CompletesAndTimesOut) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    auto fast_value = []() -> coro::Task<int> {
+        co_await coro::sleep_for(10ms);
+        co_return 7;
+    };
+    auto slow_value = []() -> coro::Task<int> {
+        co_await coro::sleep_for(5s);
+        co_return 9;
+    };
+
+    auto root = [&]() -> coro::Task<void> {
+        const auto ok = co_await coro::with_deadline(coro::TimePoint{50ms}, fast_value());
+        EXPECT_FALSE(ok.timed_out);
+        EXPECT_TRUE(ok.has_value());
+        if (ok.has_value()) {
+            EXPECT_EQ(*ok, 7);
+        }
+
+        const auto expired = co_await coro::with_deadline(coro::TimePoint{100ms}, slow_value());
+        EXPECT_TRUE(expired.timed_out);
+        EXPECT_FALSE(expired.has_value());
+    };
+
+    coro::run(loop, root());
+    EXPECT_EQ(clock.now(), coro::TimePoint{100ms});
+}
+
+TEST(CancelSlot, CancelsInFlightAndPreLatchedWork) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    // In-flight cancel through CancelSlot::cancel().
+    {
+        coro::CancelSlot slot;
+        bool was_bound = false;
+        bool cancelled = false;
+        auto trigger_cancel = [](bool& observed_bound, coro::CancelSlot& target) -> coro::Task<void> {
+            co_await coro::sleep_for(10ms);
+            observed_bound = target.bound();
+            target.cancel();
+        };
+        auto slow_sleep = []() -> coro::Task<void> { co_await coro::sleep_for(5s); };
+        auto root = [&]() -> coro::Task<void> {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn(trigger_cancel(was_bound, slot));
+                const auto outcome = co_await slot.run(slow_sleep());
+                cancelled = outcome.cancelled;
+            });
+        };
+        coro::run(loop, root());
+        EXPECT_TRUE(was_bound);
+        EXPECT_FALSE(slot.bound());
+        EXPECT_TRUE(slot.cancelled());
+        EXPECT_TRUE(cancelled);
+        EXPECT_EQ(clock.now(), coro::TimePoint{10ms});
+    }
+
+    // Pre-latched cancel prevents the body from awaiting.
+    {
+        coro::CancelSlot slot;
+        slot.mark_cancelled();
+        bool started = false;
+        auto work = [&]() -> coro::Task<int> {
+            started = true;
+            co_await coro::sleep_for(1s);
+            co_return 1;
+        };
+        const auto outcome = coro::run(loop, slot.run(work()));
+        EXPECT_TRUE(outcome.cancelled);
+        EXPECT_FALSE(started);
+        EXPECT_FALSE(slot.bound());
+    }
+}
+
+TEST(BoundedRace, RespectsConcurrencyCapAndStopsOnWinner) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    std::size_t in_flight = 0;
+    std::size_t max_in_flight = 0;
+    std::size_t cancelled_count = 0;
+    std::size_t winner = 999;
+
+    const std::array<coro::Duration, 5> delays{50ms, 10ms, 20ms, 5ms, 100ms};
+    auto make_task = [&](const std::size_t index) -> coro::Task<std::size_t> {
+        ++in_flight;
+        max_in_flight = std::max(max_in_flight, in_flight);
+        struct Guard {
+            std::size_t& count;
+            ~Guard() noexcept { --count; }
+        } guard{in_flight};
+        try {
+            co_await coro::sleep_for(delays[index]);
+            co_return index;
+        } catch (const coro::Cancelled&) {
+            ++cancelled_count;
+            throw;
+        }
+    };
+
+    // Concurrency cap 2: indices 0 (50ms) and 1 (10ms) start first.
+    // Index 1 finishes at 10ms (not winner -> launches index 2 (20ms)).
+    // Index 2 finishes at 30ms (winner! cancels index 0, never launches 3 or 4).
+    coro::run(loop,
+              coro::run_bounded_race<std::size_t>(delays.size(), 2, make_task, [&](const std::size_t index) -> bool {
+                  if (index == 2) {
+                      winner = index;
+                      return true;
+                  }
+                  return false;
+              }));
+
+    EXPECT_EQ(max_in_flight, 2U);
+    EXPECT_EQ(winner, 2U);
+    EXPECT_EQ(cancelled_count, 1U);
+    EXPECT_EQ(in_flight, 0U);
+    EXPECT_EQ(clock.now(), coro::TimePoint{30ms});
 }
