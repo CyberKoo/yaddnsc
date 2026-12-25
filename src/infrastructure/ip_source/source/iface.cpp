@@ -26,30 +26,24 @@ InterfaceIpSource::InterfaceIpSource(std::string interface_name, domain::Address
     : interface_name_(std::move(interface_name)), address_family_(address_family) {}
 
 coro::Task<Result> InterfaceIpSource::resolve() {
-    try {
-        auto candidates =
-            co_await coro::offload([name = interface_name_] { return ipsource::get_address_candidates(name); });
-        if (!candidates.has_value()) {
-            co_return std::unexpected(domain::IpSourceError{
-                domain::IpSourceError::Code::UNAVAILABLE, fmt::format(R"(interface "{}" not found)", interface_name_)});
-        }
-
-        if (address_family_ != domain::AddressFamily::UNSPECIFIED) {
-            std::erase_if(*candidates, [af = address_family_](const domain::AddressCandidate& candidate) {
-                return candidate.address.get_family() != af;
-            });
-        }
-        co_return std::move(*candidates);
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const coro::Cancelled&) {
-        throw;
-    } catch (const std::exception& error) {
-        co_return std::unexpected(domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE, error.what()});
-    } catch (...) {
-        co_return std::unexpected(
-            domain::IpSourceError{domain::IpSourceError::Code::UNKNOWN, "unknown interface source exception"});
+    auto queried = co_await coro::offload([name = interface_name_] { return ipsource::get_address_candidates(name); });
+    if (!queried) {
+        co_return std::unexpected(domain::IpSourceError{
+            domain::IpSourceError::Code::UNAVAILABLE,
+            fmt::format("failed to enumerate network interfaces: {}", queried.error().message())});
     }
+    if (!queried->has_value()) {
+        co_return std::unexpected(domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE,
+                                                        fmt::format(R"(interface "{}" not found)", interface_name_)});
+    }
+
+    auto candidates = std::move(**queried);
+    if (address_family_ != domain::AddressFamily::UNSPECIFIED) {
+        std::erase_if(candidates, [af = address_family_](const domain::AddressCandidate& candidate) {
+            return candidate.address.get_family() != af;
+        });
+    }
+    co_return candidates;
 }
 
 }  // namespace ipsource

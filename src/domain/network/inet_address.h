@@ -2,6 +2,7 @@
 #define YADDNSC_DOMAIN_NETWORK_INET_ADDRESS_H
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -9,8 +10,6 @@
 #include <string_view>
 #include <utility>
 #include <variant>
-
-#include <cstddef>
 
 #include "domain/network/address_family.h"
 
@@ -30,16 +29,16 @@ public:
     // ---- factory methods ---------------------------------------------------
 
     /// Parse a dotted-decimal IPv4 string.  Returns std::nullopt on failure.
-    static std::optional<Inet4Address> parse(std::string_view addr);
+    [[nodiscard]] static std::optional<Inet4Address> parse(std::string_view addr) noexcept;
 
     /// Create from 4 raw bytes (network byte order).
-    static Inet4Address from_bytes(const AddrType& bytes) noexcept;
+    [[nodiscard]] static Inet4Address from_bytes(const AddrType& bytes) noexcept;
 
-    static Inet4Address from_array(const AddrType& addr) noexcept;
+    [[nodiscard]] static Inet4Address from_array(const AddrType& addr) noexcept;
 
     // ---- accessors ---------------------------------------------------------
 
-    static constexpr AddressFamily get_family() noexcept { return AddressFamily::IPV4; }
+    [[nodiscard]] static constexpr AddressFamily get_family() noexcept { return AddressFamily::IPV4; }
 
     [[nodiscard]] std::string to_string() const;
 
@@ -87,18 +86,18 @@ public:
     /// An interface name ("fe80::1%eth0") is not a scope id this type can hold
     /// and is rejected like any other parse failure.
     /// Returns std::nullopt on failure.
-    static std::optional<Inet6Address> parse(std::string_view addr);
+    [[nodiscard]] static std::optional<Inet6Address> parse(std::string_view addr) noexcept;
 
-    /// Create from 16 raw bytes (network byte order).
-    static Inet6Address from_bytes(const AddrType& bytes) noexcept;
+    /// Create from 16 raw bytes (network byte order) and an optional numeric scope ID.
+    [[nodiscard]] static Inet6Address from_bytes(const AddrType& bytes, std::uint32_t scope_id = 0) noexcept;
 
-    static Inet6Address from_array(const AddrType& addr) noexcept;
+    [[nodiscard]] static Inet6Address from_array(const AddrType& addr, std::uint32_t scope_id = 0) noexcept;
 
     // ---- accessors ---------------------------------------------------------
 
-    static constexpr AddressFamily get_family() noexcept { return AddressFamily::IPV6; }
+    [[nodiscard]] static constexpr AddressFamily get_family() noexcept { return AddressFamily::IPV6; }
 
-    /// Text form from inet_ntop. A stored scope id is not included.
+    /// Canonical RFC 5952 text form. A stored scope id is not included.
     [[nodiscard]] std::string to_string() const;
 
     [[nodiscard]] constexpr const AddrType& get_address() const noexcept { return addr_; }
@@ -131,7 +130,12 @@ public:
 
     [[nodiscard]] std::uint32_t get_scope_id() const noexcept { return scope_id_; }
 
-    void set_scope_id(std::uint32_t id) noexcept { scope_id_ = id; }
+    /// Return a copy carrying @p id as its numeric scope identifier.
+    [[nodiscard]] constexpr Inet6Address with_scope_id(std::uint32_t id) const noexcept {
+        Inet6Address copy = *this;
+        copy.scope_id_ = id;
+        return copy;
+    }
 
     // ---- equality ----------------------------------------------------------
 
@@ -172,11 +176,11 @@ public:
 
     /// Parse a textual IP address ("192.168.1.1" or "::1").
     /// Returns std::nullopt on parse failure.
-    static std::optional<InetAddress> parse(std::string_view addr);
+    [[nodiscard]] static std::optional<InetAddress> parse(std::string_view addr) noexcept;
 
     /// Parse from an opaque byte buffer.  `len` must be 4 (IPv4) or 16 (IPv6);
     /// returns std::nullopt otherwise.
-    [[nodiscard]] static std::optional<InetAddress> from_bytes(std::span<const std::uint8_t> bytes);
+    [[nodiscard]] static std::optional<InetAddress> from_bytes(std::span<const std::uint8_t> bytes) noexcept;
 
     // ---- accessors ---------------------------------------------------------
 
@@ -185,15 +189,15 @@ public:
     [[nodiscard]] std::string to_string() const;
 
     /// Returns 16 bytes; IPv4 addresses are zero-padded to fill the array.
-    [[nodiscard]] std::array<std::uint8_t, 16> get_address() const;
+    [[nodiscard]] std::array<std::uint8_t, 16> get_address() const noexcept;
 
     // ---- classification ----------------------------------------------------
 
-    [[nodiscard]] bool is_loopback() const;
+    [[nodiscard]] bool is_loopback() const noexcept;
 
-    [[nodiscard]] bool is_multicast() const;
+    [[nodiscard]] bool is_multicast() const noexcept;
 
-    [[nodiscard]] bool is_unspecified() const;
+    [[nodiscard]] bool is_unspecified() const noexcept;
 
     // ---- IPv6-specific (returns false for IPv4) ----------------------------
 
@@ -219,11 +223,6 @@ public:
 
     template<typename Visitor>
     decltype(auto) visit(Visitor&& vis) const {
-        return std::visit(std::forward<Visitor>(vis), addr_);
-    }
-
-    template<typename Visitor>
-    decltype(auto) visit(Visitor&& vis) {
         return std::visit(std::forward<Visitor>(vis), addr_);
     }
 

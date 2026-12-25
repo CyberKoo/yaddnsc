@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstring>
 #include <expected>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -152,6 +153,14 @@ std::expected<void, IoError> set_socket_option(const int fd, const int level, co
     return {};
 }
 
+std::expected<void, std::error_code> set_socket_option_ec(const int fd, const int level, const int option,
+                                                          const void* data, const std::size_t size) noexcept {
+    if (::setsockopt(fd, level, option, data, static_cast<socklen_t>(size)) < 0) {
+        return std::unexpected(std::error_code(errno, std::generic_category()));
+    }
+    return {};
+}
+
 std::expected<std::uint16_t, IoError> local_port(const int fd) noexcept {
     sockaddr_storage storage{};
     socklen_t length = sizeof(storage);
@@ -198,48 +207,48 @@ coro::Task<std::expected<void, IoError>> connect_socket(const int fd, const doma
     co_return {};
 }
 
-coro::Task<std::expected<std::size_t, IoError>> recv_some(const int fd, const std::span<std::uint8_t> buf) {
+namespace {
+
+template<typename T, typename TrySyscall>
+[[nodiscard]] coro::Task<std::expected<T, IoError>> retry_nonblocking(const int fd, const bool wait_write,
+                                                                      const char* syscall_name,
+                                                                      TrySyscall&& try_syscall) {
     co_await coro::checkpoint();
     for (;;) {
-        const ssize_t received = ::recv(fd, buf.data(), buf.size(), 0);
-        if (received >= 0) {
-            co_return static_cast<std::size_t>(received);
+        if (std::optional<T> ready = try_syscall(); ready.has_value()) {
+            co_return std::move(*ready);
         }
         if (errno == EINTR) {
             continue;
         }
         if (would_block(errno)) {
-            if (const std::error_code wait = co_await coro::wait_readable(fd)) {
-                SPDLOG_DEBUG("read wait failed: {}", wait.message());
+            const std::error_code wait =
+                wait_write ? co_await coro::wait_writable(fd) : co_await coro::wait_readable(fd);
+            if (wait) {
+                SPDLOG_DEBUG("{} wait failed: {}", wait_write ? "write" : "read", wait.message());
                 co_return std::unexpected(IoError::CONNECTION_FAILED);
             }
             continue;
         }
-        SPDLOG_DEBUG("recv failed: {}", std::strerror(errno));
+        SPDLOG_DEBUG("{} failed: {}", syscall_name, std::strerror(errno));
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
 }
 
+}  // namespace
+
+coro::Task<std::expected<std::size_t, IoError>> recv_some(const int fd, const std::span<std::uint8_t> buf) {
+    co_return co_await retry_nonblocking<std::size_t>(fd, false, "recv", [fd, buf]() -> std::optional<std::size_t> {
+        const ssize_t received = ::recv(fd, buf.data(), buf.size(), 0);
+        return received >= 0 ? std::optional<std::size_t>{static_cast<std::size_t>(received)} : std::nullopt;
+    });
+}
+
 coro::Task<std::expected<std::size_t, IoError>> send_some(const int fd, const std::span<const std::uint8_t> data) {
-    co_await coro::checkpoint();
-    for (;;) {
+    co_return co_await retry_nonblocking<std::size_t>(fd, true, "send", [fd, data]() -> std::optional<std::size_t> {
         const ssize_t sent = ::send(fd, data.data(), data.size(), NO_SIGPIPE);
-        if (sent >= 0) {
-            co_return static_cast<std::size_t>(sent);
-        }
-        if (errno == EINTR) {
-            continue;
-        }
-        if (would_block(errno)) {
-            if (const std::error_code wait = co_await coro::wait_writable(fd)) {
-                SPDLOG_DEBUG("write wait failed: {}", wait.message());
-                co_return std::unexpected(IoError::CONNECTION_FAILED);
-            }
-            continue;
-        }
-        SPDLOG_DEBUG("send failed: {}", std::strerror(errno));
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
-    }
+        return sent >= 0 ? std::optional<std::size_t>{static_cast<std::size_t>(sent)} : std::nullopt;
+    });
 }
 
 coro::Task<std::expected<void, IoError>> recv_exact(const int fd, const std::span<std::uint8_t> buf) {
@@ -272,8 +281,7 @@ coro::Task<std::expected<void, IoError>> send_all(const int fd, const std::span<
 }
 
 coro::Task<std::expected<Datagram, IoError>> recv_datagram(const int fd, const std::span<std::uint8_t> buf) {
-    co_await coro::checkpoint();
-    for (;;) {
+    co_return co_await retry_nonblocking<Datagram>(fd, false, "recvmsg", [fd, buf]() -> std::optional<Datagram> {
         sockaddr_storage storage{};
         iovec buffer{buf.data(), buf.size()};
         msghdr message{};
@@ -281,57 +289,33 @@ coro::Task<std::expected<Datagram, IoError>> recv_datagram(const int fd, const s
         message.msg_namelen = sizeof(storage);
         message.msg_iov = &buffer;
         message.msg_iovlen = 1;
-        // The output flag detects truncation on both Linux and macOS;
-        // recvfrom's input MSG_TRUNC/full-length behavior is Linux-specific.
         const ssize_t received = ::recvmsg(fd, &message, 0);
-        if (received >= 0) {
-            const SocketAddr peer =
-                SocketAddr::from_raw(reinterpret_cast<const sockaddr*>(&storage), message.msg_namelen);
-            const std::optional<domain::InetAddress> from = peer.address();
-            co_return Datagram{static_cast<std::size_t>(received), from.value_or(domain::InetAddress{}), peer.port(),
-                               (message.msg_flags & MSG_TRUNC) != 0};
+        if (received < 0) {
+            return std::nullopt;
         }
-        if (errno == EINTR) {
-            continue;
-        }
-        if (would_block(errno)) {
-            if (const std::error_code wait = co_await coro::wait_readable(fd)) {
-                SPDLOG_DEBUG("read wait failed: {}", wait.message());
-                co_return std::unexpected(IoError::CONNECTION_FAILED);
-            }
-            continue;
-        }
-        SPDLOG_DEBUG("recvmsg failed: {}", std::strerror(errno));
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
-    }
+        const SocketAddr peer = SocketAddr::from_raw(reinterpret_cast<const sockaddr*>(&storage), message.msg_namelen);
+        const std::optional<domain::InetAddress> from = peer.address();
+        return Datagram{static_cast<std::size_t>(received), from.value_or(domain::InetAddress{}), peer.port(),
+                        (message.msg_flags & MSG_TRUNC) != 0};
+    });
 }
 
 coro::Task<std::expected<void, IoError>> send_datagram(const int fd, const domain::InetAddress& target,
                                                        const std::uint16_t port,
                                                        const std::span<const std::uint8_t> data) {
-    co_await coro::checkpoint();
     const auto addr = SocketAddr::from_inet(target, port);
     if (!addr.has_value()) {
+        co_await coro::checkpoint();
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
-    for (;;) {
-        const ssize_t sent = ::sendto(fd, data.data(), data.size(), NO_SIGPIPE, addr->raw(), addr->raw_len());
-        if (sent >= 0) {
-            co_return {};
-        }
-        if (errno == EINTR) {
-            continue;
-        }
-        if (would_block(errno)) {
-            if (const std::error_code wait = co_await coro::wait_writable(fd)) {
-                SPDLOG_DEBUG("write wait failed: {}", wait.message());
-                co_return std::unexpected(IoError::CONNECTION_FAILED);
-            }
-            continue;
-        }
-        SPDLOG_DEBUG("sendto failed: {}", std::strerror(errno));
-        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    auto sent = co_await retry_nonblocking<int>(fd, true, "sendto", [fd, data, &addr]() -> std::optional<int> {
+        const ssize_t n = ::sendto(fd, data.data(), data.size(), NO_SIGPIPE, addr->raw(), addr->raw_len());
+        return n >= 0 ? std::optional<int>{0} : std::nullopt;
+    });
+    if (!sent) {
+        co_return std::unexpected(sent.error());
     }
+    co_return {};
 }
 
 }  // namespace net::detail

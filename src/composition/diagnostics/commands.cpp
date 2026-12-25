@@ -4,7 +4,7 @@
 #include "application/requests.h"
 #include "cli/presenter.h"
 #include "composition/shared/assembly.h"
-#include "infrastructure/ip_source/system/system_network_interfaces.h"
+#include "infrastructure/ip_source/source/system_network_interfaces.h"
 #include "infrastructure/plugin/driver_catalog.h"
 
 namespace Composition::detail {
@@ -20,12 +20,12 @@ int run_driver_info(const app::DriverInfoRequest& request) {
 }
 
 int run_interface_list(const app::InterfaceListRequest&) {
-    const SystemNetworkInterfaces interfaces;
+    const ipsource::SystemNetworkInterfaces interfaces;
     return Cli::present_interface_list(app::list_interfaces(interfaces));
 }
 
 int run_interface_ip(const app::InterfaceIpRequest& request) {
-    const SystemNetworkInterfaces interfaces;
+    const ipsource::SystemNetworkInterfaces interfaces;
     return Cli::present_interface_ip(request.name, interfaces.addresses(request.name));
 }
 

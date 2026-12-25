@@ -16,7 +16,7 @@
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/config_exception.h"
 #include "infrastructure/config/redaction.h"
-#include "infrastructure/ip_source/system/system_network_interfaces.h"
+#include "infrastructure/ip_source/source/system_network_interfaces.h"
 #include "infrastructure/logging/spdlog_logger.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "support/exception.h"
@@ -40,7 +40,7 @@ int run_config_test(const app::ConfigTestRequest& request) {
         const auto config = internal::load_runtime_config(request.config_path);
 
         auto driver_catalog = internal::load_catalog(config);
-        const SystemNetworkInterfaces interfaces;
+        const ipsource::SystemNetworkInterfaces interfaces;
         if (const auto env = app::validate_environment(config, driver_catalog, interfaces); !env.has_value()) {
             return Cli::present_config_test({.quiet = request.quiet,
                                              .error = Error{.kind = Error::Kind::VERIFICATION,

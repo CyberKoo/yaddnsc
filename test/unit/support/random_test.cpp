@@ -12,7 +12,7 @@
 //     state is observable across calls).
 // =============================================================================
 
-#include "support/platform/random.hpp"
+#include "infrastructure/crypto/random.hpp"
 
 #include <cstdint>
 #include <random>
@@ -25,7 +25,7 @@
 #include "support/random_engine.hpp"
 
 TEST(RandomCryptoTest, HealthySource_ReturnsCheckedValue) {
-    const auto value = Utils::Random::crypto_u16();
+    const auto value = crypto::random_u16();
     ASSERT_TRUE(value.has_value());
 }
 

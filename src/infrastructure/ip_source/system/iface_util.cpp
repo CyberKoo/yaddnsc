@@ -1,13 +1,18 @@
 #include "iface_util.h"
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -21,33 +26,38 @@
 #include "domain/network/inet_address.h"
 #include "infrastructure/ip_source/system/ipv6_flags.h"
 
-// ===========================================================================
-// Internal enumeration
-// ===========================================================================
-
 namespace {
 using CandidateMap = std::map<std::string, std::vector<domain::AddressCandidate>>;
 
 /// RAII deleter for the getifaddrs() linked list.
 using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
 
-[[nodiscard]] IfAddrPtr query_ifaddrs() {
+[[nodiscard]] std::expected<IfAddrPtr, std::error_code> query_ifaddrs() {
     ifaddrs* ifa = nullptr;
     if (getifaddrs(&ifa) == -1) {
-        throw std::runtime_error("getifaddrs() failed");
+        return std::unexpected(std::error_code(errno, std::generic_category()));
     }
-    return {ifa, &freeifaddrs};
+    return IfAddrPtr{ifa, &freeifaddrs};
 }
 
-/// Enumerate every interface that carries an IPv4 or IPv6 address, attaching
-/// kernel IPv6 address state flags via Ipv6FlagSnapshot.
-[[nodiscard]] CandidateMap enumerate_interfaces() {
-    CandidateMap result;
+/// Enumerate interfaces that carry IPv4/IPv6 addresses. Kernel IPv6 flag
+/// collection (Netlink/ioctl) is opt-in so callers that discard flags never
+/// pay for an extra kernel dump.
+[[nodiscard]] std::expected<CandidateMap, std::error_code> enumerate_interfaces(
+    const bool with_ipv6_flags, const std::optional<std::string_view> filter_interface = std::nullopt) {
     auto ifaddrs = query_ifaddrs();
-    const ipsource::Ipv6FlagSnapshot ipv6_flags;
+    if (!ifaddrs) {
+        return std::unexpected(ifaddrs.error());
+    }
 
-    for (auto* ifa = ifaddrs.get(); ifa != nullptr; ifa = ifa->ifa_next) {
-        if (ifa->ifa_addr == nullptr) {
+    CandidateMap result;
+    std::optional<ipsource::Ipv6FlagSnapshot> ipv6_flags;
+
+    for (auto* ifa = ifaddrs->get(); ifa != nullptr; ifa = ifa->ifa_next) {
+        if (ifa->ifa_addr == nullptr || ifa->ifa_name == nullptr) {
+            continue;
+        }
+        if (filter_interface && *filter_interface != ifa->ifa_name) {
             continue;
         }
         const auto family = ifa->ifa_addr->sa_family;
@@ -63,12 +73,16 @@ using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
             const auto* in6 = reinterpret_cast<const sockaddr_in6*>(ifa->ifa_addr);
             domain::Inet6Address::AddrType array{};
             std::ranges::copy(in6->sin6_addr.s6_addr, array.begin());
-            auto address = domain::Inet6Address::from_bytes(array);
-            address.set_scope_id(in6->sin6_scope_id);
-            result[ifa->ifa_name].push_back(domain::AddressCandidate{
-                .address = domain::InetAddress{address},
-                .flags = ipv6_flags.lookup(ifa->ifa_name, *in6),
-            });
+            const auto address = domain::Inet6Address::from_bytes(array, in6->sin6_scope_id);
+            domain::AddressFlags flags{};
+            if (with_ipv6_flags) {
+                if (!ipv6_flags) {
+                    ipv6_flags.emplace();
+                }
+                flags = ipv6_flags->lookup(ifa->ifa_name, *in6);
+            }
+            result[ifa->ifa_name].push_back(
+                domain::AddressCandidate{.address = domain::InetAddress{address}, .flags = flags});
         }
     }
 
@@ -76,45 +90,54 @@ using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
 }
 }  // anonymous namespace
 
-// ===========================================================================
-// Public API
-// ===========================================================================
-
-std::vector<std::string> ipsource::get_interfaces() {
-    auto interface_map = enumerate_interfaces();
+std::expected<std::vector<std::string>, std::error_code> ipsource::get_interfaces() {
+    auto interface_map = enumerate_interfaces(/*with_ipv6_flags=*/false);
+    if (!interface_map) {
+        return std::unexpected(interface_map.error());
+    }
     std::vector<std::string> interfaces;
-    interfaces.reserve(interface_map.size());
-    std::ranges::transform(interface_map, std::back_inserter(interfaces), [](const auto& kv) { return kv.first; });
+    interfaces.reserve(interface_map->size());
+    std::ranges::transform(*interface_map, std::back_inserter(interfaces), [](const auto& kv) { return kv.first; });
     return interfaces;
 }
 
-std::optional<std::vector<domain::InetAddress>> ipsource::get_addresses(const std::string& interface_name) {
-    auto all = enumerate_interfaces();
-    if (const auto it = all.find(interface_name); it != all.end()) {
+std::expected<std::optional<std::vector<domain::InetAddress>>, std::error_code> ipsource::get_addresses(
+    const std::string_view interface_name) {
+    auto all = enumerate_interfaces(/*with_ipv6_flags=*/false, interface_name);
+    if (!all) {
+        return std::unexpected(all.error());
+    }
+    if (const auto it = all->find(std::string{interface_name}); it != all->end()) {
         std::vector<domain::InetAddress> addresses;
         addresses.reserve(it->second.size());
         for (const auto& candidate : it->second) {
             addresses.push_back(candidate.address);
         }
-        return addresses;
+        return std::optional<std::vector<domain::InetAddress>>{std::move(addresses)};
     }
-    return std::nullopt;
+    return std::optional<std::vector<domain::InetAddress>>{std::nullopt};
 }
 
-std::optional<std::vector<domain::AddressCandidate>> ipsource::get_address_candidates(
-    const std::string& interface_name) {
-    auto all = enumerate_interfaces();
-    if (const auto it = all.find(interface_name); it != all.end()) {
-        return std::move(it->second);
+std::expected<std::optional<std::vector<domain::AddressCandidate>>, std::error_code> ipsource::get_address_candidates(
+    const std::string_view interface_name) {
+    auto all = enumerate_interfaces(/*with_ipv6_flags=*/true, interface_name);
+    if (!all) {
+        return std::unexpected(all.error());
     }
-    return std::nullopt;
+    if (const auto it = all->find(std::string{interface_name}); it != all->end()) {
+        return std::optional<std::vector<domain::AddressCandidate>>{std::move(it->second)};
+    }
+    return std::optional<std::vector<domain::AddressCandidate>>{std::nullopt};
 }
 
-std::vector<ipsource::InterfaceAddresses> ipsource::get_all() {
-    auto interface_map = enumerate_interfaces();
+std::expected<std::vector<ipsource::InterfaceAddresses>, std::error_code> ipsource::get_all() {
+    auto interface_map = enumerate_interfaces(/*with_ipv6_flags=*/false);
+    if (!interface_map) {
+        return std::unexpected(interface_map.error());
+    }
     std::vector<InterfaceAddresses> all;
-    all.reserve(interface_map.size());
-    for (auto& [name, candidates] : interface_map) {
+    all.reserve(interface_map->size());
+    for (auto& [name, candidates] : *interface_map) {
         std::vector<domain::InetAddress> addresses;
         addresses.reserve(candidates.size());
         for (const auto& candidate : candidates) {
@@ -125,10 +148,14 @@ std::vector<ipsource::InterfaceAddresses> ipsource::get_all() {
     return all;
 }
 
-std::optional<unsigned int> ipsource::get_default_interface_index(const domain::AddressFamily family) {
+std::expected<std::optional<unsigned int>, std::error_code> ipsource::get_default_interface_index(
+    const domain::AddressFamily family) {
     const auto native = family == domain::AddressFamily::IPV6 ? AF_INET6 : AF_INET;
     auto ifaddrs = query_ifaddrs();
-    for (auto* ifa = ifaddrs.get(); ifa != nullptr; ifa = ifa->ifa_next) {
+    if (!ifaddrs) {
+        return std::unexpected(ifaddrs.error());
+    }
+    for (auto* ifa = ifaddrs->get(); ifa != nullptr; ifa = ifa->ifa_next) {
         if (ifa->ifa_addr == nullptr || static_cast<int>(ifa->ifa_addr->sa_family) != native) {
             continue;
         }
@@ -137,8 +164,28 @@ std::optional<unsigned int> ipsource::get_default_interface_index(const domain::
             continue;
         }
         if (const unsigned int index = ::if_nametoindex(ifa->ifa_name); index > 0) {
-            return index;
+            return std::optional<unsigned int>{index};
         }
     }
-    return std::nullopt;
+    return std::optional<unsigned int>{std::nullopt};
+}
+
+std::optional<unsigned int> ipsource::interface_index(const std::string_view name) {
+    if (name.empty() || name.find('\0') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string owned{name};
+    const unsigned int index = ::if_nametoindex(owned.c_str());
+    return index > 0 ? std::optional<unsigned int>{index} : std::nullopt;
+}
+
+std::optional<std::string> ipsource::interface_name(const unsigned int index) {
+    if (index == 0) {
+        return std::nullopt;
+    }
+    std::array<char, IF_NAMESIZE> buf{};
+    if (::if_indextoname(index, buf.data()) == nullptr) {
+        return std::nullopt;
+    }
+    return std::string{buf.data()};
 }

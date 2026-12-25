@@ -77,7 +77,7 @@ public:
     std::vector<domain::InetAddress> addresses{address("192.0.2.1")};
     int calls = 0;
 
-    [[nodiscard]] coro::Task<SourceResult> resolve(const domain::SubdomainConfig&) override {
+    [[nodiscard]] coro::Task<SourceResult> resolve(app::IpSourceQuery) override {
         ++calls;
         if (error.has_value()) {
             co_return std::unexpected(*error);

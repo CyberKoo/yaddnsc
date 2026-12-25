@@ -714,7 +714,7 @@ TEST(Bridge, ManualClock_ResponseBeforeDeadlineCompletes) {
     coro::run(loop, plugin::detail::serve_exchange(state, call));
     const auto response = result.get();
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 204);
+    EXPECT_EQ(response->status(), 204);
     EXPECT_EQ(clock.now(), coro::TimePoint{1ms});
     EXPECT_EQ(call->live_scope, nullptr);
 }

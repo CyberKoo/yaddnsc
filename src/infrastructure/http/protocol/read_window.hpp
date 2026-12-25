@@ -9,9 +9,10 @@
 // copying is then amortized O(1) per consumed byte.
 //
 
-#ifndef YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_READ_WINDOW_H
-#define YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_READ_WINDOW_H
+#ifndef YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_READ_WINDOW_HPP
+#define YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_READ_WINDOW_HPP
 
+#include <cassert>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -43,6 +44,7 @@ public:
 
     /// Consume `n` bytes from the front. Precondition: `n <= size()`.
     void consume(const std::size_t n) noexcept {
+        assert(n <= size() && "ReadWindow::consume exceeds buffered bytes");
         consumed_ += n;
         compact();
     }
@@ -74,4 +76,4 @@ private:
 
 }  // namespace http::protocol
 
-#endif  // YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_READ_WINDOW_H
+#endif  // YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_READ_WINDOW_HPP

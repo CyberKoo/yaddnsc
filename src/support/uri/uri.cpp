@@ -16,7 +16,7 @@
 #include <yaddnsc/util/string_util.hpp>
 #include <yaddnsc/util/url_decode.hpp>
 
-#include "domain/network/inet_address.h"
+#include "support/ip_literal.h"
 
 namespace {
 /// Known scheme-to-default-port mappings.
@@ -83,7 +83,8 @@ constexpr std::string_view DEFAULT_PATH = "/";
 /// RFC 3986 (port = *DIGIT) and leaves port_out untouched.  Non-digit
 /// characters and out-of-range values are hard errors: silently dropping or
 /// truncating a port previously connected callers to the wrong endpoint.
-[[nodiscard]] std::expected<void, UriError> parse_port(std::string_view port_str, std::optional<int>& port_out) {
+[[nodiscard]] std::expected<void, UriError> parse_port(std::string_view port_str,
+                                                       std::optional<std::uint16_t>& port_out) {
     if (port_str.empty())
         return {};
     if (!std::all_of(port_str.begin(), port_str.end(), is_ascii_digit))
@@ -93,7 +94,7 @@ constexpr std::string_view DEFAULT_PATH = "/";
     if (auto [p, ec] = std::from_chars(port_str.data(), port_str.data() + port_str.size(), v);
         ec != std::errc{} || v > 65535)
         return std::unexpected(UriError::PORT_OUT_OF_RANGE);
-    port_out.emplace(v);
+    port_out.emplace(static_cast<std::uint16_t>(v));
     return {};
 }
 
@@ -166,12 +167,6 @@ std::string_view error_message(const UriError err) noexcept {
 
 std::expected<Uri, UriError> Uri::parse(std::string_view uri) {
     auto result = parse_impl(uri);
-    if (result && !result->port_.has_value()) {
-        // Invariant: port_ is always engaged once parse() succeeds — 0 means
-        // "no port and no well-known default". Enforced here, in one place,
-        // so no parse_impl exit path can publish a disengaged port_.
-        result->port_.emplace(0);
-    }
     if (result && result->is_ipv6_) {
         // The RFC 3986 IP-literal spelling of an IPv6 host is not present
         // verbatim in the raw text for a bare authority, so it is built once
@@ -224,9 +219,13 @@ std::expected<Uri, UriError> Uri::resolve(std::string_view reference) const {
         if (!parsed) {
             return std::unexpected(parsed.error());
         }
+        const auto normalized_path = remove_dot_segments(parsed->get_path());
+        if (!parsed->path_.empty() && normalized_path == parsed->get_path()) {
+            return parsed;
+        }
         const auto authority_end = absolute.find_first_of("/?#", absolute.find("://") + 3);
         absolute.resize(authority_end == std::string::npos ? absolute.size() : authority_end);
-        absolute += remove_dot_segments(parsed->get_path());
+        absolute += normalized_path;
         if (parsed->has_query()) {
             absolute += '?';
             absolute += parsed->get_query_string();
@@ -300,11 +299,6 @@ std::expected<Uri, UriError> Uri::parse_impl(std::string_view uri) {
         lowercase_range(result.raw_uri_, 0, hier_delim);
 
         authority_start = hier_delim + 3;  // skip "://"
-        result.body_.assign(authority_start, u.size() - authority_start);
-    } else {
-        // No scheme – the whole input (minus fragment) is treated as
-        // authority, path, or a combination thereof.
-        result.body_.assign(0, u.size());
     }
 
     // -------- locate path & query boundaries ------------------------------
@@ -355,14 +349,6 @@ std::expected<Uri, UriError> Uri::parse_impl(std::string_view uri) {
         return std::unexpected(UriError::EMPTY_HOST);
     }
 
-    // -------- default port ------------------------------------------------
-    // Only apply well-known defaults when a scheme was explicitly given.
-    // Bare host:port inputs keep whatever port was (or was not) specified.
-    if (!result.port_.has_value()) {
-        int const fallback = has_scheme ? default_port_for(result.schema_.view(result.raw_uri_)) : 0;
-        result.port_.emplace(fallback);
-    }
-
     // -------- path --------------------------------------------------------
     if (path_pos != std::string_view::npos && (query_pos == std::string_view::npos || path_pos < query_pos)) {
         // Path runs from the first '/' up to (but not including) '?'.
@@ -387,8 +373,9 @@ std::expected<Uri, UriError> Uri::parse_impl(std::string_view uri) {
 // parse_authority
 // ---------------------------------------------------------------------------
 
-std::expected<void, UriError> Uri::parse_authority(std::string_view auth, Slice& host_out, std::optional<int>& port_out,
-                                                   bool& is_ipv6_out, std::size_t auth_raw_offset) {
+std::expected<void, UriError> Uri::parse_authority(std::string_view auth, Slice& host_out,
+                                                   std::optional<std::uint16_t>& port_out, bool& is_ipv6_out,
+                                                   std::size_t auth_raw_offset) {
     if (auth.empty()) {
         return {};
     }
@@ -401,7 +388,7 @@ std::expected<void, UriError> Uri::parse_authority(std::string_view auth, Slice&
 
         // IPvFuture and zone IDs (RFC 6874) are not supported — no use case
         // in this project.
-        if (!domain::Inet6Address::parse(auth.substr(1, closing - 1))) {
+        if (!Utils::IpLiteral::parse_ipv6(auth.substr(1, closing - 1))) {
             return std::unexpected(UriError::INVALID_IPV6_LITERAL);
         }
 
@@ -418,10 +405,9 @@ std::expected<void, UriError> Uri::parse_authority(std::string_view auth, Slice&
     }
 
     // Bare IPv6 (e.g. ::1, 2001:db8::1)
-    // Only attempt Inet6Address::parse when auth contains ':' — plain
-    // hostnames and IPv4 addresses never have one, so this avoids an
-    // expensive inet_pton call on every parse.
-    if (auth.contains(':') && domain::Inet6Address::parse(auth)) {
+    // Only attempt IPv6 literal parsing when auth contains ':' — plain
+    // hostnames and IPv4 addresses never have one.
+    if (auth.contains(':') && Utils::IpLiteral::parse_ipv6(auth)) {
         host_out.assign(auth_raw_offset, auth.size());
         is_ipv6_out = true;
         return {};
@@ -466,10 +452,10 @@ std::string_view Uri::get_host_literal() const noexcept {
 }
 
 int Uri::get_port() const noexcept {
-    // parse() fills port_ with either the explicit value or the default-port
-    // fallback; value_or keeps this noexcept accessor safe even for a Uri
-    // that did not come from parse().
-    return port_.value_or(0);
+    if (port_.has_value()) {
+        return static_cast<int>(*port_);
+    }
+    return schema_.empty() ? 0 : default_port_for(view(schema_));
 }
 
 std::string_view Uri::get_path() const noexcept {
@@ -484,8 +470,14 @@ std::string_view Uri::get_query_string() const noexcept {
     return view(query_string_);
 }
 
-std::string_view Uri::get_body() const noexcept {
-    return view(body_);
+std::string Uri::target() const {
+    const auto path = get_path();
+    std::string out(path.empty() ? std::string_view{"/"} : path);
+    if (has_query()) {
+        out.push_back('?');
+        out.append(get_query_string());
+    }
+    return out;
 }
 
 std::string_view Uri::get_raw_uri() const noexcept {
@@ -495,19 +487,17 @@ std::string_view Uri::get_raw_uri() const noexcept {
 std::string Uri::get_origin() const {
     auto const schema_view = view(schema_);
     auto const host_view = get_host_literal();
-    // port_ is always engaged after parse() — see the postcondition in parse().
-    const auto port = *port_;
 
     if (schema_view.empty()) {
-        if (port != 0) {
-            return std::string(host_view) + ':' + std::to_string(port);
+        if (port_.has_value() && *port_ != 0) {
+            return std::string(host_view) + ':' + std::to_string(*port_);
         }
         return std::string(host_view);
     }
-    if (is_default_port(schema_view, port)) {
+    if (!port_.has_value() || is_default_port(schema_view, static_cast<int>(*port_))) {
         return std::string(schema_view) + "://" + std::string(host_view);
     }
-    return std::string(schema_view) + "://" + std::string(host_view) + ':' + std::to_string(port);
+    return std::string(schema_view) + "://" + std::string(host_view) + ':' + std::to_string(*port_);
 }
 
 std::vector<std::pair<std::string, std::string>> Uri::get_query_params(bool plus_to_space) const {

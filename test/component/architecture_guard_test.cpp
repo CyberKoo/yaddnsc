@@ -19,7 +19,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "component/process_test_support.h"
+#include "component/process_test_support.hpp"
 
 namespace {
 

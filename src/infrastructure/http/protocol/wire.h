@@ -9,12 +9,12 @@
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_WIRE_H
 #define YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_WIRE_H
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <map>
 
-#include "infrastructure/http/types.h"
+#include "infrastructure/http/protocol/types.h"
 
 namespace http::protocol {
 

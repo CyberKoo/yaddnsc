@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "coro/task.hpp"
+#include "domain/config/dns_config.h"
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/resolver.h"
@@ -29,13 +30,6 @@ enum class RecordKind;
 }  // namespace domain
 
 namespace dns {
-
-/// How a dispatcher uses its backends.
-enum class Strategy {
-    FALLBACK,    ///< Try backends in configured order until one answers.
-    SHUFFLE,     ///< Same, in a random order per query.
-    CONCURRENT,  ///< Race backends within the policy limit; the first answer wins.
-};
 
 /// Composes resolver backends behind one query operation.
 ///
@@ -58,8 +52,8 @@ enum class Strategy {
 /// starts; caller cancellation bounds that wait. Internal defects propagate.
 class Dispatcher {
 public:
-    explicit Dispatcher(std::vector<std::unique_ptr<Resolver>> resolvers, Strategy strategy = Strategy::CONCURRENT,
-                        Policy policy = {});
+    explicit Dispatcher(std::vector<std::unique_ptr<Resolver>> resolvers,
+                        domain::ResolverStrategy strategy = domain::ResolverStrategy::CONCURRENT, Policy policy = {});
 
     ~Dispatcher();
 
@@ -80,7 +74,7 @@ public:
     /// Backend count.
     [[nodiscard]] std::size_t size() const noexcept { return resolvers_.size(); }
 
-    [[nodiscard]] Strategy strategy() const noexcept { return strategy_; }
+    [[nodiscard]] domain::ResolverStrategy strategy() const noexcept { return strategy_; }
 
 private:
     /// Single backend with retry.
@@ -88,7 +82,7 @@ private:
         std::string host, domain::RecordKind kind, std::uint32_t max_retries, std::chrono::milliseconds backoff);
 
     std::vector<std::unique_ptr<Resolver>> resolvers_;
-    Strategy strategy_{Strategy::CONCURRENT};
+    domain::ResolverStrategy strategy_{domain::ResolverStrategy::CONCURRENT};
     Policy policy_;
 };
 

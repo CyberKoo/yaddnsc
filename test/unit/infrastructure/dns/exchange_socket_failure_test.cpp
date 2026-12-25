@@ -30,7 +30,7 @@
 #include "domain/error/dns_error_info.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/exchange.h"
-#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/types.h"
 
 namespace {

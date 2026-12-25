@@ -704,7 +704,11 @@ TEST(TlsStreamPaths, ensure_connected_WithMalformedAlpnList_FailsClosedBeforeWri
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {}, net::TlsOptions{.alpn_proto = EMPTY_ALPN_PROTOCOL}};
+    net::TlsStream stream{loopback_v4(),
+                          peer.port(),
+                          *context,
+                          {},
+                          net::TlsOptions{.alpn_proto = {EMPTY_ALPN_PROTOCOL.begin(), EMPTY_ALPN_PROTOCOL.end()}}};
 
     std::optional<IoError> error;
     auto task = [&stream, &error]() -> coro::Task<void> {
@@ -728,7 +732,11 @@ TEST(TlsStreamPaths, ensure_connected_WithValidAlpn_AdvertisesTheProtocolsBefore
     ASSERT_TRUE(peer.valid());
     auto context = test_context();
     ASSERT_TRUE(context.has_value());
-    net::TlsStream stream{loopback_v4(), peer.port(), *context, {}, net::TlsOptions{.alpn_proto = H2_ALPN_PROTOCOL}};
+    net::TlsStream stream{loopback_v4(),
+                          peer.port(),
+                          *context,
+                          {},
+                          net::TlsOptions{.alpn_proto = {H2_ALPN_PROTOCOL.begin(), H2_ALPN_PROTOCOL.end()}}};
 
     bool connected = false;
     auto task = [&stream, &connected]() -> coro::Task<void> {

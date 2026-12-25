@@ -26,6 +26,8 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <span>
+#include <string>
 #include <utility>
 
 #include "domain/network/address_policy.h"
@@ -36,9 +38,88 @@ namespace ipsource {
 
 #if YADDNSC_HAVE_LINUX_NETLINK
 
+namespace {
+
+using FlagsKey = std::pair<unsigned int, domain::Inet6Address::AddrType>;
+using FlagsMap = std::map<FlagsKey, domain::AddressFlags>;
+
+[[nodiscard]] domain::AddressFlags decode_linux_ifa_flags(const std::uint32_t raw_flags) noexcept {
+    domain::AddressFlags parsed{};
+    parsed.tentative = (raw_flags & IFA_F_TENTATIVE) != 0;
+    parsed.dad_failed = (raw_flags & IFA_F_DADFAILED) != 0;
+    parsed.deprecated = (raw_flags & IFA_F_DEPRECATED) != 0;
+    parsed.temporary = (raw_flags & IFA_F_TEMPORARY) != 0;
+    return parsed;
+}
+
+void parse_netlink_addr_attrs(const std::span<const std::uint8_t> attrs, const unsigned int if_index,
+                              std::uint32_t raw_flags, FlagsMap& out) {
+    domain::Inet6Address::AddrType addr_bytes{};
+    bool has_local = false;
+    bool has_addr = false;
+
+    std::size_t attr_offset = 0;
+    while (attr_offset + sizeof(rtattr) <= attrs.size()) {
+        rtattr attr{};
+        std::memcpy(&attr, attrs.data() + attr_offset, sizeof(attr));
+        if (attr.rta_len < sizeof(rtattr) || attr_offset + attr.rta_len > attrs.size()) {
+            break;
+        }
+        const std::size_t payload_offset = attr_offset + RTA_LENGTH(0);
+        const std::size_t payload_len = attr.rta_len - RTA_LENGTH(0);
+        if (attr.rta_type == IFA_FLAGS && payload_len >= sizeof(std::uint32_t)) {
+            std::memcpy(&raw_flags, attrs.data() + payload_offset, sizeof(raw_flags));
+        } else if (attr.rta_type == IFA_LOCAL && payload_len == addr_bytes.size()) {
+            std::memcpy(addr_bytes.data(), attrs.data() + payload_offset, addr_bytes.size());
+            has_local = true;
+            has_addr = true;
+        } else if (attr.rta_type == IFA_ADDRESS && !has_local && payload_len == addr_bytes.size()) {
+            std::memcpy(addr_bytes.data(), attrs.data() + payload_offset, addr_bytes.size());
+            has_addr = true;
+        }
+        attr_offset += RTA_ALIGN(attr.rta_len);
+    }
+
+    if (has_addr) {
+        out[{if_index, addr_bytes}] = decode_linux_ifa_flags(raw_flags);
+    }
+}
+
+/// Parse one Netlink datagram chunk into `out`. Returns true when NLMSG_DONE,
+/// NLMSG_ERROR, or framing truncation terminates the dump.
+[[nodiscard]] bool parse_netlink_chunk(const std::span<const std::uint8_t> chunk, FlagsMap& out) {
+    std::size_t offset = 0;
+    while (offset + sizeof(nlmsghdr) <= chunk.size()) {
+        nlmsghdr hdr{};
+        std::memcpy(&hdr, chunk.data() + offset, sizeof(hdr));
+        if (hdr.nlmsg_len < sizeof(nlmsghdr) || offset + hdr.nlmsg_len > chunk.size()) {
+            return true;
+        }
+        if (hdr.nlmsg_type == NLMSG_DONE || hdr.nlmsg_type == NLMSG_ERROR) {
+            return true;
+        }
+        if (hdr.nlmsg_type == RTM_NEWADDR && hdr.nlmsg_len >= NLMSG_LENGTH(sizeof(ifaddrmsg))) {
+            ifaddrmsg msg{};
+            std::memcpy(&msg, chunk.data() + offset + NLMSG_HDRLEN, sizeof(msg));
+            if (msg.ifa_family == AF_INET6) {
+                const std::size_t attrs_start = offset + NLMSG_HDRLEN + NLMSG_ALIGN(sizeof(ifaddrmsg));
+                const std::size_t msg_end = offset + hdr.nlmsg_len;
+                if (attrs_start <= msg_end) {
+                    parse_netlink_addr_attrs(chunk.subspan(attrs_start, msg_end - attrs_start),
+                                             static_cast<unsigned int>(msg.ifa_index), msg.ifa_flags, out);
+                }
+            }
+        }
+        offset += NLMSG_ALIGN(hdr.nlmsg_len);
+    }
+    return false;
+}
+
+}  // namespace
+
 struct Ipv6FlagSnapshot::Impl {
-    using Key = std::pair<unsigned int, domain::Inet6Address::AddrType>;
-    std::map<Key, domain::AddressFlags> flags_map;
+    FlagsMap flags_map;
+    mutable std::map<std::string, unsigned int, std::less<>> ifindex_cache;
 
     Impl() {
         Utils::UniqueFd sock(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
@@ -68,65 +149,7 @@ struct Ipv6FlagSnapshot::Impl {
             if (received <= 0) {
                 break;
             }
-            const auto total = static_cast<std::size_t>(received);
-            std::size_t offset = 0;
-            bool done = false;
-            while (offset + sizeof(nlmsghdr) <= total) {
-                nlmsghdr hdr{};
-                std::memcpy(&hdr, buffer.data() + offset, sizeof(hdr));
-                if (hdr.nlmsg_len < sizeof(nlmsghdr) || offset + hdr.nlmsg_len > total) {
-                    done = true;
-                    break;
-                }
-                if (hdr.nlmsg_type == NLMSG_DONE || hdr.nlmsg_type == NLMSG_ERROR) {
-                    done = true;
-                    break;
-                }
-                if (hdr.nlmsg_type == RTM_NEWADDR && hdr.nlmsg_len >= NLMSG_LENGTH(sizeof(ifaddrmsg))) {
-                    ifaddrmsg msg{};
-                    std::memcpy(&msg, buffer.data() + offset + NLMSG_HDRLEN, sizeof(msg));
-                    if (msg.ifa_family == AF_INET6) {
-                        std::uint32_t raw_flags = msg.ifa_flags;
-                        domain::Inet6Address::AddrType addr_bytes{};
-                        bool has_local = false;
-                        bool has_addr = false;
-
-                        std::size_t attr_offset = offset + NLMSG_HDRLEN + NLMSG_ALIGN(sizeof(ifaddrmsg));
-                        const std::size_t msg_end = offset + hdr.nlmsg_len;
-                        while (attr_offset + sizeof(rtattr) <= msg_end) {
-                            rtattr attr{};
-                            std::memcpy(&attr, buffer.data() + attr_offset, sizeof(attr));
-                            if (attr.rta_len < sizeof(rtattr) || attr_offset + attr.rta_len > msg_end) {
-                                break;
-                            }
-                            const std::size_t payload_offset = attr_offset + RTA_LENGTH(0);
-                            const std::size_t payload_len = attr.rta_len - RTA_LENGTH(0);
-                            if (attr.rta_type == IFA_FLAGS && payload_len >= sizeof(std::uint32_t)) {
-                                std::memcpy(&raw_flags, buffer.data() + payload_offset, sizeof(raw_flags));
-                            } else if (attr.rta_type == IFA_LOCAL && payload_len == addr_bytes.size()) {
-                                std::memcpy(addr_bytes.data(), buffer.data() + payload_offset, addr_bytes.size());
-                                has_local = true;
-                                has_addr = true;
-                            } else if (attr.rta_type == IFA_ADDRESS && !has_local && payload_len == addr_bytes.size()) {
-                                std::memcpy(addr_bytes.data(), buffer.data() + payload_offset, addr_bytes.size());
-                                has_addr = true;
-                            }
-                            attr_offset += RTA_ALIGN(attr.rta_len);
-                        }
-
-                        if (has_addr) {
-                            domain::AddressFlags parsed{};
-                            parsed.tentative = (raw_flags & IFA_F_TENTATIVE) != 0;
-                            parsed.dad_failed = (raw_flags & IFA_F_DADFAILED) != 0;
-                            parsed.deprecated = (raw_flags & IFA_F_DEPRECATED) != 0;
-                            parsed.temporary = (raw_flags & IFA_F_TEMPORARY) != 0;
-                            flags_map[{static_cast<unsigned int>(msg.ifa_index), addr_bytes}] = parsed;
-                        }
-                    }
-                }
-                offset += NLMSG_ALIGN(hdr.nlmsg_len);
-            }
-            if (done) {
+            if (parse_netlink_chunk(std::span{buffer.data(), static_cast<std::size_t>(received)}, flags_map)) {
                 break;
             }
         }
@@ -136,7 +159,17 @@ struct Ipv6FlagSnapshot::Impl {
         if (ifname == nullptr) {
             return {};
         }
-        const unsigned int ifindex = ::if_nametoindex(ifname);
+        unsigned int ifindex = 0;
+        const std::string_view name_view{ifname};
+        if (const auto cached = ifindex_cache.find(name_view); cached != ifindex_cache.end()) {
+            ifindex = cached->second;
+        } else {
+            ifindex = ::if_nametoindex(ifname);
+            try {
+                ifindex_cache.emplace(std::string(name_view), ifindex);
+            } catch (...) {
+            }
+        }
         if (ifindex == 0) {
             return {};
         }
@@ -154,7 +187,14 @@ struct Ipv6FlagSnapshot::Impl {
 struct Ipv6FlagSnapshot::Impl {
     Utils::UniqueFd sock;
 
-    Impl() noexcept : sock(::socket(AF_INET6, SOCK_DGRAM, 0)) {}
+    Impl() noexcept
+#ifdef SOCK_CLOEXEC
+        : sock(::socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0))
+#else
+        : sock(::socket(AF_INET6, SOCK_DGRAM, 0))
+#endif
+    {
+    }
 
     [[nodiscard]] domain::AddressFlags lookup(const char* ifname, const sockaddr_in6& addr) const noexcept {
         domain::AddressFlags parsed{};

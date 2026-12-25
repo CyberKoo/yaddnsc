@@ -1,6 +1,7 @@
 #ifndef YADDNSC_SUPPORT_BYTES_HPP
 #define YADDNSC_SUPPORT_BYTES_HPP
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,7 +15,9 @@ namespace Utils::Bytes {
 }
 
 /// Read a 16-bit big-endian value from the start of a span.
+/// @pre buf.size() >= 2.
 [[nodiscard]] inline std::uint16_t read_u16_be(std::span<const std::uint8_t> buf) noexcept {
+    assert(buf.size() >= 2);
     return read_u16_be(buf.data());
 }
 
@@ -24,6 +27,7 @@ namespace Utils::Bytes {
 /// std::span::operator[]. For offsets derived from untrusted input, use the
 /// bounds-checked try_read_u16_be() instead.
 [[nodiscard]] inline std::uint16_t read_u16_be(std::span<const std::uint8_t> buf, std::size_t offset) noexcept {
+    assert(offset <= buf.size() && buf.size() - offset >= 2);
     return read_u16_be(buf.data() + offset);
 }
 
@@ -34,7 +38,9 @@ namespace Utils::Bytes {
 }
 
 /// Read a 32-bit big-endian value from the start of a span.
+/// @pre buf.size() >= 4.
 [[nodiscard]] inline std::uint32_t read_u32_be(std::span<const std::uint8_t> buf) noexcept {
+    assert(buf.size() >= 4);
     return read_u32_be(buf.data());
 }
 
@@ -44,6 +50,7 @@ namespace Utils::Bytes {
 /// std::span::operator[]. For offsets derived from untrusted input, use the
 /// bounds-checked try_read_u32_be() instead.
 [[nodiscard]] inline std::uint32_t read_u32_be(std::span<const std::uint8_t> buf, std::size_t offset) noexcept {
+    assert(offset <= buf.size() && buf.size() - offset >= 4);
     return read_u32_be(buf.data() + offset);
 }
 
@@ -76,7 +83,9 @@ inline void write_u16_be(std::uint8_t* buf, std::uint16_t value) noexcept {
 }
 
 /// Write a 16-bit big-endian value to the start of a span.
+/// @pre buf.size() >= 2.
 inline void write_u16_be(std::span<std::uint8_t> buf, std::uint16_t value) noexcept {
+    assert(buf.size() >= 2);
     write_u16_be(buf.data(), value);
 }
 
@@ -85,6 +94,7 @@ inline void write_u16_be(std::span<std::uint8_t> buf, std::uint16_t value) noexc
 /// @pre offset + 2 <= buf.size() — a violation is undefined behavior, like
 /// std::span::operator[].
 inline void write_u16_be(std::span<std::uint8_t> buf, std::size_t offset, std::uint16_t value) noexcept {
+    assert(offset <= buf.size() && buf.size() - offset >= 2);
     write_u16_be(buf.data() + offset, value);
 }
 }  // namespace Utils::Bytes

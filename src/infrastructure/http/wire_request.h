@@ -27,6 +27,9 @@ namespace http {
 /// Default port for a scheme (443 for https, 80 otherwise).
 [[nodiscard]] std::uint16_t default_port(std::string_view scheme) noexcept;
 
+/// Effective port for a parsed URI (explicit port if positive, else default_port).
+[[nodiscard]] std::uint16_t effective_port(const Uri& uri) noexcept;
+
 /// Host header value per RFC 7230 §5.4: bracket an IPv6 literal, omit a
 /// default port.
 [[nodiscard]] std::string make_host_header(std::string_view scheme, std::string_view host, std::uint16_t port);
@@ -52,7 +55,14 @@ namespace http {
 /// caller and must be checked with validate_wire_request().
 [[nodiscard]] protocol::WireRequest build_wire_request(const Request& request, std::string_view scheme,
                                                        std::string_view host, std::uint16_t port,
-                                                       const Options& options);
+                                                       const Options& options, bool force_close = false);
+
+/// Single unbypassable request pipeline: validate raw Request, construct the
+/// wire request (forcing Connection: close for one-shot hops when requested),
+/// and validate the resulting WireRequest and target before sending a byte.
+[[nodiscard]] std::expected<protocol::WireRequest, Error> build_validated_wire_request(
+    const Request& request, std::string_view scheme, std::string_view host, std::uint16_t port, std::string target,
+    const Options& options, bool force_close = false);
 
 /// Reassemble a validated HTTP origin and target, bracketing IPv6 hosts.
 [[nodiscard]] std::string make_absolute_url(std::string_view scheme, std::string_view host, std::uint16_t port,

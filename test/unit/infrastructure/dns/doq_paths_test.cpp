@@ -28,7 +28,7 @@
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/codec/framing.h"
+#include "infrastructure/dns/codec/framing.hpp"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/resolver/doq.h"
 #include "infrastructure/network/transport/io_error.h"

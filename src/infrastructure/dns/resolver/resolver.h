@@ -10,11 +10,10 @@
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_RESOLVER_H
 
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include <expected>
 
 #include "coro/task.hpp"
 #include "domain/dns/record_kind.h"
@@ -50,11 +49,13 @@ public:
     /// Assigned by the Dispatcher when it takes ownership of the backend.
     [[nodiscard]] std::uint64_t id() const noexcept { return id_; }
 
-    /// Assign the diagnostic id. Called once by the Dispatcher; not for other
-    /// callers.
+private:
+    friend class Dispatcher;
+
+    /// Assign the diagnostic id. Called once by the Dispatcher on ownership
+    /// transfer; not part of the public backend contract.
     void set_id(const std::uint64_t id) noexcept { id_ = id; }
 
-private:
     std::uint64_t id_ = 0;
 };
 

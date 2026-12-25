@@ -13,12 +13,15 @@
 #include <expected>
 #include <memory>
 
-#include <openssl/types.h>
-
+#include "infrastructure/network/tls/ssl_handle.h"
 #include "infrastructure/network/transport/io_error.h"
 
 namespace net {
 struct TlsTrustOptions;
+
+namespace detail {
+struct TlsOpenSslAccess;
+}  // namespace detail
 
 /// An immutable OpenSSL client SSL_CTX plus the verification policy it was
 /// built from.
@@ -31,39 +34,29 @@ struct TlsTrustOptions;
 /// failed SSL_CTX build or a missing/unloadable trust store. It never falls back
 /// to OpenSSL's lazy default-verify paths.
 class TlsContext {
+private:
+    struct ConstructionKey {
+        explicit ConstructionKey() = default;
+    };
+
 public:
+    /// Passkey-protected constructor for std::make_shared inside create().
+    TlsContext(ConstructionKey, detail::SslCtxPtr context);
+
     /// Build a context from @p options. Performs certificate file I/O (CA
     /// discovery and load), so it must be called off the event loop — before the
     /// loop starts or from coro::offload — never from a coroutine running on the
     /// loop thread.
-    ///
-    /// Fail-closed: with verify_peer set, the CA bundle is the explicit
-    /// `ca_bundle` when present, otherwise Utils::Cert::discover_ca_bundle(); if
-    /// neither yields a bundle, eager-load hashed PEM certificate/CRL entries
-    /// from SSL_CERT_DIR when set or the OpenSSL default cert directory otherwise.
-    /// Missing/empty or malformed indexed sources fail closed; a single bad indexed entry rejects the
-    /// whole directory snapshot, including dangling links and hash mismatches.
-    /// This is stricter than lazy lookup. No lazy directory lookup is installed.
-    /// Trusted AUX is preserved; rebuilding is required to refresh the snapshot.
     [[nodiscard]] static std::expected<std::shared_ptr<const TlsContext>, IoError> create(
         const TlsTrustOptions& options);
-
-    /// Borrowed OpenSSL handle; never null for a built context.
-    [[nodiscard]] SSL_CTX* native_handle() const noexcept { return context_.get(); }
 
     TlsContext(const TlsContext&) = delete;
     TlsContext& operator=(const TlsContext&) = delete;
 
 private:
-    /// Construction key: instances are created only by create().
-    struct ConstructionKey {
-        explicit ConstructionKey() = default;
-    };
+    friend struct detail::TlsOpenSslAccess;
 
-    /// Internal; use create().
-    TlsContext(ConstructionKey, std::shared_ptr<SSL_CTX> context);
-
-    std::shared_ptr<SSL_CTX> context_;
+    detail::SslCtxPtr context_;
 };
 
 }  // namespace net

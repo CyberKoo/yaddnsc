@@ -13,6 +13,8 @@
 
 #include <gtest/gtest.h>
 
+#include "support/redact.hpp"
+
 // ── Valid domains ────────────────────────────────────────────────────────────
 
 TEST(DomainValidationTest, SimpleDomain) {
@@ -150,4 +152,24 @@ TEST(DomainValidationTest, MaxLength_Exactly253) {
 TEST(DomainValidationTest, TwoTrailingDots_Rejected) {
     // Two trailing dots is not valid
     EXPECT_FALSE(Utils::is_valid_domain("example.com.."));
+}
+
+// ── URI credential redaction ─────────────────────────────────────────────────
+
+TEST(RedactUriCredentialsTest, RedactsUserinfoBeforeSlashOrQueryOrFragment) {
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://user:pass@example.com/path"), "https://***@example.com/path");
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://user:pass@example.com?a=1"), "https://***@example.com?a=1");
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://user:pass@example.com#frag"), "https://***@example.com#frag");
+}
+
+TEST(RedactUriCredentialsTest, DoesNotRedactAtSignInQueryOrFragmentWithoutSlash) {
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://example.com?user=a@b"), "https://example.com?user=a@b");
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://example.com#user@frag"), "https://example.com#user@frag");
+}
+
+TEST(RedactUriCredentialsTest, RedactsPasswordContainingAtSign) {
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://user:p@ssword@example.com/path"),
+              "https://***@example.com/path");
+    EXPECT_EQ(Utils::redacted_uri_credentials("https://u@1:p@2@example.com:8443?k=a@b"),
+              "https://***@example.com:8443?k=a@b");
 }

@@ -42,18 +42,23 @@ add_library(yaddnsc_coro STATIC
 yaddnsc_production_module(yaddnsc_coro)
 target_link_libraries(yaddnsc_coro PRIVATE BS_thread_pool yaddnsc_fmt)
 
-# Cryptographic randomness header wrapper (src/support/platform/random.hpp).
-# Exposes OpenSSL::Crypto explicitly so consumers do not rely on incidental
-# transitive links.
-add_library(yaddnsc_support_random INTERFACE)
-target_link_libraries(yaddnsc_support_random INTERFACE OpenSSL::Crypto)
+# Cryptographic randomness adapter (src/infrastructure/crypto/random.hpp).
+# Isolated under infrastructure/ so support/ holds zero third-party crypto deps.
+add_library(yaddnsc_crypto INTERFACE)
+target_link_libraries(yaddnsc_crypto INTERFACE OpenSSL::Crypto)
 
-# RFC 3986 URI parser and reference resolver (pure value type, no I/O).
+# Pure RFC IPv4/IPv6 literal parser and canonical formatter (zero POSIX/domain deps).
+add_library(yaddnsc_support_ip STATIC
+    src/support/ip_literal.cpp
+)
+yaddnsc_production_module(yaddnsc_support_ip)
+
+# RFC 3986 URI parser and reference resolver (pure value type, no I/O or domain deps).
 add_library(yaddnsc_uri STATIC
     src/support/uri/uri.cpp
 )
 yaddnsc_production_module(yaddnsc_uri)
-target_link_libraries(yaddnsc_uri PUBLIC yaddnsc_domain)
+target_link_libraries(yaddnsc_uri PRIVATE yaddnsc_support_ip)
 
 # Pure DNS endpoint grammar and policy shared by config checks and resolvers.
 add_library(yaddnsc_dns_endpoint STATIC src/infrastructure/dns/endpoint/endpoint.cpp)
@@ -63,15 +68,16 @@ target_link_libraries(yaddnsc_dns_endpoint PUBLIC yaddnsc_uri yaddnsc_domain PRI
 # Coroutine transport layer — TCP, TLS, UDP, the sockaddr codec (SocketAddr),
 # the pre-built TLS trust context and CA discovery. Targets are already-resolved
 # InetAddress values; resolving a hostname is the resolver's business, not the
-# transport's. OpenSSL is PUBLIC because tls_context.h publishes the SSL_CTX
-# handle type.
+# transport's. OpenSSL stays PRIVATE: public headers expose opaque handles only.
 add_library(yaddnsc_net STATIC
     src/infrastructure/network/transport/socket_ops.cpp
     src/infrastructure/network/transport/multicast.cpp
     src/infrastructure/network/address/socket_addr.cpp
     src/infrastructure/network/transport/tcp_stream.cpp
+    src/infrastructure/network/tls/ssl_handle.cpp
     src/infrastructure/network/tls/stream.cpp
     src/infrastructure/network/tls/context.cpp
+    src/infrastructure/network/tls/trust_store.cpp
     src/infrastructure/network/tls/session_config.cpp
     src/infrastructure/network/transport/udp_socket.cpp
     src/infrastructure/network/tls/cert_util.cpp
@@ -80,14 +86,16 @@ add_library(yaddnsc_net STATIC
 if (YADDNSC_HAS_DOQ)
     target_sources(yaddnsc_net PRIVATE
         src/infrastructure/network/quic/context.cpp
+        src/infrastructure/network/quic/error_classifier.cpp
+        src/infrastructure/network/quic/io_pump.cpp
         src/infrastructure/network/quic/connection.cpp
         src/infrastructure/network/factory/default_quic_factory.cpp
     )
 endif ()
 yaddnsc_production_module(yaddnsc_net)
 target_link_libraries(yaddnsc_net
-    PUBLIC yaddnsc_coro yaddnsc_domain OpenSSL::SSL OpenSSL::Crypto
-    PRIVATE spdlog::spdlog yaddnsc_fmt
+    PUBLIC yaddnsc_coro yaddnsc_domain
+    PRIVATE OpenSSL::SSL OpenSSL::Crypto spdlog::spdlog yaddnsc_fmt
 )
 
 # Low-level DNS exchange, bootstrap lookup and /etc/resolv.conf discovery.
@@ -101,13 +109,16 @@ add_library(yaddnsc_dns_bootstrap STATIC
 yaddnsc_production_module(yaddnsc_dns_bootstrap)
 target_link_libraries(yaddnsc_dns_bootstrap
     PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
-    PRIVATE yaddnsc_dns_codec yaddnsc_support_random spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Coroutine HTTP client and protocol implementation.
 add_library(yaddnsc_http STATIC
     src/infrastructure/http/error.cpp
+    src/infrastructure/http/response.cpp
     src/infrastructure/http/protocol/wire.cpp
+    src/infrastructure/http/protocol/response_headers.cpp
+    src/infrastructure/http/protocol/chunked.cpp
     src/infrastructure/http/protocol/exchange.cpp
     src/infrastructure/http/wire_request.cpp
     src/infrastructure/http/redirect.cpp
@@ -139,7 +150,7 @@ endif ()
 yaddnsc_production_module(yaddnsc_dns)
 target_link_libraries(yaddnsc_dns
     PUBLIC yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_domain
-    PRIVATE yaddnsc_dns_codec yaddnsc_dns_endpoint yaddnsc_support_random spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec yaddnsc_dns_endpoint yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Domain layer — pure rules and value types (no I/O, threading, or clock reads).
@@ -155,12 +166,15 @@ add_library(yaddnsc_domain STATIC
     src/domain/driver/capabilities.cpp
 )
 yaddnsc_production_module(yaddnsc_domain)
+target_link_libraries(yaddnsc_domain PRIVATE yaddnsc_support_ip)
 # Domain has no third-party or infrastructure dependency.
 
 # Pure DNS wire codec — wire builder, framing, response parser and validator.
 # The coroutine exchanges, bootstrap lookup and resolv.conf reader live in
 # yaddnsc_dns_bootstrap.
 add_library(yaddnsc_dns_codec STATIC
+    src/infrastructure/dns/codec/wire_name.cpp
+    src/infrastructure/dns/codec/rdata_format.cpp
     src/infrastructure/dns/codec/validator.cpp
     src/infrastructure/dns/codec/parser.cpp
     src/infrastructure/dns/codec/builder.cpp
@@ -168,7 +182,7 @@ add_library(yaddnsc_dns_codec STATIC
 yaddnsc_production_module(yaddnsc_dns_codec)
 target_link_libraries(yaddnsc_dns_codec
     PUBLIC yaddnsc_domain
-    PRIVATE yaddnsc_support_random spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Application layer — use cases, ports, and coroutine scheduling tasks
@@ -193,6 +207,7 @@ add_library(yaddnsc_config_infrastructure STATIC
     src/infrastructure/config/bootstrap_dns.cpp
     src/infrastructure/config/config.cpp
     src/infrastructure/config/ip_literal.cpp
+    src/infrastructure/config/loader.cpp
     src/infrastructure/config/normalizer.cpp
     src/infrastructure/config/redaction.cpp
     src/infrastructure/config/diagnostics/parse_diagnostic.cpp
@@ -212,18 +227,15 @@ target_link_libraries(yaddnsc_config_infrastructure
     PRIVATE yaddnsc_dns_endpoint spdlog::spdlog
 )
 
-# System IP-source helpers — live interface enumeration, the mDNS response
-# filter and the NetworkInterfaces port implementation (no coroutine/HTTP deps).
+# System IP-source helpers — live OS interface enumeration (pure domain + OS).
 add_library(yaddnsc_ip_source_system STATIC
     src/infrastructure/ip_source/system/iface_util.cpp
     src/infrastructure/ip_source/system/ipv6_flags.cpp
-    src/infrastructure/ip_source/system/mdns_response.cpp
-    src/infrastructure/ip_source/system/system_network_interfaces.cpp
 )
 yaddnsc_production_module(yaddnsc_ip_source_system)
 target_link_libraries(yaddnsc_ip_source_system
     PUBLIC yaddnsc_domain
-    PRIVATE yaddnsc_dns_codec spdlog::spdlog yaddnsc_fmt
+    PRIVATE spdlog::spdlog yaddnsc_fmt
 )
 
 # Plugin host — loading, immutable packages, catalog, ABI adapters and both
@@ -257,19 +269,21 @@ target_link_libraries(yaddnsc_plugin_infrastructure
     PRIVATE yaddnsc_http yaddnsc_net spdlog::spdlog yaddnsc_fmt ${CMAKE_DL_LIBS}
 )
 
-# Async IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort
-# adapter. Reuses interface enumeration and mDNS filtering from
+# Async IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort and
+# app::NetworkInterfacesPort adapters. Reuses OS interface enumeration from
 # yaddnsc_ip_source_system.
 add_library(yaddnsc_ip_source STATIC
     src/infrastructure/ip_source/source/iface.cpp
     src/infrastructure/ip_source/source/http.cpp
     src/infrastructure/ip_source/source/mdns.cpp
+    src/infrastructure/ip_source/source/mdns_response.cpp
+    src/infrastructure/ip_source/source/system_network_interfaces.cpp
     src/infrastructure/ip_source/source/adapter.cpp
 )
 yaddnsc_production_module(yaddnsc_ip_source)
 target_link_libraries(yaddnsc_ip_source
-    PUBLIC yaddnsc_domain yaddnsc_dns yaddnsc_coro
-    PRIVATE yaddnsc_ip_source_system spdlog::spdlog yaddnsc_fmt
+    PUBLIC yaddnsc_domain yaddnsc_application yaddnsc_http yaddnsc_net yaddnsc_coro
+    PRIVATE yaddnsc_ip_source_system yaddnsc_dns_codec spdlog::spdlog yaddnsc_fmt
 )
 
 add_library(yaddnsc_logging_adapter STATIC
@@ -334,5 +348,5 @@ add_library(yaddnsc_composition_diagnostics STATIC
 yaddnsc_production_module(yaddnsc_composition_diagnostics)
 target_link_libraries(yaddnsc_composition_diagnostics
     PUBLIC yaddnsc_composition_shared yaddnsc_cli_adapter
-    PRIVATE spdlog::spdlog magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_ip_source spdlog::spdlog magic_enum yaddnsc_fmt
 )

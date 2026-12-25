@@ -46,7 +46,6 @@ struct Site {
     std::string key;
     JsonKind kind{JsonKind::NONE};
     bool at_key{false};
-    bool key_without_colon{false};
     Path path;
     bool malformed_string{false};
     bool malformed_scalar{false};

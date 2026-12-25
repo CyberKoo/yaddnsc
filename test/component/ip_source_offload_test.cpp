@@ -153,10 +153,13 @@ TEST(IpSourceOffload, DefaultSelection_FiltersDownLoopbackPointToPointWrongFamil
     fake_snapshot = entries.data();
     const auto index =
         coro::run(coro::offload([] { return ipsource::get_default_interface_index(domain::AddressFamily::IPV6); }));
-    EXPECT_EQ(index, std::optional<unsigned int>{77});
+    ASSERT_TRUE(index.has_value());
+    EXPECT_EQ(*index, std::optional<unsigned int>{77});
     entries[6].ifa_flags = 0;
-    EXPECT_FALSE(
-        coro::run(coro::offload([] { return ipsource::get_default_interface_index(domain::AddressFamily::IPV6); })));
+    const auto empty_index =
+        coro::run(coro::offload([] { return ipsource::get_default_interface_index(domain::AddressFamily::IPV6); }));
+    ASSERT_TRUE(empty_index.has_value());
+    EXPECT_FALSE(empty_index->has_value());
     fake_snapshot = nullptr;
 }
 

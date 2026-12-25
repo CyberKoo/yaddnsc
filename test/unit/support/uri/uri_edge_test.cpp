@@ -3,7 +3,7 @@
 // Verifies:
 //   - get_origin with default / non-default port, with and without scheme.
 //   - get_raw_uri preservation.
-//   - get_body behaviour.
+//   - target() origin-form formatting.
 //   - Bare IPv6 (unbracketed) in authority context.
 //   - Malformed-input rejection: invalid scheme, invalid characters, empty
 //     host, unclosed / invalid IPv6 literals, garbage after ']', non-numeric
@@ -70,9 +70,27 @@ TEST(UriEdgeTest, GetRawUri) {
     EXPECT_EQ(uri.get_raw_uri(), raw);
 }
 
-TEST(UriEdgeTest, GetBody) {
-    auto uri = Uri::parse("https://example.com/path").value();
-    EXPECT_FALSE(uri.get_body().empty());
+TEST(UriEdgeTest, Origin_UnknownSchemeWithoutPort_OmitsZeroPort) {
+    auto uri = Uri::parse("ftp://example.com/file").value();
+    EXPECT_EQ(uri.get_port(), 0);
+    EXPECT_EQ(uri.get_origin(), "ftp://example.com");
+}
+
+TEST(UriEdgeTest, Target_FormatsPathAndQuery) {
+    EXPECT_EQ(Uri::parse("https://example.com").value().target(), "/");
+    EXPECT_EQ(Uri::parse("https://example.com/dns-query?dns=abc").value().target(), "/dns-query?dns=abc");
+    EXPECT_EQ(Uri::parse("https://example.com/path?").value().target(), "/path?");
+}
+
+TEST(UriEdgeTest, BracketedIPv6ZoneId_Rejected) {
+    const auto uri = Uri::parse("http://[fe80::1%2]:8080/");
+    ASSERT_FALSE(uri.has_value());
+    EXPECT_EQ(uri.error(), UriError::INVALID_IPV6_LITERAL);
+}
+
+TEST(UriEdgeTest, BareIPv6ZoneId_Rejected) {
+    const auto uri = Uri::parse("http://fe80::1%2/");
+    ASSERT_FALSE(uri.has_value());
 }
 
 // ===========================================================================

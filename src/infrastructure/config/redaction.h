@@ -18,7 +18,7 @@ namespace Config {
 /// @param config  Parsed configuration, consumed by value so the caller's copy
 ///                stays intact.
 /// @return        JSON text safe to display.
-/// @throws std::runtime_error if the redacted copy cannot be serialized.
+/// @throws ConfigException if the redacted copy cannot be serialized.
 [[nodiscard]] std::string redacted_json(AppConfig config);
 
 }  // namespace Config

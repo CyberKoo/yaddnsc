@@ -6,15 +6,17 @@
 #include <string>
 
 #include "infrastructure/http/types.h"
-
-class Uri;
+#include "support/uri/uri.h"
 
 namespace http {
 
-/// Logical follow-up request. Wire framing belongs exclusively to the builder.
+/// Logical follow-up request carrying the already-resolved Uri so the redirect
+/// loop never serializes and re-parses between hops.
 struct RedirectPlan {
     Request next;
-    std::string url;
+    Uri uri;
+    Origin origin{};
+    std::string target;
     bool cross_origin{false};
 };
 

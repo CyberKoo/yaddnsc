@@ -29,12 +29,11 @@
 #include "infrastructure/dns/codec/dns_lookup_exception.h"
 #include "infrastructure/dns/codec/dns_packet_exception.h"
 #include "infrastructure/dns/codec/parser.h"
-#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
-#include "support/platform/random.hpp"
 #include "support/redact.hpp"
 
 namespace dns {
@@ -122,23 +121,21 @@ struct ServerResult {
             index, std::unexpected(domain::DnsErrorInfo{
                        domain::DnsError::CONFIG, fmt::format(R"(Bootstrap DNS server "{}" {})", redacted, defect)})};
     }
+    auto query = try_build_query(host, Util::type_to_record_type(kind));
+    if (!query) {
+        co_return ServerResult{index, std::unexpected(std::move(query.error()))};
+    }
     try {
-        const auto query = build_query(host, Util::type_to_record_type(kind));
-        auto response = co_await detail::query_classic(*address, server.port, query, policy);
-        if (!response)
+        auto response = co_await detail::query_classic(*address, server.port, *query, policy);
+        if (!response) {
             co_return ServerResult{index, std::unexpected(std::move(response.error()))};
+        }
         auto addresses = extract_addresses(*response, host, kind);
         if (addresses && addresses->empty()) {
             addresses = std::unexpected(domain::DnsErrorInfo{
                 domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)});
         }
         co_return ServerResult{index, std::move(addresses)};
-    } catch (const Utils::Random::EntropyError& error) {
-        co_return ServerResult{index,
-                               std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, error.what()})};
-    } catch (const DnsPacketException& error) {
-        co_return ServerResult{index,
-                               std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, error.what()})};
     } catch (const DnsLookupException& error) {
         co_return ServerResult{index, std::unexpected(domain::DnsErrorInfo{error.get_error(), error.what()})};
     }
@@ -146,7 +143,7 @@ struct ServerResult {
 
 /// Use the same failure precedence as the dispatcher; positives are handled first.
 [[nodiscard]] domain::DnsErrorInfo best_error(const domain::DnsErrorInfo& first, const domain::DnsErrorInfo& second) {
-    return Util::error_priority(first.code) >= Util::error_priority(second.code) ? first : second;
+    return dns::error_priority(first.code) >= dns::error_priority(second.code) ? first : second;
 }
 
 /// Race a bounded set of servers, replacing each failed candidate immediately.

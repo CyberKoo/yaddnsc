@@ -1,11 +1,11 @@
 #include "doq.h"
 
+#include <array>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
-#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -16,17 +16,16 @@
 #include <spdlog/spdlog.h>
 
 #include "coro/cancelled.h"
-#include "coro/scope.hpp"
 #include "domain/error/dns_error.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/codec/dns_packet_exception.h"
-#include "infrastructure/dns/codec/framing.h"
-#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/framing.hpp"
+#include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/dns/codec/validator.h"
 #include "infrastructure/dns/resolver/query_budget.hpp"
 #include "infrastructure/network/factory/default_quic_factory.h"
+#include "infrastructure/network/transport/dial.hpp"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/quic_connection.h"
 #include "support/fmt.hpp"
@@ -34,7 +33,7 @@
 namespace dns {
 namespace {
 
-constexpr unsigned char ALPN_DOQ[] = {3, 'd', 'o', 'q'};
+constexpr std::array<unsigned char, 4> ALPN_DOQ = {3, 'd', 'o', 'q'};
 constexpr std::size_t MAX_FRAMED_DOQ_RESPONSE = MAX_RESPONSE_SIZE + 2;
 
 // RFC 9250 §4.3 DoQ application error codes.
@@ -76,7 +75,6 @@ struct ExchangeFailure {
     }
 }
 
-/// Single-source RFC 9250 §4.3 mapping shared by stream resets and connection closes.
 [[nodiscard]] std::pair<domain::DnsError, ConnectionAction> classify_doq_app_error(
     const std::uint64_t app_code, const bool is_connection_close) noexcept {
     if (app_code == DOQ_PROTOCOL_ERROR) {
@@ -125,23 +123,19 @@ struct ExchangeFailure {
             .action = ConnectionAction::DROP_AND_REPAIR};
 }
 
-[[nodiscard]] coro::Task<std::expected<void, domain::DnsErrorInfo>> connect_with_budget(net::QuicConnection& connection,
-                                                                                        const Policy& policy) {
-    auto connected =
-        co_await coro::with_timeout(policy.connect_budget, [&connection]() { return connection.ensure_connected(); });
-    if (connected.timed_out) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::RETRY, "DoQ connection timed out"});
+[[nodiscard]] domain::DnsErrorInfo map_dial_failure(const net::DialFailure failure) {
+    if (failure.empty) {
+        return {domain::DnsError::CONNECTION, "No DoQ address"};
     }
-    if (!*connected) {
-        if (connected->error() == net::IoError::TLS_HANDSHAKE_FAILED) {
-            co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoQ TLS handshake failed"});
-        }
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoQ connection failed"});
+    if (failure.timed_out) {
+        return {domain::DnsError::RETRY, "DoQ connection timed out"};
     }
-    co_return {};
+    if (failure.error == net::IoError::TLS_HANDSHAKE_FAILED) {
+        return {domain::DnsError::CONNECTION, "DoQ TLS handshake failed"};
+    }
+    return {domain::DnsError::CONNECTION, "DoQ connection failed"};
 }
 
-/// One framed DoQ exchange on a fresh bidirectional stream; no retry or recovery here.
 [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, ExchangeFailure>> exchange_dns(
     net::QuicConnection& connection, const std::span<const std::uint8_t> query,
     const std::span<const std::uint8_t> framed) {
@@ -159,12 +153,8 @@ struct ExchangeFailure {
             .error = {domain::DnsError::PARSE, "DoQ server announced an invalid or mismatched response length"}});
     }
     std::vector<std::uint8_t> response(raw->begin() + 2, raw->end());
-    if (auto valid = Validator::validate_response(query, response); !valid) {
+    if (auto valid = Validator::validate_complete_response(query, response, "DoQ server"); !valid) {
         co_return std::unexpected(ExchangeFailure{.error = std::move(valid.error())});
-    }
-    if (detail::is_truncated(response)) {
-        co_return std::unexpected(
-            ExchangeFailure{.error = {domain::DnsError::PARSE, "DoQ server returned a truncated (TC) answer"}});
     }
     co_return response;
 }
@@ -176,10 +166,8 @@ DoqResolver::DoqResolver(std::string host, const std::uint16_t port, DoqEndpoint
     if (host_.empty() || host_.find('\0') != std::string::npos || port_ == 0 || port_ == 53) {
         throw std::invalid_argument("DoQ endpoint requires a host and a nonzero port other than 53");
     }
-    options_.tls.alpn_proto = ALPN_DOQ;
-    if (!options_.tls.sni_hostname && !domain::InetAddress::parse(host_)) {
-        options_.tls.sni_hostname = host_;
-    }
+    options_.tls.alpn_proto.assign(ALPN_DOQ.begin(), ALPN_DOQ.end());
+    options_.tls = net::resolve_sni(std::move(options_.tls), host_);
 }
 
 DoqResolver::~DoqResolver() noexcept {
@@ -211,73 +199,61 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqRe
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqResolver::query_once(
     std::string host, const domain::RecordKind kind) {
     const InFlightGuard guard{*this};
-    try {
-        // RFC 9250 §4.2.1: Message ID MUST be set to 0.
-        const auto query_bytes = build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
-        const auto framed = frame_message(query_bytes);
-        if (!framed) {
-            co_return std::unexpected(
-                domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, "DoQ query exceeds the framing limit"});
+    // RFC 9250 §4.2.1: Message ID MUST be set to 0.
+    auto query_bytes = try_build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
+    if (!query_bytes) {
+        co_return std::unexpected(std::move(query_bytes.error()));
+    }
+    const auto framed = frame_message(*query_bytes);
+    if (!framed) {
+        co_return std::unexpected(
+            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, "DoQ query exceeds the framing limit"});
+    }
+    auto ready = co_await ensure_connection();
+    if (!ready) {
+        co_return std::unexpected(std::move(ready.error()));
+    }
+    const auto conn = std::move(ready->connection);
+    const auto epoch = ready->epoch;
+    const bool reused = ready->reused;
+    auto response = co_await exchange_dns(*conn, *query_bytes, *framed);
+    if (!response) {
+        const ConnectionAction action = response.error().action;
+        const bool repair = reused && action == ConnectionAction::DROP_AND_REPAIR;
+        if (action != ConnectionAction::KEEP && connection_epoch_ == epoch) {
+            drop_connection();
         }
-        const bool reused = connection_ != nullptr && connection_->connected();
-        auto ready = co_await ensure_connection();
-        if (!ready) {
-            co_return std::unexpected(std::move(ready.error()));
+        if (!repair) {
+            co_return std::unexpected(std::move(response.error().error));
         }
-        const auto conn = std::move(ready->first);
-        const auto epoch = ready->second;
-        auto response = co_await exchange_dns(*conn, query_bytes, *framed);
+        auto retry_ready = co_await ensure_connection();
+        if (!retry_ready) {
+            co_return std::unexpected(std::move(retry_ready.error()));
+        }
+        const auto retry_conn = std::move(retry_ready->connection);
+        const auto retry_epoch = retry_ready->epoch;
+        response = co_await exchange_dns(*retry_conn, *query_bytes, *framed);
         if (!response) {
-            const ConnectionAction action = response.error().action;
-            const bool repair = reused && action == ConnectionAction::DROP_AND_REPAIR;
-            if (action != ConnectionAction::KEEP && connection_epoch_ == epoch) {
+            if (response.error().action != ConnectionAction::KEEP && connection_epoch_ == retry_epoch) {
                 drop_connection();
             }
-            if (!repair) {
-                co_return std::unexpected(std::move(response.error().error));
-            }
-            auto retry_ready = co_await ensure_connection();
-            if (!retry_ready) {
-                co_return std::unexpected(std::move(retry_ready.error()));
-            }
-            const auto retry_conn = std::move(retry_ready->first);
-            const auto retry_epoch = retry_ready->second;
-            response = co_await exchange_dns(*retry_conn, query_bytes, *framed);
-            if (!response) {
-                if (response.error().action != ConnectionAction::KEEP && connection_epoch_ == retry_epoch) {
-                    drop_connection();
-                }
-                co_return std::unexpected(std::move(response.error().error));
-            }
+            co_return std::unexpected(std::move(response.error().error));
         }
-        SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), response->size(), host);
-        co_return std::move(*response);
-    } catch (const coro::Cancelled&) {
-        // Only this query's stream was reset inside exchange_stream(); leave the
-        // shared connection intact for concurrent sibling queries.
-        throw;
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const DnsPacketException& error) {
-        co_return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,
-                                 fmt::format(R"(Failed to build a DNS query for "{}": {})", host, error.what())});
-    } catch (...) {
-        throw;
     }
+    SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), response->size(), host);
+    co_return std::move(*response);
 }
 
-coro::Task<std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>, domain::DnsErrorInfo>>
-DoqResolver::ensure_connection() {
+coro::Task<std::expected<DoqResolver::AcquiredConnection, domain::DnsErrorInfo>> DoqResolver::ensure_connection() {
     if (connection_ && connection_->connected()) {
-        co_return std::pair{connection_, connection_epoch_};
+        co_return AcquiredConnection{.connection = connection_, .epoch = connection_epoch_, .reused = true};
     }
     auto guard = co_await connect_mutex_.lock();
     if (connection_ && !connection_->connected()) {
         drop_connection();
     }
     if (connection_) {
-        co_return std::pair{connection_, connection_epoch_};
+        co_return AcquiredConnection{.connection = connection_, .epoch = connection_epoch_, .reused = true};
     }
     auto resolved = options_.resolve
                         ? co_await options_.resolve(host_, std::nullopt)
@@ -289,19 +265,17 @@ DoqResolver::ensure_connection() {
     }
     net::DefaultQuicConnectionFactory fallback;
     net::QuicConnectionFactory& factory = options_.factory ? *options_.factory : fallback;
-    domain::DnsErrorInfo last{domain::DnsError::CONNECTION, "No DoQ address"};
-    for (const auto& address : *resolved) {
-        auto connection = std::shared_ptr<net::QuicConnection>(
-            factory.create_quic(address, port_, options_.connect, options_.tls, options_.quic_context, DOQ_APP_ERRORS));
-        auto connected = co_await connect_with_budget(*connection, options_.policy);
-        if (connected) {
-            ++connection_epoch_;
-            connection_ = std::move(connection);
-            co_return std::pair{connection_, connection_epoch_};
-        }
-        last = std::move(connected.error());
+    auto dialed =
+        co_await net::dial_first(*resolved, options_.policy.connect_budget, [&](const domain::InetAddress& address) {
+            return std::shared_ptr<net::QuicConnection>(factory.create_quic(
+                address, port_, options_.connect, options_.tls, options_.quic_context, DOQ_APP_ERRORS));
+        });
+    if (!dialed) {
+        co_return std::unexpected(map_dial_failure(dialed.error()));
     }
-    co_return std::unexpected(std::move(last));
+    ++connection_epoch_;
+    connection_ = std::move(*dialed);
+    co_return AcquiredConnection{.connection = connection_, .epoch = connection_epoch_, .reused = false};
 }
 
 void DoqResolver::close() noexcept {

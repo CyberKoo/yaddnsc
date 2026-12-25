@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
@@ -41,7 +42,7 @@
 #include "domain/error/dns_error.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/codec/framing.h"
+#include "infrastructure/dns/codec/framing.hpp"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/doq.h"
@@ -320,13 +321,20 @@ private:
                         std::array<std::uint8_t, 4096> buf{};
                         std::size_t n = 0;
                         int last_ok = 0;
-                        while ((last_ok = SSL_read_ex(it->stream.get(), buf.data(), buf.size(), &n)) == 1 && n > 0) {
-                            it->request.insert(it->request.end(), buf.begin(),
-                                               buf.begin() + static_cast<std::ptrdiff_t>(n));
+                        for (;;) {
+                            ERR_clear_error();
+                            last_ok = SSL_read_ex(it->stream.get(), buf.data(), buf.size(), &n);
+                            if (last_ok == 1 && n > 0) {
+                                it->request.insert(it->request.end(), buf.begin(),
+                                                   buf.begin() + static_cast<std::ptrdiff_t>(n));
+                                continue;
+                            }
+                            break;
                         }
                         if (SSL_get_error(it->stream.get(), last_ok) == SSL_ERROR_ZERO_RETURN) {
                             it->read_done = true;
                         }
+                        ERR_clear_error();
                     }
 
                     if (it->read_done) {
@@ -372,6 +380,7 @@ private:
                             static const std::vector<std::uint8_t> oversized(70000U, std::uint8_t{0xAA});
                             bool done = false;
                             while (it->oversized_written < oversized.size()) {
+                                ERR_clear_error();
                                 std::size_t written = 0;
                                 const int ok = SSL_write_ex(it->stream.get(), oversized.data() + it->oversized_written,
                                                             oversized.size() - it->oversized_written, &written);
@@ -381,6 +390,7 @@ private:
                                     continue;
                                 }
                                 const int ssl_err = SSL_get_error(it->stream.get(), ok);
+                                ERR_clear_error();
                                 if (ssl_err != SSL_ERROR_WANT_WRITE && ssl_err != SSL_ERROR_WANT_READ) {
                                     done = true;
                                 }
@@ -411,6 +421,7 @@ private:
                                 const auto query = std::span<const std::uint8_t>(it->request).subspan(2);
                                 const auto resp = build_a_response(query, answer_ip_);
                                 if (const auto framed = dns::frame_message(resp)) {
+                                    ERR_clear_error();
                                     std::size_t written = 0;
                                     const int write_ok =
                                         SSL_write_ex(it->stream.get(), framed->data(), framed->size(), &written);
@@ -420,6 +431,14 @@ private:
                                         stream_count_.fetch_add(1, std::memory_order_release);
                                         if (SSL_stream_conclude(it->stream.get(), 0) != 1) {
                                             stream_count_.fetch_sub(1, std::memory_order_release);
+                                        }
+                                    } else {
+                                        const int ssl_err = SSL_get_error(it->stream.get(), write_ok);
+                                        ERR_clear_error();
+                                        if (ssl_err == SSL_ERROR_WANT_WRITE || ssl_err == SSL_ERROR_WANT_READ) {
+                                            SSL_handle_events(active.conn.get());
+                                            ++it;
+                                            continue;
                                         }
                                     }
                                 }
@@ -789,6 +808,10 @@ TEST(DoqComponentTest, OversizedAndCancelledStreamsDoNotPoisonSiblingStreams) {
         const auto outcome = co_await coro::with_cancel_scope(
             [&r, &scope_slot](coro::CancelScope& scope)
                 -> coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> {
+                struct ScopeSlotGuard {
+                    coro::CancelScope*& slot;
+                    ~ScopeSlotGuard() noexcept { slot = nullptr; }
+                } slot_guard{scope_slot};
                 scope_slot = &scope;
                 co_return co_await r.query("cancel-me.example.com", domain::RecordKind::A);
             });

@@ -214,17 +214,27 @@ TEST(Inet6AddressTest, Parse_ScopeIdOutOfRange_ReturnsNullopt) {
 }
 
 TEST(Inet6AddressTest, ScopeId) {
-    domain::Inet6Address addr;
-    addr.set_scope_id(42);
+    const auto addr = domain::Inet6Address{}.with_scope_id(42);
     EXPECT_EQ(addr.get_scope_id(), 42U);
 }
 
 TEST(Inet6AddressTest, ToString_OmitsScopeId) {
     domain::Inet6Address::AddrType bytes = {0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
-    auto addr = domain::Inet6Address::from_bytes(bytes);
-    addr.set_scope_id(5);
+    const auto addr = domain::Inet6Address::from_bytes(bytes, 5);
     EXPECT_EQ(addr.get_scope_id(), 5U);
     EXPECT_EQ(addr.to_string(), "fe80::2");
+}
+
+TEST(Inet4AddressTest, Parse_EmbeddedNul_Rejected) {
+    const std::string_view embedded{"127.0.0.1\0evil", 14};
+    EXPECT_FALSE(domain::Inet4Address::parse(embedded).has_value());
+}
+
+TEST(Inet6AddressTest, Parse_EmbeddedNul_Rejected) {
+    const std::string_view embedded{"::1\0evil", 8};
+    EXPECT_FALSE(domain::Inet6Address::parse(embedded).has_value());
+    const std::string_view embedded_zone{"::1\0evil%2", 10};
+    EXPECT_FALSE(domain::Inet6Address::parse(embedded_zone).has_value());
 }
 
 TEST(Inet6AddressTest, FromArray_DelegatesToFromBytes) {
@@ -465,11 +475,12 @@ TEST(InetAddressTest, Visit_IPv6) {
     EXPECT_TRUE(visited_v6);
 }
 
-TEST(InetAddressTest, Visit_Mutable) {
-    domain::InetAddress addr{domain::Inet4Address{}};
-    addr.visit([](auto& a) {
-        // Just verify the mutable overload compiles and runs
+TEST(InetAddressTest, Visit_ConstOnly) {
+    const domain::InetAddress addr{domain::Inet4Address{}};
+    bool visited = false;
+    addr.visit([&](const auto& a) {
         using T = std::decay_t<decltype(a)>;
-        EXPECT_TRUE((std::is_same_v<T, domain::Inet4Address>) );
+        visited = std::is_same_v<T, domain::Inet4Address>;
     });
+    EXPECT_TRUE(visited);
 }

@@ -285,12 +285,14 @@ TEST(HttpClientRedirect, sameOrigin_RebuildsTheRequestOnASecondConnection) {
     }());
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 200);
+    EXPECT_EQ(response->status(), 200);
     EXPECT_EQ(response->text(), "ok");
     ASSERT_EQ(factory->tcp_calls, 2);
-    // Every hop is a fresh connection to the same origin.
+    // Every hop is a fresh connection to the same origin and asks the peer to close.
     EXPECT_TRUE(factory->sent_on(0).starts_with("GET /start HTTP/1.1\r\n"));
+    EXPECT_NE(factory->sent_on(0).find("Connection: close\r\n"), std::string::npos);
     EXPECT_TRUE(factory->sent_on(1).starts_with("GET /moved?q=1 HTTP/1.1\r\n"));
+    EXPECT_NE(factory->sent_on(1).find("Connection: close\r\n"), std::string::npos);
     EXPECT_NE(factory->sent_on(0).find("Host: 203.0.113.10:8080"), std::string::npos);
     EXPECT_NE(factory->sent_on(1).find("Host: 203.0.113.10:8080"), std::string::npos);
     // The application header survives the rebuild into the follow-up request.
@@ -310,7 +312,7 @@ TEST(HttpClientRedirect, crossOrigin_OpensAConnectionToTheNewOrigin) {
     const auto response = exchange(options, "http://203.0.113.10:8080/start", request);
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 204);
+    EXPECT_EQ(response->status(), 204);
     ASSERT_EQ(factory->tcp_calls, 2);
     // 302 rewrites to GET, and the credential never leaves its origin.
     EXPECT_TRUE(factory->sent_on(1).starts_with("GET /elsewhere HTTP/1.1\r\n"));
@@ -329,7 +331,7 @@ TEST(HttpClientRedirect, crossOrigin_ToAnIpv6Literal_BracketsTheHost) {
     const auto response = exchange(options, "http://203.0.113.10:8080/start");
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 200);
+    EXPECT_EQ(response->status(), 200);
     ASSERT_EQ(factory->tcp_calls, 2);
     // The reassembled URL is absolute, so the IPv6 literal must stay bracketed
     // for the next hop's URI parse.
@@ -349,7 +351,7 @@ TEST(HttpClientRedirect, crossOriginTemporaryRedirectWithBody_ReturnsTheOriginal
     const auto response = exchange(options, "http://203.0.113.10:8080/start", request);
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 307);
+    EXPECT_EQ(response->status(), 307);
     EXPECT_EQ(factory->tcp_calls, 1);
 }
 
@@ -398,7 +400,7 @@ TEST(HttpClientRedirect, disabledFollowing_LeavesTheRedirectResponse) {
     const auto response = exchange(options, "http://203.0.113.10:8080/start");
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 302);
+    EXPECT_EQ(response->status(), 302);
     EXPECT_EQ(response->text(), "body");
     EXPECT_EQ(factory->tcp_calls, 1);
 }
@@ -418,7 +420,7 @@ TEST(HttpClientHop, lostFirstHop_IsReplayedOnARebuiltConnection) {
     const auto response = exchange(options, "http://203.0.113.10:8080/start");
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 200);
+    EXPECT_EQ(response->status(), 200);
     EXPECT_EQ(response->text(), "ok");
     EXPECT_EQ(factory->tcp_calls, 2);
 }
@@ -434,7 +436,7 @@ TEST(HttpClientHop, lostSecondHop_IsReplayedToo) {
     const auto response = exchange(options, "http://203.0.113.10:8080/start");
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 200);
+    EXPECT_EQ(response->status(), 200);
     EXPECT_EQ(factory->tcp_calls, 3);
     EXPECT_TRUE(factory->sent_on(2).starts_with("GET /moved HTTP/1.1\r\n"));
 }

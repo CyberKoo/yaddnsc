@@ -1,9 +1,12 @@
 #ifndef YADDNSC_INFRASTRUCTURE_NETWORK_TLS_TRUST_STORE_H
 #define YADDNSC_INFRASTRUCTURE_NETWORK_TLS_TRUST_STORE_H
 
-#include <filesystem>
-
 #include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include <openssl/types.h>
 
 #include "infrastructure/network/transport/io_error.h"
@@ -18,6 +21,10 @@ namespace net::detail {
 /// Allocation failures propagate; discard the mutable store on load failure.
 [[nodiscard]] std::expected<void, IoError> load_trust_directory(X509_STORE& store,
                                                                 const std::filesystem::path& directory);
+
+/// Explicit SSL_CERT_DIR entries in POSIX colon-separated order, or nullopt
+/// when the variable is unset or empty. The environment is read on each call.
+[[nodiscard]] std::optional<std::vector<std::string>> discover_ca_directories();
 
 }  // namespace net::detail
 

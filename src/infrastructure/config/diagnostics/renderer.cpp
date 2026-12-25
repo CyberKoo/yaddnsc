@@ -1,14 +1,15 @@
 #include "renderer.h"
 
-#include <yaddnsc/util/format.hpp>
 #include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "support/fmt.hpp"
+#include <yaddnsc/util/format.hpp>
+
 #include "infrastructure/config/diagnostics/decision.h"
 #include "infrastructure/config/diagnostics/types.h"
+#include "support/fmt.hpp"
 
 namespace Config::Diagnostic {
 namespace {
@@ -159,11 +160,11 @@ namespace {
         case Reason::EXPECTED_TYPE: {
             const auto wanted = diagnosis.expected.type == JsonKind::BOOLEAN ? "a boolean (true or false)"
                                                                              : prose_kind(diagnosis.expected.type);
-            return fmt::format("{} expects {}, got {}", location_label(site.path), wanted, prose_kind(site.kind));
+            return fmt::format("{} expects {}, got {}", location_label(diagnosis.path), wanted, prose_kind(site.kind));
         }
         case Reason::EXPECTED_CONSTANT: {
-            auto reason =
-                fmt::format("{} expects one of {}", location_label(site.path), quote_list(diagnosis.expected.values));
+            auto reason = fmt::format("{} expects one of {}", location_label(diagnosis.path),
+                                      quote_list(diagnosis.expected.values));
             if (diagnosis.show_actual_kind) {
                 reason += fmt::format(" (got {})", prose_kind(site.kind));
             }
@@ -194,13 +195,13 @@ std::string render(std::string_view config_path, const Diagnosis& diagnosis) {
             break;
     }
     if (diagnosis.append_location) {
-        reason += fmt::format(" at {}", location_label(diagnosis.site.path));
+        reason += fmt::format(" at {}", location_label(diagnosis.path));
     }
     if (!diagnosis.show_position) {
         return fmt::format("config file \"{}\": {}", config_path, reason);
     }
-    return fmt::format("config file \"{}\" (line {}, column {}): {}", config_path, diagnosis.site.line,
-                       diagnosis.site.column, reason);
+    return fmt::format("config file \"{}\" (line {}, column {}): {}", config_path, diagnosis.line, diagnosis.column,
+                       reason);
 }
 
 }  // namespace Config::Diagnostic

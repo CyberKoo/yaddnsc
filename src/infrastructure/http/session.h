@@ -87,6 +87,10 @@ public:
     [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
 
 private:
+    friend class PersistentClient;
+
+    [[nodiscard]] const Options& options() const noexcept { return options_; }
+
     /// Take the session lock, under the queue budget when one is configured.
     [[nodiscard]] coro::Task<std::expected<coro::AsyncMutex::Guard, Error>> admit();
 

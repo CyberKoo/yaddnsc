@@ -16,7 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "infrastructure/dns/codec/builder.h"
-#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/types.h"
 
 // ===========================================================================

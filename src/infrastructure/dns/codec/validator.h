@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/codec/types.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
@@ -22,6 +23,11 @@
 /// @return Success, INVALID_QUERY for an invalid local header/count, or PARSE
 ///         for an unusable remote response. Allocation failure may propagate.
 namespace dns::Validator {
+
+/// Validate a local request header/count and return its decoded question in
+/// one pass.
+[[nodiscard]] std::expected<Question, domain::DnsErrorInfo> parse_request(std::span<const std::uint8_t> request);
+
 /// Reject an invalid local header/count/question before performing I/O.
 /// Allocation failures propagate; input remains borrowed for this call only.
 [[nodiscard]] std::expected<void, domain::DnsErrorInfo> validate_query(std::span<const std::uint8_t> request);
@@ -33,35 +39,28 @@ namespace dns::Validator {
                                                                        std::span<const std::uint8_t> response);
 
 /// The same comparison against an already parsed request question.
-///
-/// A caller that answers many packets for one query — a UDP receive loop —
-/// validates and parses its request once and then pays only the response-side
-/// parse per datagram. `asked` must be the question `request` carries; `request`
-/// is still read for the header bytes it is compared against.
 [[nodiscard]] std::expected<bool, domain::DnsErrorInfo> match_response(std::span<const std::uint8_t> request,
                                                                        const Question& asked,
                                                                        std::span<const std::uint8_t> response);
+
 [[nodiscard]] std::expected<void, domain::DnsErrorInfo> validate_response(std::span<const std::uint8_t> request,
                                                                           std::span<const std::uint8_t> response);
+
+/// Validate a non-UDP response against its query and reject truncated (TC)
+/// replies with a PARSE error identifying @p transport.
+[[nodiscard]] std::expected<void, domain::DnsErrorInfo> validate_complete_response(
+    std::span<const std::uint8_t> query, std::span<const std::uint8_t> response, std::string_view transport);
 
 /// Narrow a decoded message to the IN answers that answer `host`, and decide
 /// whether what is left is a usable answer at all.
 ///
-/// Walks the in-answer CNAME chain (RFC 1034 §3.6.2) to the final owner, drops
-/// foreign owners and classes, and reports the endpoint's answer as unusable
-/// when `type_filter` yields no record and the reply is CNAME-only or a
-/// referral without SOA negative evidence — there is no recursive referral
-/// chasing. This is the answer-semantics verdict, so it lives beside the
-/// request/response match rather than in the wire decoder.
-///
 /// An empty `host` disables owner filtering altogether — the diagnostic mode
 /// that hands back every answer of the packet.
-///
-/// @throws DnsLookupException (PARSE) on malformed or conflicting CNAME RDATA,
-///         on an overlong or cyclic chain, and on an unusable answer.
-///         Allocation failure may propagate.
-void select_answers(ParsedMessage& message, std::span<const std::uint8_t> wire, const std::string& host,
-                    std::optional<RecordType> type_filter);
+[[nodiscard]] std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
+                                                                       std::span<const std::uint8_t> wire,
+                                                                       const std::string& host,
+                                                                       std::optional<RecordType> type_filter);
+
 }  // namespace dns::Validator
 
 #endif  // YADDNSC_INFRASTRUCTURE_DNS_CODEC_VALIDATOR_H

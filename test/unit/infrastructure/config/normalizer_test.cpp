@@ -268,8 +268,8 @@ TEST(NormalizerTest, SubdomainFields_PassedThrough) {
     EXPECT_EQ(out.interface, "eth0");
     EXPECT_EQ(out.ip_source, domain::IpSource::HTTP);
     EXPECT_EQ(out.ip_source_param, "https://api.ipify.org");
-    EXPECT_TRUE(out.allow_ula);
-    EXPECT_TRUE(out.allow_local_link);
+    EXPECT_TRUE(out.address_policy.allow_ula);
+    EXPECT_TRUE(out.address_policy.allow_local_link);
 }
 
 TEST(NormalizerTest, DomainFields_PassedThrough) {
@@ -387,10 +387,10 @@ TEST(NormalizerTest, SubdomainWithTypeButNoIpSource_KeepsTypeAndDefaultsTheSourc
     EXPECT_EQ(subdomain.ip_source, domain::IpSource::INTERFACE);
 }
 
-TEST(NormalizerTest, BootstrapServerThatDoesNotParse_IsKeptVerbatim) {
-    // normalize() performs no validation, so a value Uri::parse rejects is
-    // carried through unchanged and reported later by the validator rather
-    // than silently dropped here.
+TEST(NormalizerTest, BootstrapServerThatDoesNotParse_IsNotEmittedIntoRuntimeConfig) {
+    // Static validation rejects invalid bootstrap_dns before runtime; if
+    // normalize() is invoked directly on an unvalidated DTO, it still refuses
+    // to emit an invalid server address into runtime bootstrap_servers.
     const auto raw = parse_raw(R"({
         "drivers": { "auto_discover": false },
         "resolver": { "use_custom_servers": false },
@@ -400,6 +400,5 @@ TEST(NormalizerTest, BootstrapServerThatDoesNotParse_IsKeptVerbatim) {
 
     const auto config = Config::normalize(raw);
 
-    ASSERT_FALSE(config.resolver.bootstrap_servers.empty());
-    EXPECT_EQ(config.resolver.bootstrap_servers[0].address, "not a uri");
+    EXPECT_TRUE(config.resolver.bootstrap_servers.empty());
 }

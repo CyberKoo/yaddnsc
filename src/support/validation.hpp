@@ -1,12 +1,60 @@
 #ifndef YADDNSC_SUPPORT_VALIDATION_HPP
 #define YADDNSC_SUPPORT_VALIDATION_HPP
 
-#include <regex>
+#include <cstddef>
 #include <string_view>
 
 namespace Utils {
 /// Maximum length of a fully qualified domain name (RFC 1035).
 static constexpr int DOMAIN_NAME_MAX_LEN = 253;
+
+namespace detail {
+
+[[nodiscard]] constexpr bool is_ascii_alpha(const char ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+[[nodiscard]] constexpr bool is_ascii_alnum(const char ch) noexcept {
+    return is_ascii_alpha(ch) || (ch >= '0' && ch <= '9');
+}
+
+[[nodiscard]] constexpr bool is_valid_label_body(const std::string_view label, const std::size_t max_len) noexcept {
+    if (label.empty() || label.size() > max_len) {
+        return false;
+    }
+    if (!is_ascii_alnum(label.front()) || !is_ascii_alnum(label.back())) {
+        return false;
+    }
+    for (const char ch : label) {
+        if (!is_ascii_alnum(ch) && ch != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] constexpr bool starts_with_xn_prefix(const std::string_view label) noexcept {
+    return label.size() > 4 && (label[0] == 'x' || label[0] == 'X') && (label[1] == 'n' || label[1] == 'N') &&
+           label[2] == '-' && label[3] == '-';
+}
+
+[[nodiscard]] constexpr bool is_valid_tld(const std::string_view label) noexcept {
+    constexpr std::size_t MAX_LABEL_LEN = 63;
+    if (label.size() < 2 || label.size() > MAX_LABEL_LEN) {
+        return false;
+    }
+    if (starts_with_xn_prefix(label)) {
+        return is_valid_label_body(label.substr(4), MAX_LABEL_LEN - 4);
+    }
+    for (const char ch : label) {
+        if (!is_ascii_alpha(ch)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace detail
 
 /// Check whether a string is a valid fully-qualified domain name.
 ///
@@ -22,35 +70,33 @@ static constexpr int DOMAIN_NAME_MAX_LEN = 253;
 ///
 /// @param domain  The domain name string to validate.
 /// @return        true if the domain name is syntactically valid.
-[[nodiscard]] inline bool is_valid_domain(std::string_view domain) {
-    // Label pattern (RFC 1035 §2.3.1 + RFC 1123 §2.1):
-    //   [a-z0-9]          — first character must be alphanumeric
-    //   ([a-z0-9-]{0,61}[a-z0-9])?  — optional middle (0–61) + ending alphanumeric
-    //   Total: 1 + (0–61 middle + 1 ending) = 1–63 characters.
-    //   Hyphens are allowed in the middle but NOT at the start or end.
-    //
-    // Full regex:
-    //   ^(label\.)+            — one or more subdomain labels each followed by a dot
-    //    (TLD)\.?$             — final label (TLD) with optional trailing dot
-    //
-    // TLD alternatives:
-    //   [a-z]{2,}              — at least 2 alpha characters (e.g. "com", "io", "travel")
-    //   xn--...                — punycode-encoded internationalised TLD
-    const static std::regex DOMAIN_REGEX(
-        R"(^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,}|xn--[a-z0-9]([a-z0-9-]{0,59}[a-z0-9])?)\.?$)",
-        std::regex::icase);
-
-    if (domain.length() > DOMAIN_NAME_MAX_LEN) {
+[[nodiscard]] constexpr bool is_valid_domain(std::string_view domain) noexcept {
+    constexpr std::size_t MAX_LABEL_LEN = 63;
+    if (domain.empty() || domain.size() > static_cast<std::size_t>(DOMAIN_NAME_MAX_LEN)) {
         return false;
     }
-
-    if (domain.find('.') != std::string_view::npos) {
-        std::match_results<std::string_view::const_iterator> match;
-        std::regex_match(domain.begin(), domain.end(), match, DOMAIN_REGEX);
-
-        return !match.empty();
+    if (domain.back() == '.') {
+        domain.remove_suffix(1);
     }
-
+    std::size_t pos = 0;
+    std::size_t label_count = 0;
+    while (pos < domain.size()) {
+        const auto dot = domain.find('.', pos);
+        if (dot == std::string_view::npos) {
+            const auto tld = domain.substr(pos);
+            return label_count >= 1 && detail::is_valid_tld(tld);
+        }
+        const auto label = domain.substr(pos, dot - pos);
+        if (!detail::is_valid_label_body(label, MAX_LABEL_LEN)) {
+            return false;
+        }
+        ++label_count;
+        pos = dot + 1;
+        if (pos == domain.size()) {
+            // Two trailing dots (the first was stripped above).
+            return false;
+        }
+    }
     return false;
 }
 }  // namespace Utils

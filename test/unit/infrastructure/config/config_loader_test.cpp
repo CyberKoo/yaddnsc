@@ -337,13 +337,15 @@ TEST(ConfigLoaderTest, DescribeParseError_EmptyBufferWithFileOperationError_Repo
     };
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.reason);
-        const auto message = Config::Diagnostic::describe_parse_error("unreadable.json", "", 0, test_case.code);
+        const auto message = Config::Diagnostic::describe_parse_error("unreadable.json", "", 0,
+                                                                      Config::Diagnostic::adapt_error(test_case.code));
         EXPECT_EQ(message, "config file \"unreadable.json\": " + std::string(test_case.reason));
     }
 }
 
 TEST(ConfigLoaderTest, DescribeParseError_EmptyInputWithoutIoError_ReportsEmptyFileAtFirstByte) {
-    EXPECT_EQ(Config::Diagnostic::describe_parse_error("empty.json", "", 0, glz::error_code::no_read_input),
+    EXPECT_EQ(Config::Diagnostic::describe_parse_error("empty.json", "", 0,
+                                                       Config::Diagnostic::adapt_error(glz::error_code::no_read_input)),
               "config file \"empty.json\" (line 1, column 1): the file is empty");
 }
 
@@ -409,7 +411,7 @@ TEST(ConfigLoaderTest, LoadConfig_CompletedArrayElementWithoutSeparator_ReportsC
         const auto expected = "(line 1, column " + std::to_string(test_case.offset + 1) +
                               "): invalid JSON — expected ',' or ']' after an array element at \"" +
                               std::string(test_case.path) + '"';
-        EXPECT_EQ(describe_parse_error("boundary.json", test_case.content, error.count, error.ec),
+        EXPECT_EQ(describe_parse_error("boundary.json", test_case.content, error.count, adapt_error(error.ec)),
                   "config file \"boundary.json\" " + expected);
         const auto message = load_failure_message(test_case.content);
         EXPECT_NE(message.find(expected), std::string::npos) << message;
@@ -440,11 +442,12 @@ TEST(ConfigLoaderTest, DescribeParseError_ObjectBoundaryAtEof_ReportsObjectSepar
     using namespace Config::Diagnostic;
     // Inject the adapter code: AppConfig's object reader reports expected_comma at EOF instead.
     const std::string_view content = R"({"drivers":{"auto_discover":true)";
-    EXPECT_EQ(describe_parse_error("boundary.json", content, content.size(), glz::error_code::unexpected_end),
-              "config file \"boundary.json\" (line 1, column 33): invalid JSON — "
-              "expected ',' or '}' after an object member at \"drivers\"");
+    EXPECT_EQ(
+        describe_parse_error("boundary.json", content, content.size(), adapt_error(glz::error_code::unexpected_end)),
+        "config file \"boundary.json\" (line 1, column 33): invalid JSON — "
+        "expected ',' or '}' after an object member at \"drivers\"");
     const std::string_view root = R"({"drivers":{})";
-    EXPECT_EQ(describe_parse_error("boundary.json", root, root.size(), glz::error_code::expected_brace),
+    EXPECT_EQ(describe_parse_error("boundary.json", root, root.size(), adapt_error(glz::error_code::expected_brace)),
               "config file \"boundary.json\" (line 1, column 14): invalid JSON — "
               "expected ',' or '}' after an object member");
 }
@@ -631,16 +634,16 @@ TEST(ConfigLoaderTest, LoadConfig_UnicodeBeforeFailure_UsesByteColumns) {
 TEST(ConfigLoaderTest, DescribeParseError_LargeUnrelatedSuffix_PreservesEarlierDiagnostic) {
     const std::string prefix = R"({"drivers":{"load":["one",2)";
     const auto offset = prefix.size() - 1;
-    const auto expected =
-        Config::Diagnostic::describe_parse_error("suffix.json", prefix, offset, glz::error_code::expected_quote);
+    const auto expected = Config::Diagnostic::describe_parse_error(
+        "suffix.json", prefix, offset, Config::Diagnostic::adapt_error(glz::error_code::expected_quote));
     ASSERT_NE(expected.find("\"drivers.load[1]\" expects a string"), std::string::npos) << expected;
     for (const auto* suffix : {"]}}", R"(\q","nope":)", "[{"}) {
         std::string content = prefix;
         content.append(1024 * 1024, ' ');
         content += suffix;
-        EXPECT_EQ(
-            Config::Diagnostic::describe_parse_error("suffix.json", content, offset, glz::error_code::expected_quote),
-            expected);
+        EXPECT_EQ(Config::Diagnostic::describe_parse_error(
+                      "suffix.json", content, offset, Config::Diagnostic::adapt_error(glz::error_code::expected_quote)),
+                  expected);
     }
 }
 
@@ -661,8 +664,8 @@ TEST(ConfigLoaderTest, DescribeParseError_DeepNestedInput_ReportsCompleteNonzero
     }
     content += "]}]}";
     path += ".allow_ula";
-    const auto message =
-        Config::Diagnostic::describe_parse_error("deep.json", content, offset, glz::error_code::expected_true_or_false);
+    const auto message = Config::Diagnostic::describe_parse_error(
+        "deep.json", content, offset, Config::Diagnostic::adapt_error(glz::error_code::expected_true_or_false));
     EXPECT_NE(message.find("\"" + path + "\""), std::string::npos) << message;
     EXPECT_NE(message.find("(line 1, column " + std::to_string(offset + 1) + "):"), std::string::npos) << message;
     EXPECT_EQ(message.find("invalid JSON"), std::string::npos) << message;
@@ -734,14 +737,13 @@ TEST(DiagnosticLocatorTest, Locate_KeyOffsetAfterQuotePolicy_DecodesKeyAndDistin
 
         EXPECT_TRUE(site.at_key);
         EXPECT_EQ(site.key, "a.b");
-        EXPECT_EQ(site.key_without_colon, !has_colon);
         EXPECT_FALSE(site.malformed_string);
         EXPECT_EQ(site.column, 11U);
         ASSERT_EQ(site.parent_path.size(), 1U);
         EXPECT_EQ(site.parent_path[0].key, "outer");
         ASSERT_EQ(site.path.size(), 2U);
         EXPECT_EQ(site.path[1].key, "a.b");
-        EXPECT_TRUE(locate(buffer, offset).key_without_colon);
+        EXPECT_TRUE(locate(buffer, offset).at_key);
     }
 }
 
@@ -905,6 +907,7 @@ TEST(DiagnosticLocatorTest, Locate_EmptyArrayEofOrRealElement_DoesNotInventMissi
 
 TEST(DiagnosticLocatorTest, Locate_SeparatorWhereMemberValueExpected_ReturnsObjectMissingValueFact) {
     using namespace Config::Diagnostic;
+
     // The fact must appear whether the reader stopped at the offending token
     // (lookahead) or consumed it before giving up (past-the-token offsets).
 
@@ -1165,9 +1168,11 @@ TEST(DiagnosticDecisionTest, Decide_ContainerBoundary_UsesBoundaryPositionAndNee
                 EXPECT_EQ(with_schema.reason, diagnosis.reason);
                 EXPECT_EQ(diagnosis.framing, Framing::INVALID_JSON);
                 EXPECT_EQ(with_schema.framing, diagnosis.framing);
-                EXPECT_EQ(diagnosis.site.line, 4U);
-                EXPECT_EQ(diagnosis.site.column, 9U);
-                EXPECT_THAT(diagnosis.site.path, testing::ElementsAre(testing::Field(&PathComponent::key, "items")));
+                EXPECT_EQ(diagnosis.line, 4U);
+                EXPECT_EQ(diagnosis.column, 9U);
+                EXPECT_THAT(diagnosis.path, testing::ElementsAre(testing::Field(&PathComponent::key, "items")));
+                EXPECT_EQ(diagnosis.site.line, 2U);
+                EXPECT_EQ(diagnosis.site.column, 5U);
                 EXPECT_EQ(diagnosis.failure.kind, kind);
                 EXPECT_TRUE(diagnosis.show_position);
                 EXPECT_TRUE(diagnosis.append_location);
@@ -1179,7 +1184,7 @@ TEST(DiagnosticDecisionTest, Decide_ContainerBoundary_UsesBoundaryPositionAndNee
                 auto root = site;
                 root.after_value.path.clear();
                 const auto root_diagnosis = decide(failure, root, input, schema);
-                EXPECT_TRUE(root_diagnosis.site.path.empty());
+                EXPECT_TRUE(root_diagnosis.path.empty());
                 EXPECT_FALSE(root_diagnosis.append_location);
                 auto no_leaf = site;
                 no_leaf.kind = JsonKind::NONE;
@@ -1261,10 +1266,12 @@ TEST(DiagnosticDecisionTest, Decide_MissingValueFact_OverridesReaderCodeAndNeeds
         const auto diagnosis = decide(failure, site, {}, schema);
         EXPECT_EQ(diagnosis.reason, Reason::MISSING_VALUE);
         EXPECT_EQ(diagnosis.framing, Framing::INVALID_JSON);
-        EXPECT_EQ(diagnosis.site.line, 1U);
-        EXPECT_EQ(diagnosis.site.column, 25U);
-        EXPECT_THAT(diagnosis.site.path, testing::ElementsAre(testing::Field(&PathComponent::key, "drivers"),
-                                                              testing::Field(&PathComponent::key, "load")));
+        EXPECT_EQ(diagnosis.line, 1U);
+        EXPECT_EQ(diagnosis.column, 25U);
+        EXPECT_THAT(diagnosis.path, testing::ElementsAre(testing::Field(&PathComponent::key, "drivers"),
+                                                         testing::Field(&PathComponent::key, "load")));
+        EXPECT_EQ(diagnosis.site.line, 99U);
+        EXPECT_EQ(diagnosis.site.column, 88U);
         EXPECT_TRUE(diagnosis.show_position);
         EXPECT_TRUE(diagnosis.append_location);
         EXPECT_FALSE(diagnosis.show_actual_kind);
@@ -1287,10 +1294,10 @@ TEST(DiagnosticDecisionTest, Decide_MissingValueFact_OverridesReaderCodeAndNeeds
     const auto object = decide(failure, object_site, {}, schema);
     EXPECT_EQ(object.reason, Reason::MISSING_VALUE);
     EXPECT_EQ(object.framing, Framing::INVALID_JSON);
-    EXPECT_EQ(object.site.line, 1U);
-    EXPECT_EQ(object.site.column, 29U);
-    EXPECT_THAT(object.site.path, testing::ElementsAre(testing::Field(&PathComponent::key, "drivers"),
-                                                       testing::Field(&PathComponent::key, "auto_discover")));
+    EXPECT_EQ(object.line, 1U);
+    EXPECT_EQ(object.column, 29U);
+    EXPECT_THAT(object.path, testing::ElementsAre(testing::Field(&PathComponent::key, "drivers"),
+                                                  testing::Field(&PathComponent::key, "auto_discover")));
     EXPECT_TRUE(object.show_position);
     EXPECT_TRUE(object.append_location);
     EXPECT_FALSE(object.show_actual_kind);
@@ -1405,20 +1412,23 @@ TEST(DiagnosticDecisionTest, Decide_InjectedMemberNames_SelectsUniqueSuggestionB
 
 TEST(DiagnosticRendererTest, Render_InjectedDiagnosis_UsesDecidedReasonAndStructuralPathOnly) {
     using namespace Config::Diagnostic;
-    const Diagnosis diagnosis{
-        .site = {.line = 8,
-                 .column = 13,
-                 .parent_path = {},
-                 .key = {},
-                 .kind = JsonKind::BOOLEAN,
-                 .path = {{.key = "custom"}, {.key = {}, .index = 2, .is_index = true}, {.key = "mode"}},
-                 .malformed_string = true},
-        .failure = {.kind = ErrorKind::FILE_OPEN, .identifier = {}},
-        .reason = Reason::EXPECTED_CONSTANT,
-        .show_actual_kind = true,
-        .expected = {.type = JsonKind::STRING, .values = {"alpha", "beta"}},
-        .candidates = {},
-        .suggestion = {}};
+    const Path path{{.key = "custom"}, {.key = {}, .index = 2, .is_index = true}, {.key = "mode"}};
+    const Diagnosis diagnosis{.site = {.line = 8,
+                                       .column = 13,
+                                       .parent_path = {},
+                                       .key = {},
+                                       .kind = JsonKind::BOOLEAN,
+                                       .path = path,
+                                       .malformed_string = true},
+                              .path = path,
+                              .line = 8,
+                              .column = 13,
+                              .failure = {.kind = ErrorKind::FILE_OPEN, .identifier = {}},
+                              .reason = Reason::EXPECTED_CONSTANT,
+                              .show_actual_kind = true,
+                              .expected = {.type = JsonKind::STRING, .values = {"alpha", "beta"}},
+                              .candidates = {},
+                              .suggestion = {}};
     EXPECT_EQ(render("never-opened.json", diagnosis),
               "config file \"never-opened.json\" (line 8, column 13): \"custom[2].mode\" expects one of "
               "\"alpha\", \"beta\" (got true or false)");
@@ -1426,7 +1436,11 @@ TEST(DiagnosticRendererTest, Render_InjectedDiagnosis_UsesDecidedReasonAndStruct
 
 TEST(DiagnosticRendererTest, Render_InjectedPresentationFlags_ControlsFramingPositionAndLocation) {
     using namespace Config::Diagnostic;
-    Diagnosis diagnosis{.site = {.line = 99, .column = 88, .parent_path = {}, .key = {}, .path = {{.key = "custom"}}},
+    const Path path{{.key = "custom"}};
+    Diagnosis diagnosis{.site = {.line = 99, .column = 88, .parent_path = {}, .key = {}, .path = path},
+                        .path = path,
+                        .line = 99,
+                        .column = 88,
                         .failure = {.kind = ErrorKind::OTHER, .identifier = "adapter_specific_failure"},
                         .framing = Framing::READ_FAILURE,
                         .show_position = false,
@@ -1446,27 +1460,30 @@ TEST(DiagnosticRendererTest, Render_InjectedPresentationFlags_ControlsFramingPos
 
 TEST(DiagnosticRendererTest, Render_ContainerBoundaryReasons_UsesDecidedPositionAndOptionalContainerPath) {
     using namespace Config::Diagnostic;
+    const Path path{{.key = "outer"}, {.key = {}, .index = 2, .is_index = true}, {.key = "items"}};
     for (const auto reason : {Reason::ARRAY_SEPARATOR_OR_CLOSE, Reason::OBJECT_SEPARATOR_OR_CLOSE}) {
-        Diagnosis diagnosis{
-            .site = {.line = 3,
-                     .column = 7,
-                     .parent_path = {},
-                     .key = {},
-                     .path = {{.key = "outer"}, {.key = {}, .index = 2, .is_index = true}, {.key = "items"}},
-                     .after_value = {.kind = JsonKind::NONE, .path = {}, .line = 99, .column = 88}},
-            .failure = {.kind = ErrorKind::OTHER, .identifier = "unused"},
-            .reason = reason,
-            .framing = Framing::INVALID_JSON,
-            .append_location = true,
-            .expected = {},
-            .candidates = {},
-            .suggestion = {}};
+        Diagnosis diagnosis{.site = {.line = 3,
+                                     .column = 7,
+                                     .parent_path = {},
+                                     .key = {},
+                                     .path = path,
+                                     .after_value = {.kind = JsonKind::NONE, .path = {}, .line = 99, .column = 88}},
+                            .path = path,
+                            .line = 3,
+                            .column = 7,
+                            .failure = {.kind = ErrorKind::OTHER, .identifier = "unused"},
+                            .reason = reason,
+                            .framing = Framing::INVALID_JSON,
+                            .append_location = true,
+                            .expected = {},
+                            .candidates = {},
+                            .suggestion = {}};
         const std::string prefix = "config file \"boundary.json\" (line 3, column 7): invalid JSON — ";
         const std::string text = reason == Reason::ARRAY_SEPARATOR_OR_CLOSE
                                      ? "expected ',' or ']' after an array element"
                                      : "expected ',' or '}' after an object member";
         EXPECT_EQ(render("boundary.json", diagnosis), prefix + text + " at \"outer[2].items\"");
-        diagnosis.site.path.clear();
+        diagnosis.path.clear();
         diagnosis.append_location = false;
         EXPECT_EQ(render("boundary.json", diagnosis), prefix + text);
     }
@@ -1474,12 +1491,16 @@ TEST(DiagnosticRendererTest, Render_ContainerBoundaryReasons_UsesDecidedPosition
 
 TEST(DiagnosticRendererTest, Render_MissingValueReason_NamesFoundTokenAndContainerPath) {
     using namespace Config::Diagnostic;
+    const Path path{{.key = "drivers"}, {.key = "load"}};
     Diagnosis diagnosis{.site = {.line = 1,
                                  .column = 25,
                                  .parent_path = {},
                                  .key = {},
-                                 .path = {{.key = "drivers"}, {.key = "load"}},
+                                 .path = path,
                                  .missing_value = {.container = JsonKind::ARRAY, .path = {}, .found = ']'}},
+                        .path = path,
+                        .line = 1,
+                        .column = 25,
                         .failure = {.kind = ErrorKind::EXPECTED_QUOTE, .identifier = {}},
                         .reason = Reason::MISSING_VALUE,
                         .framing = Framing::INVALID_JSON,
@@ -1490,7 +1511,7 @@ TEST(DiagnosticRendererTest, Render_MissingValueReason_NamesFoundTokenAndContain
     EXPECT_EQ(render("trailing.json", diagnosis),
               "config file \"trailing.json\" (line 1, column 25): invalid JSON — expected a value, found ']' at "
               "\"drivers.load\"");
-    diagnosis.site.path.clear();
+    diagnosis.path.clear();
     diagnosis.append_location = false;
     EXPECT_EQ(render("trailing.json", diagnosis),
               "config file \"trailing.json\" (line 1, column 25): invalid JSON — expected a value, found ']'");
@@ -1499,13 +1520,12 @@ TEST(DiagnosticRendererTest, Render_MissingValueReason_NamesFoundTokenAndContain
 TEST(DiagnosticRendererTest, Render_UnexpectedTokenReason_UsesDecidedPositionAndPath) {
     using namespace Config::Diagnostic;
     // The offending character is never echoed: input content stays out of the message.
+    const Path path{{.key = "drivers"}, {.key = "load"}, {.key = {}, .index = 1, .is_index = true}};
     Diagnosis diagnosis{
-        .site = {.line = 1,
-                 .column = 26,
-                 .parent_path = {},
-                 .key = {},
-                 .kind = JsonKind::UNEXPECTED,
-                 .path = {{.key = "drivers"}, {.key = "load"}, {.key = {}, .index = 1, .is_index = true}}},
+        .site = {.line = 1, .column = 26, .parent_path = {}, .key = {}, .kind = JsonKind::UNEXPECTED, .path = path},
+        .path = path,
+        .line = 1,
+        .column = 26,
         .failure = {.kind = ErrorKind::EXPECTED_QUOTE, .identifier = {}},
         .reason = Reason::UNEXPECTED_TOKEN,
         .framing = Framing::INVALID_JSON,
@@ -1516,7 +1536,7 @@ TEST(DiagnosticRendererTest, Render_UnexpectedTokenReason_UsesDecidedPositionAnd
     EXPECT_EQ(render("garbage.json", diagnosis),
               "config file \"garbage.json\" (line 1, column 26): invalid JSON — an unexpected character at "
               "\"drivers.load[1]\"");
-    diagnosis.site.path.clear();
+    diagnosis.path.clear();
     diagnosis.append_location = false;
     EXPECT_EQ(render("garbage.json", diagnosis),
               "config file \"garbage.json\" (line 1, column 26): invalid JSON — an unexpected character");

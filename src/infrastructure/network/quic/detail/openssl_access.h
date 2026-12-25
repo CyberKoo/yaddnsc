@@ -1,0 +1,29 @@
+//
+// net — internal OpenSSL access gate for QuicContext.
+//
+
+#ifndef YADDNSC_INFRASTRUCTURE_NETWORK_QUIC_DETAIL_OPENSSL_ACCESS_H
+#define YADDNSC_INFRASTRUCTURE_NETWORK_QUIC_DETAIL_OPENSSL_ACCESS_H
+
+#include <openssl/ssl.h>
+#include <openssl/types.h>
+
+#include "infrastructure/network/quic/context.h"
+
+#include "config_cmake.h"
+
+namespace net::detail {
+
+#if YADDNSC_HAS_DOQ
+
+struct QuicOpenSslAccess {
+    [[nodiscard]] static SSL* create_ssl(const QuicContext& context) noexcept {
+        return SSL_new(context.context_.get());
+    }
+};
+
+#endif  // YADDNSC_HAS_DOQ
+
+}  // namespace net::detail
+
+#endif  // YADDNSC_INFRASTRUCTURE_NETWORK_QUIC_DETAIL_OPENSSL_ACCESS_H

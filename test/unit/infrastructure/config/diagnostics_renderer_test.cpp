@@ -113,6 +113,9 @@ TEST(DiagnosticRendererTest, ExpectedType_KindWithProseOrTheFallback_NamesBothSl
         SCOPED_TRACE(entry.reason);
         const Diagnosis diagnosis{
             .site = {.line = 4, .column = 12, .parent_path = {}, .key = {}, .kind = entry.actual, .path = path},
+            .path = path,
+            .line = 4,
+            .column = 12,
             .failure = {.kind = ErrorKind::OTHER, .identifier = {}},
             .reason = Reason::EXPECTED_TYPE,
             .framing = Framing::NONE,

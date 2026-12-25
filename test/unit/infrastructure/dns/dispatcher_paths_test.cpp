@@ -38,7 +38,7 @@
 
 namespace {
 
-using dns::Strategy;
+using Strategy = domain::ResolverStrategy;
 
 using QueryResult = std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>;
 using ResolveResult = std::expected<std::vector<std::string>, domain::DnsErrorInfo>;
@@ -147,11 +147,11 @@ TEST(DnsDispatcherPolicy, zeroMaxConcurrency_IsRejectedAtConstruction) {
     dns::Policy policy;
     policy.max_concurrent = 0;
 
-    EXPECT_THROW(dns::Dispatcher({}, dns::Strategy::CONCURRENT, policy), std::invalid_argument);
+    EXPECT_THROW(dns::Dispatcher({}, domain::ResolverStrategy::CONCURRENT, policy), std::invalid_argument);
 
     // The guard is exact: the smallest accepted limit is 1, even without backends.
     policy.max_concurrent = 1;
-    EXPECT_NO_THROW(dns::Dispatcher({}, dns::Strategy::CONCURRENT, policy));
+    EXPECT_NO_THROW(dns::Dispatcher({}, domain::ResolverStrategy::CONCURRENT, policy));
 }
 
 // ---------------------------------------------------------------------------

@@ -92,10 +92,10 @@ public:
     std::function<void()> on_resolved;
 
     coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
-        const domain::SubdomainConfig& config) override {
+        const app::IpSourceQuery query) override {
         ++calls;
         for (const auto& name : fatal_subdomains) {
-            if (name == config.name) {
+            if (name == query.interface) {
                 throw std::bad_alloc{};
             }
         }

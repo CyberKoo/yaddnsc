@@ -13,10 +13,11 @@
 
 #include "infrastructure/network/tls/cert_util.h"
 #include "infrastructure/network/tls/context.h"
+#include "infrastructure/network/tls/detail/openssl_access.hpp"
 #include "infrastructure/network/transport/options.h"
 
-#include "process_test_support.h"
-#include "trust_test_support.h"
+#include "process_test_support.hpp"
+#include "trust_test_support.hpp"
 
 namespace {
 std::string default_directory;
@@ -47,15 +48,9 @@ TEST(TlsTrustFallback, ColdCreate_OnlyHashDirectory_SnapshotSurvivesSourceRemova
     ASSERT_TRUE(result);
     EXPECT_EQ(discovery_queries, 1);
     EXPECT_EQ(directory_queries, 1);
-    EXPECT_EQ(SSL_CTX_get_verify_mode((*result)->native_handle()), SSL_VERIFY_PEER);
+    EXPECT_EQ(net::detail::TlsOpenSslAccess::verify_mode(**result), SSL_VERIFY_PEER);
     std::filesystem::remove_all(directory.path());
-    const std::unique_ptr<X509_STORE_CTX, decltype(&X509_STORE_CTX_free)> verifier{X509_STORE_CTX_new(),
-                                                                                   &X509_STORE_CTX_free};
-    ASSERT_TRUE(verifier);
-    ASSERT_EQ(X509_STORE_CTX_init(verifier.get(), SSL_CTX_get_cert_store((*result)->native_handle()), certificate.get(),
-                                  nullptr),
-              1);
-    EXPECT_EQ(X509_verify_cert(verifier.get()), 1);
+    EXPECT_TRUE(net::detail::TlsOpenSslAccess::verify_cert(**result, certificate.get()));
 }
 
 TEST(TlsTrustFallback, ColdCreate_EmptyDirectory_FailsClosed) {
@@ -92,13 +87,7 @@ TEST(TlsTrustFallback, ColdCreate_ExplicitCertDirectories_LoadAllWithoutDefault)
     EXPECT_EQ(discovery_queries, 1);
     EXPECT_EQ(directory_queries, 0);
     for (const auto& certificate : {&first, &second}) {
-        const std::unique_ptr<X509_STORE_CTX, decltype(&X509_STORE_CTX_free)> verifier{X509_STORE_CTX_new(),
-                                                                                       &X509_STORE_CTX_free};
-        ASSERT_TRUE(verifier);
-        ASSERT_EQ(X509_STORE_CTX_init(verifier.get(), SSL_CTX_get_cert_store((*result)->native_handle()),
-                                      certificate->get(), nullptr),
-                  1);
-        EXPECT_EQ(X509_verify_cert(verifier.get()), 1);
+        EXPECT_TRUE(net::detail::TlsOpenSslAccess::verify_cert(**result, certificate->get()));
     }
 }
 

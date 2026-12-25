@@ -444,7 +444,7 @@ add_unit_test(level_enabled SOURCE infrastructure/logging/level_enabled_test.cpp
 # mdns_response — datagram parsing/filtering is pure logic; the coroutine
 # socket lifecycle is covered by the component test.
 add_unit_test(mdns_response SOURCE infrastructure/ip_source/mdns_response_test.cpp)
-target_link_libraries(test_mdns_response PRIVATE yaddnsc_ip_source_system)
+target_link_libraries(test_mdns_response PRIVATE yaddnsc_ip_source)
 
 # mdns_query — the socket setup (interface metadata, multicast options, group
 # join) reached through MdnsIpSource::resolve(), with setsockopt fault
@@ -479,10 +479,10 @@ add_unit_test(fd            SOURCE support/fd_test.cpp)
 target_link_libraries(test_fd PRIVATE yaddnsc_coro)
 add_unit_test(fmt_polyfill  SOURCE support/fmt_polyfill_test.cpp)
 add_unit_test(random        SOURCE support/random_test.cpp)
-target_link_libraries(test_random PRIVATE yaddnsc_support_random)
+target_link_libraries(test_random PRIVATE yaddnsc_crypto)
 # RAND_bytes is replaced only in this executable to exercise fail-closed paths.
 add_unit_test(random_failure SOURCE support/random_failure_test.cpp)
-target_link_libraries(test_random_failure PRIVATE yaddnsc_dns)
+target_link_libraries(test_random_failure PRIVATE yaddnsc_dns yaddnsc_crypto)
 add_unit_test(string_util   SOURCE support/string_util_test.cpp)
 add_unit_test(validation    SOURCE support/validation_test.cpp)
 

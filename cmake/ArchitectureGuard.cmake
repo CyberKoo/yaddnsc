@@ -92,20 +92,37 @@ guard_check("transport must not include TLS implementations (use network/factory
     ${PROJECT_SOURCE_DIR}/src/infrastructure/network/transport/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/network/transport/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/network/transport/*.cpp)
+guard_check("TLS must not include QUIC implementations (strict quic -> tls layering)"
+    "${INC_RE}[<\"]infrastructure/network/quic/"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/network/tls/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/network/tls/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/network/tls/*.cpp)
 guard_check("HTTP must not include concrete DNS implementations (inject HostResolver)"
     "${INC_RE}[<\"]infrastructure/dns/"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.cpp)
+guard_check("HTTP protocol sub-layer must not depend on parent HTTP client/session/types"
+    "${INC_RE}[<\"]infrastructure/http/(types|session|client|persistent_client|redirect|redirect_exchange|transport|wire_request)"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.cpp)
 
 # ------------------------------------------------------------------------------
 # 1. domain: no infrastructure, third-party libraries or cancellation plumbing
+#    support: pure host-internal utilities — no domain/application/infrastructure/OpenSSL
 # ------------------------------------------------------------------------------
 guard_check("domain must not include infrastructure/Glaze/spdlog/CLI11/CancellationToken"
     "${INC_RE}[<\"](infrastructure/|glaze/|spdlog/|CLI/|[^\">]*[Cc]ancellation[Tt]oken[^\">]*)"
     ${PROJECT_SOURCE_DIR}/src/domain/*.h
     ${PROJECT_SOURCE_DIR}/src/domain/*.hpp
     ${PROJECT_SOURCE_DIR}/src/domain/*.cpp)
+
+guard_check("support must not depend on domain, application, infrastructure, coro, or OpenSSL"
+    "${INC_RE}[<\"](domain/|application/|infrastructure/|coro/|openssl/)"
+    ${PROJECT_SOURCE_DIR}/src/support/*.h
+    ${PROJECT_SOURCE_DIR}/src/support/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/support/*.cpp)
 
 # ------------------------------------------------------------------------------
 # coro: like domain, the coroutine runtime is a base module. It holds no logging

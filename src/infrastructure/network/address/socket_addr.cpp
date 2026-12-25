@@ -80,10 +80,7 @@ std::optional<domain::InetAddress> SocketAddr::address() const noexcept {
             const auto& sin6 = reinterpret_cast<const sockaddr_in6*>(&storage_);
             domain::Inet6Address::AddrType bytes{};
             std::copy_n(reinterpret_cast<const std::uint8_t*>(&sin6->sin6_addr), 16, bytes.begin());
-            auto v6 = domain::Inet6Address::from_bytes(bytes);
-            if (sin6->sin6_scope_id != 0) {
-                v6.set_scope_id(sin6->sin6_scope_id);
-            }
+            const auto v6 = domain::Inet6Address::from_bytes(bytes, sin6->sin6_scope_id);
             return domain::InetAddress{v6};
         }
         default:

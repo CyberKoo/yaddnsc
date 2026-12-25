@@ -11,9 +11,10 @@
 // own DnsErrorInfo.
 //
 
-#ifndef YADDNSC_INFRASTRUCTURE_DNS_CODEC_FRAMING_H
-#define YADDNSC_INFRASTRUCTURE_DNS_CODEC_FRAMING_H
+#ifndef YADDNSC_INFRASTRUCTURE_DNS_CODEC_FRAMING_HPP
+#define YADDNSC_INFRASTRUCTURE_DNS_CODEC_FRAMING_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
@@ -21,9 +22,8 @@
 #include <span>
 #include <vector>
 
-#include <arpa/inet.h>
-
 #include "infrastructure/dns/codec/types.h"
+#include "support/bytes.hpp"
 
 namespace dns {
 
@@ -55,10 +55,11 @@ enum class FrameError {
         return std::unexpected(FrameError::MESSAGE_TOO_LARGE);
     }
 
-    const auto be_len = htons(static_cast<std::uint16_t>(message.size()));
-    std::vector<std::uint8_t> framed(sizeof(be_len) + message.size());
-    std::memcpy(framed.data(), &be_len, sizeof(be_len));
-    std::memcpy(framed.data() + sizeof(be_len), message.data(), message.size());
+    std::vector<std::uint8_t> framed(2 + message.size());
+    Utils::Bytes::write_u16_be(std::span<std::uint8_t>{framed}.first(2), static_cast<std::uint16_t>(message.size()));
+    if (!message.empty()) {
+        std::memcpy(framed.data() + 2, message.data(), message.size());
+    }
     return framed;
 }
 
@@ -68,9 +69,7 @@ enum class FrameError {
 /// announced length exceeds MAX_RESPONSE_SIZE — well below the 65535 the
 /// prefix could encode (RFC 1035 §4.2.2), see the constant's rationale.
 [[nodiscard]] inline std::expected<std::size_t, FrameError> read_length(const std::span<const std::uint8_t, 2> prefix) {
-    std::uint16_t be_len = 0;
-    std::memcpy(&be_len, prefix.data(), sizeof(be_len));
-    const std::size_t length = ntohs(be_len);
+    const std::size_t length = Utils::Bytes::read_u16_be(prefix);
     if (length == 0) {
         return std::unexpected(FrameError::INVALID_LENGTH);
     }
@@ -88,4 +87,4 @@ namespace detail {
 }  // namespace detail
 }  // namespace dns
 
-#endif  // YADDNSC_INFRASTRUCTURE_DNS_CODEC_FRAMING_H
+#endif  // YADDNSC_INFRASTRUCTURE_DNS_CODEC_FRAMING_HPP

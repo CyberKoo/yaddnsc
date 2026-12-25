@@ -72,9 +72,10 @@ struct ResourceRecord {
     std::uint32_t ttl;
     std::vector<std::uint8_t> rdata;
 
-    /// Offset of RDATA within the original wire buffer.
+    /// Offset and byte length of RDATA within the original wire buffer.
     /// Used for on-demand name decompression of domain-name RDATA (CNAME, NS, PTR, MX, SOA, SRV).
     size_t rdata_offset{0};
+    size_t rdata_length{0};
 };
 
 /// An EDNS0 option (code + data).

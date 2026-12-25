@@ -13,7 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include <net/if.h>
 #include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
 
@@ -29,8 +28,8 @@
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/ip_source/source/mdns_receive.h"
+#include "infrastructure/ip_source/source/mdns_response.h"
 #include "infrastructure/ip_source/system/iface_util.h"
-#include "infrastructure/ip_source/system/mdns_response.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/multicast.h"
@@ -65,8 +64,8 @@ constexpr std::uint16_t QU_BIT = 0x8000;
 /// selection lets the kernel choose; no native socket layout escapes the adapter.
 [[nodiscard]] domain::Inet4Address pick_ipv4_interface_addr(const std::string& interface) {
     if (!interface.empty()) {
-        if (const auto addresses = get_addresses(interface); addresses.has_value()) {
-            for (const auto& address : *addresses) {
+        if (const auto queried = get_addresses(interface); queried && queried->has_value()) {
+            for (const auto& address : **queried) {
                 if (const auto* v4 = address.as_v4(); v4 != nullptr) {
                     return *v4;
                 }
@@ -83,17 +82,17 @@ constexpr std::uint16_t QU_BIT = 0x8000;
                                                               const std::string& hostname) {
     unsigned int index = 0;
     if (!interface.empty()) {
-        index = ::if_nametoindex(interface.c_str());
-        if (index == 0) {
+        if (const auto looked_up = interface_index(interface); looked_up.has_value()) {
+            index = *looked_up;
+        } else {
             SPDLOG_WARN(R"(mDNS interface "{}" not found for "{}")", interface, hostname);
         }
     } else if (family == domain::AddressFamily::IPV6) {
-        if (const auto selected = get_default_interface_index(domain::AddressFamily::IPV6); selected) {
-            index = *selected;
-            char name[IF_NAMESIZE] = {};
-            const char* resolved = ::if_indextoname(index, name);
-            SPDLOG_DEBUG(R"(mDNS auto-selected interface "{}" for "{}" (type AAAA))", resolved != nullptr ? name : "?",
-                         hostname);
+        if (const auto queried = get_default_interface_index(domain::AddressFamily::IPV6);
+            queried && queried->has_value()) {
+            index = **queried;
+            const auto resolved = interface_name(index);
+            SPDLOG_DEBUG(R"(mDNS auto-selected interface "{}" for "{}" (type AAAA))", resolved.value_or("?"), hostname);
         }
     }
     return {index,
@@ -118,7 +117,7 @@ constexpr std::uint16_t QU_BIT = 0x8000;
     // RFC 6762: link-local multicast uses hop limit 255. Native option shapes
     // and the corresponding leave operation belong to the network adapter, and
     // the group is joined before the local address is chosen.
-    const auto membership = net::configure_multicast(socket.native_handle(), {destination, interface, metadata, 255});
+    const auto membership = socket.join_multicast({destination, interface, metadata, 255});
     if (!membership) {
         co_return std::unexpected(
             domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE,
@@ -205,7 +204,18 @@ MdnsIpSource::MdnsIpSource(std::string hostname, domain::RecordKind type, std::s
     : hostname_(std::move(hostname)), type_(type), interface_(std::move(interface)) {}
 
 coro::Task<Result> MdnsIpSource::resolve() {
-    const bool ipv6 = type_ == domain::RecordKind::AAAA;
+    bool ipv6 = false;
+    switch (type_) {
+        case domain::RecordKind::A:
+            ipv6 = false;
+            break;
+        case domain::RecordKind::AAAA:
+            ipv6 = true;
+            break;
+        default:
+            co_return std::unexpected(
+                domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE, "mDNS only supports A and AAAA"});
+    }
     SPDLOG_DEBUG(R"(mDNS resolving "{}" (type {}) on interface "{}")", hostname_, ipv6 ? "AAAA" : "A",
                  interface_.empty() ? "<default>" : interface_);
     const auto scoped = co_await coro::with_timeout(MDNS_TIMEOUT, [this, ipv6]() -> coro::Task<Result> {

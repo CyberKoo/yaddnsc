@@ -6,7 +6,7 @@
 //   - read_length: zero length, the MAX_RESPONSE_SIZE acceptance bound
 // =============================================================================
 
-#include "infrastructure/dns/codec/framing.h"
+#include "infrastructure/dns/codec/framing.hpp"
 
 #include <array>
 #include <cstdint>

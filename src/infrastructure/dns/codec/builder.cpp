@@ -7,9 +7,9 @@
 
 #include <yaddnsc/util/format.hpp>
 
+#include "infrastructure/crypto/random.hpp"
 #include "infrastructure/dns/codec/dns_packet_exception.h"
 #include "support/fmt.hpp"
-#include "support/platform/random.hpp"
 
 namespace dns {
 // ===========================================================================
@@ -202,9 +202,9 @@ void build_edns_opt(WireWriter& w, std::uint16_t udp_payload_size, std::uint8_t 
 // ===========================================================================
 
 QueryBuilder::QueryBuilder() : QueryBuilder(0) {
-    const auto id = Utils::Random::crypto_u16();
+    const auto id = crypto::random_u16();
     if (!id) {
-        throw Utils::Random::EntropyError(id.error());
+        throw crypto::EntropyError(id.error());
     }
     id_ = *id;
 }

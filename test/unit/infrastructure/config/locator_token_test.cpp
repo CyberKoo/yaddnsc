@@ -44,8 +44,8 @@ using namespace Config::Diagnostic;
 // ---------------------------------------------------------------------------
 
 TEST(LocatorToken, Number_AcceptsEveryWellFormedShape) {
-    for (const auto* token : {"0", "-0", "42", "-42", "0.5", "-0.5", "3.14159", "1e10", "1E10", "1e+10",
-                              "1e-10", "-1.5e+2", "0.0e0", "1234567890"}) {
+    for (const auto* token : {"0", "-0", "42", "-42", "0.5", "-0.5", "3.14159", "1e10", "1E10", "1e+10", "1e-10",
+                              "-1.5e+2", "0.0e0", "1234567890"}) {
         SCOPED_TRACE(token);
         EXPECT_EQ(locate_value_of(token).kind, JsonKind::NUMBER) << "rejected a valid number: " << token;
     }
@@ -135,12 +135,13 @@ TEST(LocatorToken, WhitespaceOnlyValue_IsAMissingValueFactNotAType) {
     EXPECT_EQ(site.missing_value.path[0].key, "k");
 }
 
-TEST(LocatorToken, MemberNameWithoutColon_IsReportedAsSuch) {
-    // A complete key that is never followed by ':' is its own fact, distinct
-    // from a type mismatch and from a missing value.
+TEST(LocatorToken, MemberNameWithoutColon_ReportsAtKey) {
+    // A complete key that is never followed by ':' stops at the key position
+    // awaiting its colon, distinct from a type mismatch and a missing value.
     const std::string buffer = R"({"lonely" 1})";
     const auto site = locate(buffer, buffer.find("1"));
-    EXPECT_TRUE(site.key_without_colon);
+    EXPECT_TRUE(site.at_key);
+    EXPECT_EQ(site.key, "lonely");
 }
 
 TEST(LocatorToken, KeyOffsetAfterQuotePolicy_ReportsTheKeyItself) {
@@ -264,23 +265,20 @@ TEST(LocatorKey, MemberKeyWithAnInvalidEscape_IsFlaggedMalformed) {
     EXPECT_TRUE(site.malformed_string);
 }
 
-TEST(LocatorKey, TopLevelMemberKeyFollowedByAColon_IsNotFlaggedAsUnterminated) {
-    // The key/colon pair is the healthy case: the lookahead must find the
-    // colon and leave key_without_colon alone.
+TEST(LocatorKey, TopLevelMemberKeyFollowedByAColon_ReportsAtKey) {
     const std::string buffer = R"({"alpha": "beta"})";
     const auto site = locate_at(buffer, "alpha");
 
     EXPECT_TRUE(site.at_key);
-    EXPECT_FALSE(site.key_without_colon);
     EXPECT_EQ(site.key, "alpha");
 }
 
-TEST(LocatorKey, KeyWithNoColonAnywhere_IsReportedAsUnterminated) {
-    // The same shape, but the document never supplies the ':'.
+TEST(LocatorKey, KeyWithNoColonAnywhere_ReportsAtKey) {
     const std::string buffer = R"({"alpha" "beta"})";
     const auto site = locate_at(buffer, "alpha");
 
-    EXPECT_TRUE(site.key_without_colon);
+    EXPECT_TRUE(site.at_key);
+    EXPECT_EQ(site.key, "alpha");
 }
 
 TEST(LocatorKey, KeyOffsetAfterQuotePolicy_MovesTheReportOntoTheQuote) {

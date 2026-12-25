@@ -49,20 +49,27 @@ RedirectEval evaluate_redirect(const int status, const std::multimap<std::string
     if (location.empty()) {
         return {};
     }
-    const auto resolved = current_uri.resolve(location);
+    auto resolved = current_uri.resolve(location);
     if (!resolved || (resolved->get_schema() != "http" && resolved->get_schema() != "https") ||
         (current_uri.get_schema() == "https" && resolved->get_schema() == "http")) {
         return {};
     }
-    const auto port = static_cast<std::uint16_t>(resolved->get_port() > 0 ? resolved->get_port()
-                                                                          : default_port(resolved->get_schema()));
-    const auto current_port = static_cast<std::uint16_t>(
-        current_uri.get_port() > 0 ? current_uri.get_port() : default_port(current_uri.get_schema()));
+    const std::uint16_t port = effective_port(*resolved);
+    const std::uint16_t current_port = effective_port(current_uri);
+    std::string target = resolved->target();
+    Origin origin{
+        .scheme = std::string(resolved->get_schema()),
+        .host = std::string(resolved->get_host()),
+        .port = port,
+    };
+    const bool cross_origin = resolved->get_schema() != current_uri.get_schema() ||
+                              resolved->get_host() != current_uri.get_host() || port != current_port;
     RedirectPlan plan{
         .next = current,
-        .url = make_absolute_url(resolved->get_schema(), resolved->get_host(), port, make_target(*resolved)),
-        .cross_origin = resolved->get_schema() != current_uri.get_schema() ||
-                        resolved->get_host() != current_uri.get_host() || port != current_port,
+        .uri = std::move(*resolved),
+        .origin = std::move(origin),
+        .target = std::move(target),
+        .cross_origin = cross_origin,
     };
     if ((status == 307 || status == 308) && plan.cross_origin && plan.next.body.has_value()) {
         return {};

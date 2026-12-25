@@ -21,7 +21,7 @@
 
 #include "coro/task.hpp"
 #include "infrastructure/http/error.h"
-#include "infrastructure/http/types.h"
+#include "infrastructure/http/protocol/types.h"
 
 namespace net {
 class Stream;

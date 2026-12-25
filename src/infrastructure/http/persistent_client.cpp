@@ -2,7 +2,10 @@
 
 #include <coroutine>
 #include <cstdint>
+#include <expected>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -17,45 +20,74 @@
 namespace http {
 namespace {
 
-[[nodiscard]] Origin parse_origin(const std::string& base_url) {
+[[nodiscard]] std::expected<Origin, Error> parse_origin_checked(const std::string_view base_url) {
     auto parsed = Uri::parse(base_url);
     const std::string_view scheme = parsed.has_value() ? parsed->get_schema() : std::string_view{};
     if (!parsed.has_value() || (scheme != "http" && scheme != "https") || parsed->get_host().empty()) {
-        throw std::invalid_argument(fmt::format(R"(invalid base URL: "{}")", base_url));
+        return std::unexpected(
+            Error{ErrorCode::INVALID_URL, fmt::format(R"(invalid base URL: "{}")", redacted_url(base_url))});
     }
-    return {.scheme = std::string(parsed->get_schema()),
-            .host = std::string(parsed->get_host()),
-            .port = static_cast<std::uint16_t>(parsed->get_port() > 0 ? parsed->get_port() : default_port(scheme))};
+    return Origin{.scheme = std::string(parsed->get_schema()),
+                  .host = std::string(parsed->get_host()),
+                  .port = effective_port(*parsed)};
+}
+
+[[nodiscard]] Origin parse_origin_or_throw(const std::string& base_url) {
+    auto origin = parse_origin_checked(base_url);
+    if (!origin) {
+        throw std::invalid_argument(origin.error().message);
+    }
+    return std::move(*origin);
 }
 
 }  // namespace
 
-PersistentClient::PersistentClient(const std::string& base_url, Options options)
-    : PersistentClient(parse_origin(base_url), std::move(options)) {}
+std::expected<std::unique_ptr<PersistentClient>, Error> PersistentClient::create(const std::string_view base_url,
+                                                                                 Options options) {
+    auto origin = parse_origin_checked(base_url);
+    if (!origin) {
+        return std::unexpected(std::move(origin.error()));
+    }
+    return std::make_unique<PersistentClient>(CreateKey{}, std::move(*origin), std::move(options));
+}
 
-PersistentClient::PersistentClient(Origin origin, Options options)
-    : scheme_(std::move(origin.scheme)), host_(std::move(origin.host)), port_(origin.port),
-      options_(std::move(options)), session_(options_, scheme_, host_, port_) {}
+PersistentClient::PersistentClient(const std::string& base_url, Options options)
+    : PersistentClient(CreateKey{}, parse_origin_or_throw(base_url), std::move(options)) {}
+
+PersistentClient::PersistentClient(CreateKey, Origin origin, Options options)
+    : session_(std::move(options), std::move(origin.scheme), std::move(origin.host), origin.port) {}
 
 PersistentClient::~PersistentClient() = default;
 
 coro::Task<std::expected<Response, Error>> PersistentClient::exchange(std::string target, const Request& request) {
-    // The client owns the request it is handed, so it validates it once here;
-    // the redirect loop and the session treat validity as an invariant.
     if (auto valid = validate_request(request); !valid) {
         co_return std::unexpected(std::move(valid.error()));
     }
-    std::string resolved_target = "/";
-    if (!target.empty()) {
-        auto parsed = Uri::parse(target);
-        if (!parsed) {
-            co_return std::unexpected(
-                Error{ErrorCode::INVALID_URL, fmt::format(R"(invalid URL: "{}")", redacted_url(target))});
-        }
-        resolved_target = parsed->get_schema().empty() ? target : make_target(*parsed);
+    if (target.empty()) {
+        target = "/";
     }
-    co_return co_await detail::exchange_redirects(make_absolute_url(scheme_, host_, port_, resolved_target), request,
-                                                  options_, &session_);
+    auto parsed = Uri::parse(target);
+    if (!parsed) {
+        co_return std::unexpected(
+            Error{ErrorCode::INVALID_URL, fmt::format(R"(invalid URL: "{}")", redacted_url(target))});
+    }
+    if (!parsed->get_schema().empty()) {
+        // Reject cross-origin absolute URLs instead of silently stripping the
+        // host and sending the request to this client's bound origin.
+        if (parsed->get_schema() != session_.scheme() || parsed->get_host() != session_.host() ||
+            effective_port(*parsed) != session_.port()) {
+            co_return std::unexpected(
+                Error{ErrorCode::INVALID_URL,
+                      fmt::format(R"(URL origin does not match persistent client: "{}")", redacted_url(target))});
+        }
+        co_return co_await detail::exchange_redirects(std::move(*parsed), request, session_.options(), &session_);
+    }
+
+    auto resolved = Uri::parse(make_absolute_url(session_.scheme(), session_.host(), session_.port(), target));
+    if (!resolved) {
+        co_return std::unexpected(Error{ErrorCode::INVALID_URL, "invalid request URL"});
+    }
+    co_return co_await detail::exchange_redirects(std::move(*resolved), request, session_.options(), &session_);
 }
 
 void PersistentClient::close() noexcept {

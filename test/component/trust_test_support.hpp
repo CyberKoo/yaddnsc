@@ -1,5 +1,5 @@
-#ifndef YADDNSC_TEST_COMPONENT_TRUST_TEST_SUPPORT_H
-#define YADDNSC_TEST_COMPONENT_TRUST_TEST_SUPPORT_H
+#ifndef YADDNSC_TEST_COMPONENT_TRUST_TEST_SUPPORT_HPP
+#define YADDNSC_TEST_COMPONENT_TRUST_TEST_SUPPORT_HPP
 
 #include <cstdio>
 #include <filesystem>
@@ -17,16 +17,16 @@ namespace ComponentTest {
 using Certificate = std::unique_ptr<X509, decltype(&X509_free)>;
 
 #if OPENSSL_VERSION_NUMBER >= 0x30300000L
-inline void free_x509_objects(STACK_OF(X509_OBJECT)* objects) {
+inline void free_x509_objects(STACK_OF(X509_OBJECT) * objects) {
     sk_X509_OBJECT_pop_free(objects, X509_OBJECT_free);
 }
 #endif
 
-template <typename Visitor>
+template<typename Visitor>
 inline void with_store_objects(X509_STORE* store, Visitor visitor) {
 #if OPENSSL_VERSION_NUMBER >= 0x30300000L
-    const std::unique_ptr<STACK_OF(X509_OBJECT), decltype(&free_x509_objects)> objects{
-        X509_STORE_get1_objects(store), &free_x509_objects};
+    const std::unique_ptr<STACK_OF(X509_OBJECT), decltype(&free_x509_objects)> objects{X509_STORE_get1_objects(store),
+                                                                                       &free_x509_objects};
     ASSERT_TRUE(objects);
     visitor(objects.get());
 #else

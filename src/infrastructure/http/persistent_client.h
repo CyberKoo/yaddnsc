@@ -11,9 +11,10 @@
 #define YADDNSC_INFRASTRUCTURE_HTTP_PERSISTENT_CLIENT_H
 
 #include <cstdint>
-#include <string>
-
 #include <expected>
+#include <memory>
+#include <string>
+#include <string_view>
 
 #include "coro/task.hpp"
 #include "infrastructure/http/error.h"
@@ -22,30 +23,19 @@
 
 namespace http {
 
-/// The origin a persistent client is bound to.
-struct Origin {
-    std::string scheme;
-    std::string host;
-    std::uint16_t port{0};
-};
-
 /// HTTP client bound to one origin.
 ///
 /// Ownership: owns its session (and therefore its connection). The returned task
 /// borrows `this`.
-/// Failure: expected<Response, Error>; the constructor rejects an invalid base
-/// URL by throwing std::invalid_argument (a precondition the caller cannot
-/// recover from).
-/// Cancellation: inherited from the caller scope. Bound the complete exchange
-/// with a deadline scope; local connect/queue budgets do not bound response
-/// reads. Keep-alive expiry uses loop time and is checked before reuse.
+/// Failure: create() returns expected<..., Error>; the constructor rejects an
+/// invalid base URL by throwing std::invalid_argument with a redacted URL.
 /// Thread safety: loop-thread only; the session serializes concurrent exchanges.
 class PersistentClient {
 public:
-    /// @param base_url  Origin, e.g. "https://api.example.com" (a path is
-    ///                  allowed and only used for relative fallback).
-    /// @param options   Client options, including the injected hostname resolver.
-    /// @throws std::invalid_argument when base_url is not a valid http(s) URL.
+    /// Checked factory returning an Error instead of throwing on invalid base_url.
+    [[nodiscard]] static std::expected<std::unique_ptr<PersistentClient>, Error> create(std::string_view base_url,
+                                                                                        Options options = {});
+
     explicit PersistentClient(const std::string& base_url, Options options = {});
 
     PersistentClient(const PersistentClient&) = delete;
@@ -54,31 +44,28 @@ public:
     PersistentClient& operator=(PersistentClient&&) = delete;
     ~PersistentClient();
 
-    /// Exchange against the session's origin.
-    ///
-    /// `target` is a path plus query ("/v1/update?foo=bar"). An absolute URL is
-    /// also accepted; only its path+query is used, because the origin always
-    /// comes from the base URL.
+    /// Execute one exchange against this client's origin. If @p target is an
+    /// absolute URL, its scheme/host/port must match this client's origin; a
+    /// mismatched origin is rejected with ErrorCode::INVALID_URL.
     [[nodiscard]] coro::Task<std::expected<Response, Error>> exchange(std::string target, const Request& request);
 
-    /// Drop the connection; the next exchange reconnects.
     void close() noexcept;
 
-    [[nodiscard]] const std::string& scheme() const noexcept { return scheme_; }
+    [[nodiscard]] const std::string& scheme() const noexcept { return session_.scheme(); }
 
-    [[nodiscard]] const std::string& host() const noexcept { return host_; }
+    [[nodiscard]] const std::string& host() const noexcept { return session_.host(); }
 
-    [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+    [[nodiscard]] std::uint16_t port() const noexcept { return session_.port(); }
 
 private:
-    /// Delegated to by the public constructor once the origin is parsed, so the
-    /// non-movable Session is built in place with its final origin.
-    PersistentClient(Origin origin, Options options);
+    struct CreateKey {
+        explicit CreateKey() = default;
+    };
 
-    std::string scheme_;
-    std::string host_;
-    std::uint16_t port_{0};
-    Options options_;
+public:
+    PersistentClient(CreateKey, Origin origin, Options options);
+
+private:
     Session session_;
 };
 

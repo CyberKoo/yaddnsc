@@ -13,12 +13,15 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <system_error>
+#include <vector>
 
 #include "coro/task.hpp"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/io_error.h"
+#include "infrastructure/network/transport/multicast.h"
 #include "support/platform/fd.hpp"
 
 namespace net {
@@ -55,6 +58,11 @@ public:
     /// Idempotent; does not block.
     [[nodiscard]] std::expected<void, IoError> open();
 
+    /// Configure multicast options and join the group on this socket. Opens the
+    /// socket on first use; memberships are left automatically before the
+    /// socket closes.
+    [[nodiscard]] std::expected<void, std::error_code> join_multicast(const MulticastOptions& options);
+
     /// Bind to a local address and port; port 0 asks for an ephemeral one.
     /// Idempotent: binding an already-bound socket is a no-op. Does not block.
     [[nodiscard]] std::expected<void, IoError> bind(domain::InetAddress local, std::uint16_t port);
@@ -73,15 +81,13 @@ public:
     /// Does not block.
     [[nodiscard]] std::optional<std::uint16_t> local_port() const noexcept;
 
-    /// Borrowed descriptor. -1 when closed.
-    [[nodiscard]] int native_handle() const noexcept { return fd_.get(); }
-
 private:
     /// Open (and non-block-ify) the socket unless it already exists.
     [[nodiscard]] std::expected<void, IoError> ensure_open();
 
     domain::AddressFamily family_;
     Utils::UniqueFd fd_;
+    std::vector<detail::MulticastMembership> memberships_;
     bool bound_ = false;
 };
 

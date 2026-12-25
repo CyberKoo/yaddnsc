@@ -13,6 +13,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <system_error>
 
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"
@@ -54,6 +55,10 @@ namespace net::detail {
 /// Non-blocking. A failure is CONNECTION_FAILED; the errno is not reported.
 [[nodiscard]] std::expected<void, IoError> set_socket_option(int fd, int level, int option, const void* data,
                                                              std::size_t size) noexcept;
+
+/// setsockopt variant that preserves the OS errno as std::error_code on failure.
+[[nodiscard]] std::expected<void, std::error_code> set_socket_option_ec(int fd, int level, int option, const void* data,
+                                                                        std::size_t size) noexcept;
 
 /// The local port of a bound socket, in host byte order. Does not block.
 [[nodiscard]] std::expected<std::uint16_t, IoError> local_port(int fd) noexcept;

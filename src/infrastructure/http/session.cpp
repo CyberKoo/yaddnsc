@@ -50,19 +50,17 @@ coro::Task<std::expected<Response, Error>> Session::exchange(std::string target,
         }
         const bool reused = stream_ != nullptr && stream_->connected();
 
-        // Built and checked before the connection is touched, so an unusable
-        // request costs no dial.
-        auto wire = build_wire_request(request, scheme_, host_, port_, options_);
-        wire.target = std::move(target);
-        if (auto valid = validate_wire_request(wire); !valid) {
-            co_return std::unexpected(std::move(valid.error()));
+        // Validate request + target and build wire form before touching the connection.
+        auto wire = build_validated_wire_request(request, scheme_, host_, port_, std::move(target), options_);
+        if (!wire) {
+            co_return std::unexpected(std::move(wire.error()));
         }
 
         if (auto ready = co_await ensure_stream(); !ready) {
             co_return std::unexpected(std::move(ready.error()));
         }
 
-        auto raw = co_await exchange_attempt(wire, request.replay_safe, reused);
+        auto raw = co_await exchange_attempt(*wire, request.replay_safe, reused);
         if (!raw) {
             co_return std::unexpected(std::move(raw.error()));
         }
@@ -128,27 +126,27 @@ coro::Task<std::expected<protocol::RawResponse, Error>> Session::exchange_attemp
 }
 
 coro::Task<std::expected<void, Error>> Session::ensure_stream() {
-    if (stream_ != nullptr && !stream_->connected()) {
-        // A dead connection is dropped so the reconnect re-resolves the
-        // hostname instead of redialling the cached address list.
-        drop_connection();
-    }
-    if (stream_ == nullptr) {
-        auto addresses = co_await resolve_host(host_, options_);
-        if (!addresses) {
-            co_return std::unexpected(std::move(addresses.error()));
+    if (stream_ != nullptr && stream_->connected()) {
+        if (auto ready = co_await stream_->ensure_connected(); !ready) {
+            drop_connection();
+            const auto code = ready.error() == net::IoError::TLS_HANDSHAKE_FAILED ? ErrorCode::TLS_HANDSHAKE_FAILED
+                                                                                  : ErrorCode::CONNECT_FAILED;
+            co_return std::unexpected(Error{code, "connection is not ready"});
         }
-        auto stream = co_await connect_stream(scheme_, host_, *addresses, port_, options_);
-        if (!stream) {
-            co_return std::unexpected(std::move(stream.error()));
-        }
-        stream_ = std::move(*stream);
         co_return {};
     }
-    if (auto connected = co_await stream_->ensure_connected(); !connected) {
-        drop_connection();
-        co_return std::unexpected(connect_error(host_));
+    // A dead or absent connection is dropped so every reconnect re-resolves
+    // the hostname and preserves connect_stream()'s TLS/connect error mapping.
+    drop_connection();
+    auto addresses = co_await resolve_host(host_, options_);
+    if (!addresses) {
+        co_return std::unexpected(std::move(addresses.error()));
     }
+    auto stream = co_await connect_stream(scheme_, host_, *addresses, port_, options_);
+    if (!stream) {
+        co_return std::unexpected(std::move(stream.error()));
+    }
+    stream_ = std::move(*stream);
     co_return {};
 }
 

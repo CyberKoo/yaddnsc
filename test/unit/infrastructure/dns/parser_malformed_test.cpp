@@ -282,6 +282,14 @@ TEST(RecordParser, ParseStrings_ValidSrv_IsFormatted) {
     EXPECT_EQ(parsed.records.front(), "1 2 3 t");
 }
 
+TEST(RecordParser, ParseStrings_CnameExceedingRdlen_ThrowsParseError) {
+    // RDLENGTH declares 2 bytes, but the uncompressed label "ab." spans 4 bytes
+    // into trailing packet bytes. format_domain_name must reject crossing RDATA.
+    std::vector<std::uint8_t> rdata{2, 'a', 'b', 0};
+    const auto buf = make_response(static_cast<std::uint16_t>(RecordType::CNAME), rdata, 2);
+    EXPECT_THROW(parse_strings_consume(buf), DnsLookupException);
+}
+
 TEST(RecordParser, ParseStrings_ValidSoa_IsFormatted) {
     std::vector<std::uint8_t> rdata{1, 'a', 0, 1, 'b', 0};
     rdata.resize(26, 0);

@@ -14,7 +14,6 @@
 #include "coro/cancelled.h"
 #include "coro/task.hpp"
 #include "domain/config/ip_source_kind.h"
-#include "domain/config/runtime_config.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
 #include "domain/network/address_family.h"
@@ -43,20 +42,20 @@ namespace {
 IpSourceAdapter::IpSourceAdapter(http::Options http_options) : options_(std::move(http_options)) {}
 
 coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> IpSourceAdapter::resolve(
-    const domain::SubdomainConfig& config) {
+    const app::IpSourceQuery query) {
     try {
-        const auto family = type_to_family(config.type);
-        switch (config.ip_source) {
+        const auto family = type_to_family(query.record_kind);
+        switch (query.source_kind) {
             case domain::IpSource::INTERFACE: {
-                InterfaceIpSource source{config.interface, family};
+                InterfaceIpSource source{std::string(query.interface), family};
                 co_return co_await source.resolve();
             }
             case domain::IpSource::HTTP: {
-                HttpIpSource source{config.ip_source_param, family, config.interface, options_};
+                HttpIpSource source{std::string(query.param), family, std::string(query.interface), options_};
                 co_return co_await source.resolve();
             }
             case domain::IpSource::MDNS: {
-                MdnsIpSource source{config.ip_source_param, config.type, config.interface};
+                MdnsIpSource source{std::string(query.param), query.record_kind, std::string(query.interface)};
                 co_return co_await source.resolve();
             }
         }

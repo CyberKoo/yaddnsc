@@ -23,8 +23,8 @@
 
 #include "infrastructure/network/tls/trust_store.h"
 
-#include "process_test_support.h"
-#include "trust_test_support.h"
+#include "process_test_support.hpp"
+#include "trust_test_support.hpp"
 
 TEST(CertUtilTest, DiscoverCaBundle_EnvVarNotFound) {
     if (ComponentTest::run_in_cold_process(YADDNSC_TEST_BINARY, "CertUtilTest.DiscoverCaBundle_EnvVarNotFound")) {
@@ -158,9 +158,8 @@ TEST(TlsTrustSnapshot, HashSuffixGap_DoesNotIntroduceUnreachableTrustEntries) {
     const std::unique_ptr<X509_STORE, decltype(&X509_STORE_free)> store{X509_STORE_new(), &X509_STORE_free};
     ASSERT_TRUE(store);
     EXPECT_FALSE(net::detail::load_trust_directory(*store, directory.path()));
-    ComponentTest::with_store_objects(store.get(), [](const auto* objects) {
-        EXPECT_EQ(sk_X509_OBJECT_num(objects), 0);
-    });
+    ComponentTest::with_store_objects(store.get(),
+                                      [](const auto* objects) { EXPECT_EQ(sk_X509_OBJECT_num(objects), 0); });
 }
 
 TEST(TlsTrustSnapshot, BadIndexedEntryAlongsideValidRoot_RejectsWholeSnapshot) {
@@ -192,9 +191,8 @@ TEST(TlsTrustSnapshot, MisnamedCertificate_DoesNotExpandTrust) {
     const std::unique_ptr<X509_STORE, decltype(&X509_STORE_free)> store{X509_STORE_new(), &X509_STORE_free};
     ASSERT_TRUE(store);
     EXPECT_FALSE(net::detail::load_trust_directory(*store, directory.path()));
-    ComponentTest::with_store_objects(store.get(), [](const auto* objects) {
-        EXPECT_EQ(sk_X509_OBJECT_num(objects), 0);
-    });
+    ComponentTest::with_store_objects(store.get(),
+                                      [](const auto* objects) { EXPECT_EQ(sk_X509_OBJECT_num(objects), 0); });
 }
 
 TEST(TlsTrustSnapshot, EmptyDirectory_IsRejectedEvenWhenDestinationAlreadyContainsTrust) {

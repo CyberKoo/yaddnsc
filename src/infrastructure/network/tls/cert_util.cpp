@@ -1,4 +1,4 @@
-#include "infrastructure/network/tls/cert_util.h"
+#include "cert_util.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -32,14 +32,10 @@ namespace {
             "/etc/pki/tls/certs/ca-bundle.crt",
             // OpenELEC
             "/etc/pki/tls/cacert.pem",
-            // OpenWRT
+            // OpenWRT / FreeBSD / OpenBSD
             "/etc/ssl/cert.pem",
             // FreeBSD (ca_root_nss package)
             "/usr/local/share/certs/ca-root-nss.crt",
-            // FreeBSD/OpenSSL
-            "/etc/ssl/cert.pem",
-            // OpenBSD
-            "/etc/ssl/cert.pem",
             // NetBSD (pkgsrc)
             "/etc/openssl/certs/ca-certificates.crt",
             // NetBSD/OpenSSL

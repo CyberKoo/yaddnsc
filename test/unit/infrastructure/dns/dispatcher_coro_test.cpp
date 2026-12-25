@@ -38,7 +38,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-using dns::Strategy;
+using Strategy = domain::ResolverStrategy;
 
 /// Build a minimal A-record response for `name`.
 [[nodiscard]] std::vector<std::uint8_t> a_response(const std::string_view name, const std::uint8_t last_octet) {
@@ -281,9 +281,8 @@ TEST(DnsUtil, RcodeClassificationAndFailurePriority) {
     const std::vector order{domain::DnsError::INVALID_QUERY, domain::DnsError::CONFIG, domain::DnsError::PARSE,
                             domain::DnsError::CONNECTION,    domain::DnsError::NODATA, domain::DnsError::NX_DOMAIN};
     for (std::size_t i = 1; i < order.size(); ++i)
-        EXPECT_GT(dns::Util::error_priority(order[i - 1]), dns::Util::error_priority(order[i]));
-    EXPECT_EQ(dns::Util::error_priority(domain::DnsError::RETRY),
-              dns::Util::error_priority(domain::DnsError::CONNECTION));
+        EXPECT_GT(dns::error_priority(order[i - 1]), dns::error_priority(order[i]));
+    EXPECT_EQ(dns::error_priority(domain::DnsError::RETRY), dns::error_priority(domain::DnsError::CONNECTION));
 }
 
 TEST(DnsDispatcher, multiBackendRetriesTransientFailuresAfterAlternatives) {
@@ -801,7 +800,7 @@ TEST(DnsDispatcher, Resolve_InjectedRetryPolicy_IsUsedByPortEntryPoint) {
     auto& backend = fakes.add("unavailable", {error_step(domain::DnsError::CONNECTION, "unavailable")});
     dns::Policy policy;
     policy.max_retries = 0;
-    dns::Dispatcher dispatcher{fakes.take(), dns::Strategy::CONCURRENT, policy};
+    dns::Dispatcher dispatcher{fakes.take(), domain::ResolverStrategy::CONCURRENT, policy};
     const auto result = coro::run(dispatcher.resolve("yaddnsc.test", domain::RecordKind::A));
     ASSERT_FALSE(result);
     EXPECT_EQ(backend.calls(), 1);

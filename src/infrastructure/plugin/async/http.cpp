@@ -73,10 +73,10 @@ struct Command {
 std::shared_ptr<AsyncEventPacket> make_http_event(const std::uint64_t op_id, const http::Response& response) {
     auto packet = std::make_shared<AsyncEventPacket>();
     packet->response.struct_size = static_cast<std::uint32_t>(sizeof(packet->response));
-    packet->response.status_code = static_cast<std::uint32_t>(response.status_);
-    packet->header_storage.reserve(response.headers_.size());
-    packet->headers.reserve(response.headers_.size());
-    for (const auto& [name, value] : response.headers_) {
+    packet->response.status_code = static_cast<std::uint32_t>(response.status());
+    packet->header_storage.reserve(response.headers().size());
+    packet->headers.reserve(response.headers().size());
+    for (const auto& [name, value] : response.headers()) {
         packet->header_storage.emplace_back(name, value);
     }
     for (const auto& [name, value] : packet->header_storage) {

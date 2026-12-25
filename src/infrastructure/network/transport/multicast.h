@@ -9,6 +9,8 @@
 
 namespace net {
 
+class UdpSocket;
+
 /// Owned metadata acquired before socket setup, off-loop when required.
 struct MulticastInterface {
     unsigned int index = 0;
@@ -16,7 +18,7 @@ struct MulticastInterface {
 };
 
 /// Protocol intent; the adapter chooses native option layouts. interface_name
-/// is borrowed only during configure_multicast, never by the membership owner.
+/// is borrowed only during join_multicast, never by the membership owner.
 struct MulticastOptions {
     domain::InetAddress group;
     std::string_view interface_name;
@@ -24,8 +26,10 @@ struct MulticastOptions {
     int hops = 1;
 };
 
-/// Owns a group join, not the descriptor. The fd must outlive the membership.
-/// Destruction leaves the group best-effort. Move-only; loop-thread use.
+namespace detail {
+
+/// Internal RAII multicast group membership owned exclusively by UdpSocket so
+/// the membership always leaves the group before the descriptor closes.
 class MulticastMembership {
 public:
     ~MulticastMembership() noexcept;
@@ -45,11 +49,11 @@ private:
 };
 
 /// Best-effort coexistence, interface binding and hop-limit options, followed
-/// by a required group join. Captures join errno in the returned error. Socket
-/// options do not wait for network I/O; allocation/logging failures may throw.
+/// by a required group join. Captures join errno in the returned error.
 [[nodiscard]] std::expected<MulticastMembership, std::error_code> configure_multicast(int fd,
                                                                                       const MulticastOptions& options);
 
+}  // namespace detail
 }  // namespace net
 
 #endif  // YADDNSC_INFRASTRUCTURE_NETWORK_TRANSPORT_MULTICAST_H

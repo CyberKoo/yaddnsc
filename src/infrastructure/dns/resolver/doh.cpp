@@ -1,13 +1,10 @@
 #include "doh.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
-#include <compare>
 #include <coroutine>  // IWYU pragma: keep — coroutine lowering
 #include <expected>
-#include <map>
-#include <new>
-#include <ratio>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -19,23 +16,21 @@
 #include <yaddnsc/util/string_util.hpp>
 
 #include "domain/error/dns_error.h"
-#include "infrastructure/dns/codec/dns_packet_exception.h"
-#include "infrastructure/dns/codec/framing.h"
-#include "infrastructure/dns/codec/query_util.h"
+#include "infrastructure/dns/codec/framing.hpp"
+#include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/dns/codec/validator.h"
 #include "infrastructure/dns/resolver/query_budget.hpp"
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/persistent_client.h"
 #include "infrastructure/http/types.h"
-#include "infrastructure/http/wire_request.h"
 #include "infrastructure/network/transport/options.h"
 #include "support/fmt.hpp"
 #include "support/uri/uri.h"
 
 namespace dns {
 namespace {
-constexpr unsigned char ALPN_HTTP_1_1[] = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
+constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
 
 [[nodiscard]] domain::DnsErrorInfo map_http_error(const http::Error& error) {
     switch (error.code) {
@@ -57,15 +52,13 @@ constexpr unsigned char ALPN_HTTP_1_1[] = {8, 'h', 't', 't', 'p', '/', '1', '.',
 }  // namespace
 
 DohResolver::DohResolver(const Uri& endpoint, http::Options options, Policy policy)
-    : target_(http::make_target(endpoint)), policy_(policy) {
-    options.tls.alpn_proto = ALPN_HTTP_1_1;
-    // Local safety policy: only query the configured URI; reject all redirects.
+    : target_(endpoint.target()), policy_(policy) {
+    options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
     options.follow_redirects = false;
     options.limits.max_body_bytes = std::min(options.limits.max_body_bytes, MAX_RESPONSE_SIZE);
     if (options.connect_timeout.count() <= 0 || options.connect_timeout > policy_.connect_budget) {
         options.connect_timeout = policy_.connect_budget;
     }
-    // Admission waits on our own mutex, before the backend attempt starts.
     options.queue_timeout = std::chrono::milliseconds::zero();
     client_ = std::make_unique<http::PersistentClient>(endpoint.get_origin(), std::move(options));
 }
@@ -80,66 +73,48 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohRe
 
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohResolver::query_once(
     std::string host, const domain::RecordKind kind) {
-    try {
-        // RFC 8484 §4.1: Message ID SHOULD be 0 to maximize HTTP cacheability.
-        const auto query_bytes = dns::build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
-        http::Request request;
-        request.method = http::Method::POST;
-        request.replay_safe = true;  // DNS queries are read-only, including their HTTP POST encoding.
-        request.content_type = "application/dns-message";
-        request.headers.emplace("Accept", "application/dns-message");
-        request.set_body(query_bytes);
-
-        // Only a lost reused connection may be repaired/replayed here, once
-        // within this attempt's remaining budget. Dispatcher owns whole-query retries.
-        auto response = co_await client_->exchange(target_, request);
-        if (!response)
-            co_return std::unexpected(map_http_error(response.error()));
-        if (response->status_ < 200 || response->status_ >= 300) {
-            co_return std::unexpected(domain::DnsErrorInfo{
-                response->status_ >= 500 || response->status_ == 429 ? domain::DnsError::RETRY
-                                                                     : domain::DnsError::SERVER_REFUSED,
-                fmt::format("DoH endpoint returned HTTP status {}", response->status_)});
-        }
-        std::string_view content_type;
-        for (const auto& [name, value] : response->headers_) {
-            if (yaddnsc::util::iequals(name, "content-type")) {
-                content_type = value;
-                break;
-            }
-        }
-        const auto media_type = yaddnsc::util::trim(content_type.substr(0, content_type.find(';')));
-        if (!yaddnsc::util::iequals(media_type, "application/dns-message")) {
-            // RFC 8484 §5.4: the endpoint answered, but not with DNS. Report
-            // what it actually sent — a captive portal's text/html or an
-            // absent header is the whole diagnosis.
-            co_return std::unexpected(
-                domain::DnsErrorInfo{domain::DnsError::PARSE,
-                                     fmt::format(R"(DoH endpoint returned a missing or unexpected Content-Type: "{}")",
-                                                 content_type.empty() ? "<missing>" : content_type)});
-        }
-        const auto octets = response->bytes();
-        std::vector<std::uint8_t> body(octets.begin(), octets.end());
-        if (auto valid = Validator::validate_response(query_bytes, body); !valid) {
-            co_return std::unexpected(std::move(valid.error()));
-        }
-        if (detail::is_truncated(body)) {
-            co_return std::unexpected(
-                domain::DnsErrorInfo{domain::DnsError::PARSE, "DoH endpoint returned a truncated (TC) answer"});
-        }
-        SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), body.size(), host);
-        co_return body;
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const DnsPacketException& error) {
-        co_return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,
-                                 fmt::format(R"(Failed to build a DNS query for "{}": {})", host, error.what())});
+    // RFC 8484 §4.1: Message ID SHOULD be 0 to maximize HTTP cacheability.
+    auto query_bytes = dns::try_build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
+    if (!query_bytes) {
+        co_return std::unexpected(std::move(query_bytes.error()));
     }
+    http::Request request;
+    request.method = http::Method::POST;
+    request.replay_safe = true;
+    request.content_type = "application/dns-message";
+    request.headers.emplace("Accept", "application/dns-message");
+    request.set_body(*query_bytes);
+
+    auto response = co_await client_->exchange(target_, request);
+    if (!response) {
+        co_return std::unexpected(map_http_error(response.error()));
+    }
+    if (response->status() < 200 || response->status() >= 300) {
+        co_return std::unexpected(domain::DnsErrorInfo{
+            response->status() >= 500 || response->status() == 429 ? domain::DnsError::RETRY
+                                                                   : domain::DnsError::SERVER_REFUSED,
+            fmt::format("DoH endpoint returned HTTP status {}", response->status())});
+    }
+    const std::string_view content_type = response->first_header("content-type").value_or(std::string_view{});
+    const auto media_type = yaddnsc::util::trim(content_type.substr(0, content_type.find(';')));
+    if (!yaddnsc::util::iequals(media_type, "application/dns-message")) {
+        co_return std::unexpected(domain::DnsErrorInfo{
+            domain::DnsError::PARSE, fmt::format(R"(DoH endpoint returned a missing or unexpected Content-Type: "{}")",
+                                                 content_type.empty() ? "<missing>" : content_type)});
+    }
+    const auto octets = response->bytes();
+    std::vector<std::uint8_t> body(octets.begin(), octets.end());
+    if (auto valid = Validator::validate_complete_response(*query_bytes, body, "DoH endpoint"); !valid) {
+        co_return std::unexpected(std::move(valid.error()));
+    }
+    SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), body.size(), host);
+    co_return body;
 }
 
 void DohResolver::close() noexcept {
-    if (client_ != nullptr)
+    if (client_ != nullptr) {
         client_->close();
+    }
 }
+
 }  // namespace dns

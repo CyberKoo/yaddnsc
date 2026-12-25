@@ -2,29 +2,37 @@
 #define YADDNSC_APPLICATION_PORTS_IP_SOURCE_H
 
 #include <expected>
+#include <string_view>
 #include <vector>
 
 #include "coro/task.hpp"
+#include "domain/config/ip_source_kind.h"
+#include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
 #include "domain/network/address_policy.h"
 
-namespace domain {
-struct SubdomainConfig;
-}
-
 namespace app {
+
+/// Narrow IP-source query slice: carries only the source-selection fields
+/// needed to obtain local address candidates (never driver credentials).
+struct IpSourceQuery {
+    domain::RecordKind record_kind{};
+    domain::IpSource source_kind{domain::IpSource::INTERFACE};
+    std::string_view interface{};
+    std::string_view param{};
+};
 
 /// Obtain local address candidates for a subdomain.
 ///
 /// Failure: IpSourceError values; cancellation propagates as `coro::Cancelled`.
-/// An empty candidate list is a success. The port and borrowed configuration
-/// must outlive the task. Thread safety: loop-thread only.
+/// An empty candidate list is a success. The port and borrowed query backing
+/// storage must outlive the task. Thread safety: loop-thread only.
 class IpSourcePort {
 public:
     virtual ~IpSourcePort() = default;
 
     [[nodiscard]] virtual coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>>
-    resolve(const domain::SubdomainConfig& config) = 0;
+    resolve(IpSourceQuery query) = 0;
 };
 
 }  // namespace app

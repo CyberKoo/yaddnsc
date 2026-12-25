@@ -55,7 +55,11 @@ constexpr int CLOSED_FD = -1;
 
 /// The interface that owns 127.0.0.1 — "lo" on Linux, "lo0" on the BSDs.
 [[nodiscard]] std::string loopback_interface() {
-    for (const auto& entry : ipsource::get_all()) {
+    const auto all = ipsource::get_all();
+    if (!all) {
+        return {};
+    }
+    for (const auto& entry : *all) {
         const bool owns_loopback = std::ranges::any_of(entry.addresses, [](const domain::InetAddress& address) {
             const auto* v4 = address.as_v4();
             return v4 != nullptr && v4->to_string() == "127.0.0.1";

@@ -7,7 +7,7 @@
 namespace Config::Diagnostic {
 namespace {
 /// Whether the code means the text itself is not well-formed JSON.
-[[nodiscard]] bool is_syntax_error(ErrorKind code) {
+[[nodiscard]] bool is_syntax_error(ErrorKind code) noexcept {
     switch (code) {
         case ErrorKind::EXPECTED_COMMA:
         case ErrorKind::EXPECTED_COLON:
@@ -29,19 +29,55 @@ namespace {
            code == ErrorKind::FILE_EXTENSION;
 }
 
-enum class Route {
-    FILE,
-    EMPTY,
-    END,
-    MISSING_VALUE,
-    UNEXPECTED_TOKEN,
-    CONTAINER_BOUNDARY,
-    FALLBACK,
-    MEMBER_NAMES,
-    EXPECTATION
-};
+void use_code_fallback(Diagnosis& diagnosis) {
+    const auto& site = diagnosis.site;
+    const auto code = diagnosis.failure.kind;
+    diagnosis.framing = Framing::INVALID_JSON;
+    if (code == ErrorKind::EXPECTED_COLON && site.at_key) {
+        diagnosis.reason = Reason::MISSING_COLON;
+    } else if (code == ErrorKind::EXPECTED_QUOTE && site.at_key) {
+        diagnosis.reason = Reason::QUOTED_KEY;
+    } else if (site.malformed_string) {
+        diagnosis.reason = Reason::MALFORMED_STRING;
+    } else if (site.malformed_scalar) {
+        diagnosis.reason = Reason::MALFORMED_SCALAR;
+    } else {
+        diagnosis.reason = Reason::CODE;
+        diagnosis.framing = is_syntax_error(code) ? Framing::INVALID_JSON : Framing::READ_FAILURE;
+        diagnosis.append_location = !diagnosis.path.empty();
+    }
+}
 
-[[nodiscard]] Route classify(const ParseFailure& failure, const Site& site, InputFacts input) {
+[[nodiscard]] bool use_expectation(Diagnosis& diagnosis, const Expectation& expectation) {
+    const auto& site = diagnosis.site;
+
+    auto expected = expectation;
+    if (diagnosis.failure.kind != ErrorKind::ENUM && site.kind == expected.type) {
+        expected.values.clear();
+    }
+    if (expected.type == JsonKind::STRING && !expected.values.empty()) {
+        diagnosis.reason = Reason::EXPECTED_CONSTANT;
+        diagnosis.show_actual_kind = site.kind != JsonKind::STRING;
+    } else {
+        const bool same =
+            site.kind == expected.type || (expected.type == JsonKind::INTEGER && site.kind == JsonKind::NUMBER);
+        if (expected.type == JsonKind::NONE || same || (site.kind == JsonKind::NULL_VALUE && expected.nullable)) {
+            return false;
+        }
+        diagnosis.reason = Reason::EXPECTED_TYPE;
+        diagnosis.show_actual_kind = true;
+    }
+    diagnosis.expected = std::move(expected);
+    return true;
+}
+
+}  // namespace
+
+bool needs_location(const ParseFailure& failure, InputFacts input) noexcept {
+    return !is_file_error(failure.kind) && !input.empty;
+}
+
+Route classify_route(const ParseFailure& failure, const Site& site, InputFacts input) noexcept {
     const auto code = failure.kind;
     if (is_file_error(code)) {
         return Route::FILE;
@@ -88,56 +124,8 @@ enum class Route {
     return Route::EXPECTATION;
 }
 
-void use_code_fallback(Diagnosis& diagnosis) {
-    const auto& site = diagnosis.site;
-    const auto code = diagnosis.failure.kind;
-    diagnosis.framing = Framing::INVALID_JSON;
-    if (code == ErrorKind::EXPECTED_COLON && site.at_key) {
-        diagnosis.reason = Reason::MISSING_COLON;
-    } else if (code == ErrorKind::EXPECTED_QUOTE && site.at_key) {
-        diagnosis.reason = Reason::QUOTED_KEY;
-    } else if (site.malformed_string) {
-        diagnosis.reason = Reason::MALFORMED_STRING;
-    } else if (site.malformed_scalar) {
-        diagnosis.reason = Reason::MALFORMED_SCALAR;
-    } else {
-        diagnosis.reason = Reason::CODE;
-        diagnosis.framing = is_syntax_error(code) ? Framing::INVALID_JSON : Framing::READ_FAILURE;
-        diagnosis.append_location = !site.path.empty();
-    }
-}
-
-[[nodiscard]] bool use_expectation(Diagnosis& diagnosis, const Expectation& expectation) {
-    const auto& site = diagnosis.site;
-
-    auto expected = expectation;
-    if (diagnosis.failure.kind != ErrorKind::ENUM && site.kind == expected.type) {
-        expected.values.clear();
-    }
-    if (expected.type == JsonKind::STRING && !expected.values.empty()) {
-        diagnosis.reason = Reason::EXPECTED_CONSTANT;
-        diagnosis.show_actual_kind = site.kind != JsonKind::STRING;
-    } else {
-        const bool same =
-            site.kind == expected.type || (expected.type == JsonKind::INTEGER && site.kind == JsonKind::NUMBER);
-        if (expected.type == JsonKind::NONE || same || (site.kind == JsonKind::NULL_VALUE && expected.nullable)) {
-            return false;
-        }
-        diagnosis.reason = Reason::EXPECTED_TYPE;
-        diagnosis.show_actual_kind = true;
-    }
-    diagnosis.expected = std::move(expected);
-    return true;
-}
-
-}  // namespace
-
-bool needs_location(const ParseFailure& failure, InputFacts input) noexcept {
-    return !is_file_error(failure.kind) && !input.empty;
-}
-
-SchemaNeed schema_need(const ParseFailure& failure, const Site& site, InputFacts input) {
-    switch (classify(failure, site, input)) {
+SchemaNeed schema_need(const Route route) noexcept {
+    switch (route) {
         case Route::MEMBER_NAMES:
             return SchemaNeed::MEMBER_NAMES;
         case Route::EXPECTATION:
@@ -147,11 +135,19 @@ SchemaNeed schema_need(const ParseFailure& failure, const Site& site, InputFacts
     }
 }
 
-Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input, const SchemaFacts& schema) {
+SchemaNeed schema_need(const ParseFailure& failure, const Site& site, InputFacts input) noexcept {
+    return schema_need(classify_route(failure, site, input));
+}
+
+Diagnosis decide_for_route(const ParseFailure& failure, const Site& site, const Route route,
+                           const SchemaFacts& schema) {
     Diagnosis diagnosis;
     diagnosis.site = site;
+    diagnosis.path = site.path;
+    diagnosis.line = site.line;
+    diagnosis.column = site.column;
     diagnosis.failure = failure;
-    switch (classify(failure, site, input)) {
+    switch (route) {
         case Route::FILE:
             diagnosis.show_position = false;
             break;
@@ -164,24 +160,24 @@ Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input
         case Route::MISSING_VALUE:
             diagnosis.reason = Reason::MISSING_VALUE;
             diagnosis.framing = Framing::INVALID_JSON;
-            diagnosis.site.path = site.missing_value.path;
-            diagnosis.site.line = site.missing_value.line;
-            diagnosis.site.column = site.missing_value.column;
-            diagnosis.append_location = !diagnosis.site.path.empty();
+            diagnosis.path = site.missing_value.path;
+            diagnosis.line = site.missing_value.line;
+            diagnosis.column = site.missing_value.column;
+            diagnosis.append_location = !diagnosis.path.empty();
             break;
         case Route::UNEXPECTED_TOKEN:
             diagnosis.reason = Reason::UNEXPECTED_TOKEN;
             diagnosis.framing = Framing::INVALID_JSON;
-            diagnosis.append_location = !diagnosis.site.path.empty();
+            diagnosis.append_location = !diagnosis.path.empty();
             break;
         case Route::CONTAINER_BOUNDARY:
             diagnosis.reason = site.after_value.kind == JsonKind::ARRAY ? Reason::ARRAY_SEPARATOR_OR_CLOSE
                                                                         : Reason::OBJECT_SEPARATOR_OR_CLOSE;
             diagnosis.framing = Framing::INVALID_JSON;
-            diagnosis.site.path = site.after_value.path;
-            diagnosis.site.line = site.after_value.line;
-            diagnosis.site.column = site.after_value.column;
-            diagnosis.append_location = !diagnosis.site.path.empty();
+            diagnosis.path = site.after_value.path;
+            diagnosis.line = site.after_value.line;
+            diagnosis.column = site.after_value.column;
+            diagnosis.append_location = !diagnosis.path.empty();
             break;
         case Route::FALLBACK:
             use_code_fallback(diagnosis);
@@ -198,6 +194,10 @@ Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input
             break;
     }
     return diagnosis;
+}
+
+Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input, const SchemaFacts& schema) {
+    return decide_for_route(failure, site, classify_route(failure, site, input), schema);
 }
 
 }  // namespace Config::Diagnostic

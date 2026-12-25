@@ -13,22 +13,17 @@
 #include <string>
 #include <vector>
 
-#include <openssl/types.h>
-
 #include "coro/async_mutex.hpp"
-#include "coro/notification.hpp"
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"
+#include "infrastructure/network/quic/io_pump.h"
+#include "infrastructure/network/tls/ssl_handle.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/quic_connection.h"
 #include "support/platform/fd.hpp"
 
 #include "config_cmake.h"
-
-namespace coro {
-class CancelScope;
-}  // namespace coro
 
 namespace net {
 
@@ -45,12 +40,6 @@ class QuicContext;
 /// streams on one connection.
 class OpenSslQuicConnection final : public QuicConnection {
 public:
-    /// @param address       Resolved peer IP address.
-    /// @param port          Peer UDP port.
-    /// @param context       Pre-built QUIC trust context; null fails closed.
-    /// @param options       Outbound interface binding.
-    /// @param tls_options   SNI / ALPN policy (ALPN is required by QUIC).
-    /// @param app_errors    Outbound QUIC application error codes for graceful close and stream cancel.
     OpenSslQuicConnection(domain::InetAddress address, std::uint16_t port, std::shared_ptr<const QuicContext> context,
                           ConnectOptions options = {}, TlsOptions tls_options = {}, QuicAppErrorCodes app_errors = {});
 
@@ -73,27 +62,19 @@ public:
 private:
     enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, CLOSING, FAILED };
 
-    struct SslDeleter {
-        void operator()(SSL* ssl) const noexcept;
-    };
-
-    using SslPtr = std::unique_ptr<SSL, SslDeleter>;
-
     [[nodiscard]] std::expected<void, IoError> open_and_prepare();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_for_io();
-    [[nodiscard]] coro::Task<std::expected<void, IoError>> pump_io();
-    [[nodiscard]] std::expected<SslPtr, QuicStreamError> open_stream();
-    [[nodiscard]] coro::Task<std::expected<void, QuicStreamError>> write_request(SSL* stream,
+    [[nodiscard]] std::expected<detail::SslPtr, QuicStreamError> open_stream();
+    [[nodiscard]] coro::Task<std::expected<void, QuicStreamError>> write_request(ssl_st* stream,
                                                                                  std::span<const std::uint8_t> request);
     [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> read_response(
-        SSL* stream, std::size_t max_response_bytes);
-    [[nodiscard]] QuicStreamError handle_write_failure(SSL* stream);
+        ssl_st* stream, std::size_t max_response_bytes);
+    [[nodiscard]] QuicStreamError handle_write_failure(ssl_st* stream);
     [[nodiscard]] QuicStreamError connection_failed_error() const noexcept;
+    [[nodiscard]] static bool is_connection_usable(const void* context) noexcept;
     void drive_events() noexcept;
-    void wake_all_io() noexcept;
-    void notify_all_waiters() noexcept;
-    void finish_stream() noexcept;
+    void finish_operation() noexcept;
     void teardown_now() noexcept;
     void fail_connection() noexcept;
     [[nodiscard]] std::string peer_label() const;
@@ -103,17 +84,15 @@ private:
     ConnectOptions connect_options_;
     TlsOptions tls_options_;
     QuicAppErrorCodes app_errors_;
-    std::vector<unsigned char> alpn_proto_;
     std::shared_ptr<const QuicContext> context_;
-    // Declaration order matters: conn_ borrows fd_, so conn_ must be destroyed first.
+    // Declaration order guarantees reverse destruction: io_pump_ unregisters
+    // poll before conn_ frees SSL, which precedes closing the borrowed fd_.
     Utils::UniqueFd fd_;
-    SslPtr conn_;
+    detail::SslPtr conn_;
     ConnectionState state_{ConnectionState::CLOSED};
     coro::AsyncMutex connect_mutex_;
-    std::size_t active_streams_{0};
-    bool io_pump_active_{false};
-    coro::CancelScope* pump_scope_{nullptr};
-    std::vector<coro::Notification*> io_waiters_;
+    std::size_t active_ops_{0};
+    quic::IoPump io_pump_;
 };
 
 #endif  // YADDNSC_HAS_DOQ

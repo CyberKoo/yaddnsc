@@ -1,5 +1,6 @@
 #include "assembly.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <expected>
@@ -17,11 +18,15 @@
 #include "domain/error/error.h"
 #include "infrastructure/config/config.h"
 #include "infrastructure/config/config_exception.h"
+#include "infrastructure/config/loader.h"
 #include "infrastructure/config/normalizer.h"
 #include "infrastructure/config/static_validator.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
 #include "infrastructure/dns/resolver/factory.h"
+#if YADDNSC_HAS_DOQ
+#include "infrastructure/network/quic/context.h"
+#endif
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/plugin/driver_loader.h"
@@ -109,11 +114,25 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 
 [[nodiscard]] std::unique_ptr<dns::Dispatcher> make_dispatcher(
     const domain::ResolverSettings& resolver, const std::shared_ptr<const net::TlsContext>& tls_context) {
-    try {
-        return dns::make_dispatcher(resolver, resolver.bootstrap_servers, tls_context, DNS_POLICY);
-    } catch (const std::invalid_argument& error) {
-        throw ConfigException(error.what());
+    dns::DispatcherDependencies deps;
+    deps.tls_context = tls_context;
+    deps.user_agent = YADDNSC::get_full_version();
+#if YADDNSC_HAS_DOQ
+    if (tls_context != nullptr && std::ranges::any_of(resolver.servers, [](const domain::DnsServer& server) {
+            return server.address.starts_with("quic://");
+        })) {
+        if (auto quic_ctx = net::QuicContext::create_from(*tls_context)) {
+            deps.quic_context = std::move(*quic_ctx);
+        } else {
+            SPDLOG_WARN("Failed to initialize QUIC trust context; DoQ targets will fail to connect");
+        }
     }
+#endif
+    auto dispatcher = dns::make_dispatcher(resolver, resolver.bootstrap_servers, deps, DNS_POLICY);
+    if (!dispatcher) {
+        throw ConfigException(dispatcher.error());
+    }
+    return std::move(*dispatcher);
 }
 
 [[nodiscard]] std::unique_ptr<coro::Loop> make_traced_loop() {
@@ -150,7 +169,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 /// Load exactly one validated runtime configuration for a composition path.
 /// No runtime dependency may re-normalize the raw DTO afterwards.
 [[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& config_path) {
-    auto config = Config::validate_and_normalize(Config::load_config(config_path));
+    auto config = Config::load_and_validate_runtime_config(config_path);
     if (!config.has_value()) {
         throw ConfigException(format_config_errors(config.error()));
     }

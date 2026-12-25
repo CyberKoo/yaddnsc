@@ -2,8 +2,9 @@
 #define YADDNSC_DOMAIN_UPDATE_UPDATE_DECISION_H
 
 #include <optional>
+#include <span>
 #include <string>
-#include <vector>
+#include <string_view>
 
 /// UpdateDecision — pure decision over already-fetched inputs for one update
 /// cycle.
@@ -33,8 +34,8 @@ enum class UpdateDecision {
 ///                         arrives as an empty list (mapped by the workflow).
 /// @param local_address    The address to publish, if any was resolved.
 /// @param force_update     Skip the comparison and update unconditionally.
-[[nodiscard]] UpdateDecision decide_update(const std::vector<std::string>& current_records,
-                                           const std::optional<std::string>& local_address, bool force_update) noexcept;
+[[nodiscard]] UpdateDecision decide_update(std::span<const std::string> current_records,
+                                           std::optional<std::string_view> local_address, bool force_update) noexcept;
 
 }  // namespace domain
 

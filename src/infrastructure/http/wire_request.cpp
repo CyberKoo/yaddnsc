@@ -16,7 +16,7 @@
 #include <yaddnsc/util/string_util.hpp>
 
 #include "infrastructure/http/protocol/field_chars.hpp"
-#include "infrastructure/http/protocol/field_names.hpp"
+#include "infrastructure/http/protocol/field_names.h"
 #include "infrastructure/http/types.h"
 #include "support/fmt.hpp"
 #include "support/uri/uri.h"
@@ -88,6 +88,10 @@ std::uint16_t default_port(const std::string_view scheme) noexcept {
     return scheme == "https" ? 443 : 80;
 }
 
+std::uint16_t effective_port(const Uri& uri) noexcept {
+    return static_cast<std::uint16_t>(uri.get_port() > 0 ? uri.get_port() : default_port(uri.get_schema()));
+}
+
 std::string make_host_header(const std::string_view scheme, const std::string_view host, const std::uint16_t port) {
     const bool is_ipv6 = host.find(':') != std::string_view::npos;
     auto bracketed = is_ipv6 ? fmt::format("[{}]", host) : std::string(host);
@@ -98,15 +102,7 @@ std::string make_host_header(const std::string_view scheme, const std::string_vi
 }
 
 std::string make_target(const Uri& uri) {
-    auto target = std::string(uri.get_path());
-    if (target.empty()) {
-        target = "/";
-    }
-    if (const auto query = uri.get_query_string(); uri.has_query()) {
-        target += '?';
-        target += query;
-    }
-    return target;
+    return uri.target();
 }
 
 std::expected<void, Error> validate_request(const Request& request) {
@@ -114,10 +110,11 @@ std::expected<void, Error> validate_request(const Request& request) {
         if (!protocol::is_token(name) || !protocol::is_field_value(value)) {
             return std::unexpected(Error{ErrorCode::INVALID_REQUEST, "invalid HTTP request header"});
         }
-        if (yaddnsc::util::iequals(name, "upgrade")) {
+        if (yaddnsc::util::iequals(name, protocol::field::UPGRADE)) {
             return std::unexpected(Error{ErrorCode::UNSUPPORTED_PROTOCOL, "HTTP protocol upgrade is not supported"});
         }
-        if (yaddnsc::util::iequals(name, "transfer-encoding") || yaddnsc::util::iequals(name, "trailer")) {
+        if (yaddnsc::util::iequals(name, protocol::field::TRANSFER_ENCODING) ||
+            yaddnsc::util::iequals(name, protocol::field::TRAILER)) {
             return std::unexpected(
                 Error{ErrorCode::INVALID_REQUEST, "request transfer coding and trailers are not supported"});
         }
@@ -187,8 +184,8 @@ bool closes_connection(const Options& options) noexcept {
 }
 
 protocol::WireRequest build_wire_request(const Request& request, const std::string_view scheme,
-                                         const std::string_view host, const std::uint16_t port,
-                                         const Options& options) {
+                                         const std::string_view host, const std::uint16_t port, const Options& options,
+                                         const bool force_close) {
     protocol::WireRequest wire{
         .method = request.method,
         .version = options.version,
@@ -202,10 +199,11 @@ protocol::WireRequest build_wire_request(const Request& request, const std::stri
         }
     }
 
+    const bool close_conn = force_close || closes_connection(options);
     wire.headers.emplace("Host", make_host_header(scheme, host, port));
     if (options.version == HttpVersion::V1_0) {
-        wire.headers.emplace("Connection", closes_connection(options) ? "close" : "keep-alive");
-    } else if (closes_connection(options)) {
+        wire.headers.emplace("Connection", close_conn ? "close" : "keep-alive");
+    } else if (close_conn) {
         wire.headers.emplace("Connection", "close");
     }
     if (!options.user_agent.empty()) {
@@ -216,6 +214,20 @@ protocol::WireRequest build_wire_request(const Request& request, const std::stri
         if (!request.content_type.empty()) {
             wire.headers.emplace("Content-Type", request.content_type);
         }
+    }
+    return wire;
+}
+
+std::expected<protocol::WireRequest, Error> build_validated_wire_request(
+    const Request& request, const std::string_view scheme, const std::string_view host, const std::uint16_t port,
+    std::string target, const Options& options, const bool force_close) {
+    if (auto valid = validate_request(request); !valid) {
+        return std::unexpected(std::move(valid.error()));
+    }
+    auto wire = build_wire_request(request, scheme, host, port, options, force_close);
+    wire.target = std::move(target);
+    if (auto valid = validate_wire_request(wire); !valid) {
+        return std::unexpected(std::move(valid.error()));
     }
     return wire;
 }

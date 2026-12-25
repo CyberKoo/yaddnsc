@@ -487,7 +487,7 @@ TEST(NetCoroDns, doh_enforcesResponseSemantics) {
     resolvers.push_back(std::make_unique<dns::DohResolver>(
         *Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options));
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(loopback_v4(), CLASSIC_PORT));
-    dns::Dispatcher dispatcher{std::move(resolvers), dns::Strategy::FALLBACK};
+    dns::Dispatcher dispatcher{std::move(resolvers), domain::ResolverStrategy::FALLBACK};
     const auto fallback = run_task(dispatcher.resolve("doh-malformed.yaddnsc.test", domain::RecordKind::A));
     ASSERT_TRUE(fallback.has_value()) << fallback.error().message;
     EXPECT_EQ(*fallback, (std::vector<std::string>{"198.51.100.1"}));
@@ -611,7 +611,7 @@ TEST(NetCoroDns, dispatcher_concurrentRaceAgainstRealBackends) {
     std::vector<std::unique_ptr<dns::Resolver>> resolvers;
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(loopback_v4(), 1));
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(loopback_v4(), CLASSIC_PORT));
-    dns::Dispatcher dispatcher{std::move(resolvers), dns::Strategy::CONCURRENT};
+    dns::Dispatcher dispatcher{std::move(resolvers), domain::ResolverStrategy::CONCURRENT};
 
     const auto result = run_task([&]() -> coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> {
         co_return co_await dispatcher.resolve("yaddnsc.test", domain::RecordKind::A);

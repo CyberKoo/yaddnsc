@@ -33,6 +33,7 @@
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
 #include "infrastructure/config/config.h"
+#include "infrastructure/config/loader.h"
 #include "support/fmt.hpp"
 
 #include "min_update_interval.h"

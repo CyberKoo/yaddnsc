@@ -92,13 +92,17 @@ public:
 private:
     struct InFlightGuard;
 
+    struct AcquiredConnection {
+        std::shared_ptr<net::QuicConnection> connection;
+        std::uint64_t epoch{0};
+        bool reused{false};
+    };
+
     [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
         std::string host, domain::RecordKind kind);
     void drop_connection() noexcept;
 
-    [[nodiscard]] coro::Task<
-        std::expected<std::pair<std::shared_ptr<net::QuicConnection>, std::uint64_t>, domain::DnsErrorInfo>>
-    ensure_connection();
+    [[nodiscard]] coro::Task<std::expected<AcquiredConnection, domain::DnsErrorInfo>> ensure_connection();
 
     std::string host_;
     std::uint16_t port_{853};

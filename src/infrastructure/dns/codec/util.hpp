@@ -49,25 +49,6 @@ namespace dns::Util {
                                         prefix + " returned RCODE " + std::to_string(std::to_underlying(rcode))};
     }
 }
-
-/// An incomplete/failed view must not be reported as a definitive negative.
-/// Among negative answers, NODATA is stronger evidence of existence than NXDOMAIN.
-[[nodiscard]] constexpr int error_priority(domain::DnsError code) noexcept {
-    switch (code) {
-        case domain::DnsError::INVALID_QUERY:
-            return 6;
-        case domain::DnsError::CONFIG:
-            return 5;
-        case domain::DnsError::PARSE:
-            return 4;
-        case domain::DnsError::NODATA:
-            return 2;
-        case domain::DnsError::NX_DOMAIN:
-            return 1;
-        default:
-            return 3;
-    }
-}
 }  // namespace dns::Util
 
 #endif  // YADDNSC_INFRASTRUCTURE_DNS_CODEC_UTIL_HPP

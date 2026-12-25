@@ -26,7 +26,7 @@
 #include "infrastructure/config/config_exception.h"
 #include "infrastructure/dns/resolver/resolver_adapter.h"
 #include "infrastructure/ip_source/source/adapter.h"
-#include "infrastructure/ip_source/system/system_network_interfaces.h"
+#include "infrastructure/ip_source/source/system_network_interfaces.h"
 #include "infrastructure/logging/async_logging.h"
 #include "infrastructure/logging/spdlog_logger.h"
 #include "infrastructure/plugin/driver_gateway.h"
@@ -56,7 +56,7 @@ int execute(const app::DaemonRequest& request, const coro::StopSignals& signals)
         }
 
         const SpdlogLogger logger;
-        const SystemNetworkInterfaces interfaces;
+        const ipsource::SystemNetworkInterfaces interfaces;
         const auto runtime = std::make_shared<const domain::RuntimeConfig>(std::move(runtime_config));
         auto driver_catalog = Composition::internal::load_catalog(*runtime);
         if (signals.requested()) {

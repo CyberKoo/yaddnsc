@@ -190,7 +190,11 @@ public:
 
 /// The interface that owns 127.0.0.1 — "lo" on Linux, "lo0" on the BSDs.
 [[nodiscard]] std::string loopback_interface() {
-    for (const auto& entry : ipsource::get_all()) {
+    const auto all = ipsource::get_all();
+    if (!all) {
+        return {};
+    }
+    for (const auto& entry : *all) {
         const bool owns_loopback = std::ranges::any_of(entry.addresses, [](const domain::InetAddress& address) {
             const auto* v4 = address.as_v4();
             return v4 != nullptr && v4->to_string() == "127.0.0.1";
@@ -226,12 +230,12 @@ public:
     return coro::run(source.resolve());
 }
 
-[[nodiscard]] domain::SubdomainConfig interface_config(const domain::RecordKind type, std::string interface) {
-    domain::SubdomainConfig config;
-    config.type = type;
-    config.ip_source = domain::IpSource::INTERFACE;
-    config.interface = std::move(interface);
-    return config;
+[[nodiscard]] app::IpSourceQuery interface_query(const domain::RecordKind type, std::string_view interface) noexcept {
+    return app::IpSourceQuery{
+        .record_kind = type,
+        .source_kind = domain::IpSource::INTERFACE,
+        .interface = interface,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +243,7 @@ public:
 // ---------------------------------------------------------------------------
 
 TEST(IpSourceInterface, AbsentInterfaceIsUnavailableAndNamesTheInterface) {
-    if (ipsource::get_addresses(std::string{ABSENT_INTERFACE}).has_value()) {
+    if (const auto probed = ipsource::get_addresses(ABSENT_INTERFACE); probed && probed->has_value()) {
         GTEST_SKIP() << "the probe interface name is in use";
     }
 
@@ -252,32 +256,34 @@ TEST(IpSourceInterface, AbsentInterfaceIsUnavailableAndNamesTheInterface) {
 
 TEST(IpSourceInterface, UnspecifiedFamilyKeepsEveryAddressOfTheInterface) {
     const std::string loopback = loopback_interface();
-    const auto known = ipsource::get_addresses(loopback);
-    if (loopback.empty() || !known.has_value()) {
+    const auto queried = ipsource::get_addresses(loopback);
+    if (loopback.empty() || !queried || !queried->has_value()) {
         GTEST_SKIP() << "no interface owns 127.0.0.1";
     }
+    const auto& known = **queried;
 
     const ipsource::Result result = resolve_interface(loopback, domain::AddressFamily::UNSPECIFIED);
 
     ASSERT_TRUE(result.has_value());
     // No filtering at all: the whole snapshot survives, both families included.
-    EXPECT_EQ(result->size(), known->size());
-    EXPECT_EQ(result->size(), keep_family(*known, domain::AddressFamily::IPV4).size() +
-                                  keep_family(*known, domain::AddressFamily::IPV6).size());
+    EXPECT_EQ(result->size(), known.size());
+    EXPECT_EQ(result->size(), keep_family(known, domain::AddressFamily::IPV4).size() +
+                                  keep_family(known, domain::AddressFamily::IPV6).size());
 }
 
 TEST(IpSourceInterface, Ipv4FamilyDropsEveryOtherFamily) {
     const std::string loopback = loopback_interface();
-    const auto known = ipsource::get_addresses(loopback);
-    if (loopback.empty() || !known.has_value()) {
+    const auto queried = ipsource::get_addresses(loopback);
+    if (loopback.empty() || !queried || !queried->has_value()) {
         GTEST_SKIP() << "no interface owns 127.0.0.1";
     }
+    const auto& known = **queried;
 
     const ipsource::Result result = resolve_interface(loopback, domain::AddressFamily::IPV4);
 
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(every_address_is(*result, domain::AddressFamily::IPV4));
-    EXPECT_EQ(result->size(), keep_family(*known, domain::AddressFamily::IPV4).size());
+    EXPECT_EQ(result->size(), keep_family(known, domain::AddressFamily::IPV4).size());
 }
 
 // ---------------------------------------------------------------------------
@@ -381,58 +387,62 @@ TEST(IpSourceHttp, TransportFailureIsReportedByTheServerRole) {
 
 TEST(IpSourceAdapter, RecordKindAAgainSelectsOnlyIpv4Addresses) {
     const std::string loopback = loopback_interface();
-    const auto known = ipsource::get_addresses(loopback);
-    if (loopback.empty() || !known.has_value()) {
+    const auto queried = ipsource::get_addresses(loopback);
+    if (loopback.empty() || !queried || !queried->has_value()) {
         GTEST_SKIP() << "no interface owns 127.0.0.1";
     }
+    const auto& known = **queried;
     ipsource::IpSourceAdapter adapter{scripted_options(std::make_shared<ScriptedFactory>(Behaviour{}))};
 
-    const auto result = coro::run(adapter.resolve(interface_config(domain::RecordKind::A, loopback)));
+    const auto result = coro::run(adapter.resolve(interface_query(domain::RecordKind::A, loopback)));
 
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(every_address_is(*result, domain::AddressFamily::IPV4));
-    EXPECT_EQ(result->size(), keep_family(*known, domain::AddressFamily::IPV4).size());
+    EXPECT_EQ(result->size(), keep_family(known, domain::AddressFamily::IPV4).size());
 }
 
 TEST(IpSourceAdapter, RecordKindAaaaSelectsOnlyIpv6Addresses) {
     const std::string loopback = loopback_interface();
-    const auto known = ipsource::get_addresses(loopback);
-    if (loopback.empty() || !known.has_value()) {
+    const auto queried = ipsource::get_addresses(loopback);
+    if (loopback.empty() || !queried || !queried->has_value()) {
         GTEST_SKIP() << "no interface owns 127.0.0.1";
     }
+    const auto& known = **queried;
     ipsource::IpSourceAdapter adapter{scripted_options(std::make_shared<ScriptedFactory>(Behaviour{}))};
 
-    const auto result = coro::run(adapter.resolve(interface_config(domain::RecordKind::AAAA, loopback)));
+    const auto result = coro::run(adapter.resolve(interface_query(domain::RecordKind::AAAA, loopback)));
 
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(every_address_is(*result, domain::AddressFamily::IPV6));
-    EXPECT_EQ(result->size(), keep_family(*known, domain::AddressFamily::IPV6).size());
+    EXPECT_EQ(result->size(), keep_family(known, domain::AddressFamily::IPV6).size());
 }
 
 TEST(IpSourceAdapter, RecordKindTxtLeavesTheFamilyUnspecified) {
     const std::string loopback = loopback_interface();
-    const auto known = ipsource::get_addresses(loopback);
-    if (loopback.empty() || !known.has_value()) {
+    const auto queried = ipsource::get_addresses(loopback);
+    if (loopback.empty() || !queried || !queried->has_value()) {
         GTEST_SKIP() << "no interface owns 127.0.0.1";
     }
+    const auto& known = **queried;
     ipsource::IpSourceAdapter adapter{scripted_options(std::make_shared<ScriptedFactory>(Behaviour{}))};
 
-    const auto result = coro::run(adapter.resolve(interface_config(domain::RecordKind::TXT, loopback)));
+    const auto result = coro::run(adapter.resolve(interface_query(domain::RecordKind::TXT, loopback)));
 
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result->size(), known->size());
+    EXPECT_EQ(result->size(), known.size());
 }
 
 TEST(IpSourceAdapter, HttpSourceBuildsItsOwnSourceFromTheSharedPolicy) {
     auto factory = std::make_shared<ScriptedFactory>(Behaviour{.incoming = http_response("198.51.100.9")});
     ipsource::IpSourceAdapter adapter{scripted_options(factory)};
-    domain::SubdomainConfig config;
-    config.type = domain::RecordKind::A;
-    config.ip_source = domain::IpSource::HTTP;
-    config.ip_source_param = std::string{SERVER_URL};
-    config.interface = "yaddnsc-bind0";
+    const app::IpSourceQuery query{
+        .record_kind = domain::RecordKind::A,
+        .source_kind = domain::IpSource::HTTP,
+        .interface = "yaddnsc-bind0",
+        .param = SERVER_URL,
+    };
 
-    const auto result = coro::run(adapter.resolve(config));
+    const auto result = coro::run(adapter.resolve(query));
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 1U);
@@ -444,13 +454,12 @@ TEST(IpSourceAdapter, HttpSourceBuildsItsOwnSourceFromTheSharedPolicy) {
 }
 
 TEST(IpSourceAdapter, InterfaceFailurePassesThroughUnchanged) {
-    if (ipsource::get_addresses(std::string{ABSENT_INTERFACE}).has_value()) {
+    if (const auto probed = ipsource::get_addresses(ABSENT_INTERFACE); probed && probed->has_value()) {
         GTEST_SKIP() << "the probe interface name is in use";
     }
     ipsource::IpSourceAdapter adapter{scripted_options(std::make_shared<ScriptedFactory>(Behaviour{}))};
 
-    const auto result =
-        coro::run(adapter.resolve(interface_config(domain::RecordKind::A, std::string{ABSENT_INTERFACE})));
+    const auto result = coro::run(adapter.resolve(interface_query(domain::RecordKind::A, ABSENT_INTERFACE)));
 
     EXPECT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, IpSourceError::Code::UNAVAILABLE);

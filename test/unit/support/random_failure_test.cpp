@@ -22,6 +22,7 @@
 #include "domain/error/dns_error_info.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
+#include "infrastructure/crypto/random.hpp"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/codec/builder.h"
 #include "infrastructure/dns/codec/types.h"
@@ -31,7 +32,6 @@
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/network/transport/stream.h"
-#include "support/platform/random.hpp"
 
 namespace {
 int rand_calls = 0;
@@ -62,14 +62,14 @@ public:
 
 TEST(RandomCryptoTest, SourceFailure_ReturnsErrorWithoutPrngFallback) {
     const int before = rand_calls;
-    const auto value = Utils::Random::crypto_u16();
+    const auto value = crypto::random_u16();
     ASSERT_FALSE(value.has_value());
     EXPECT_EQ(rand_calls, before + 1);
     EXPECT_STREQ(value.error().what(), "Cryptographic random source unavailable");
 }
 
 TEST(QueryBuilderTest, SourceFailure_AbortsRandomIdConstruction) {
-    EXPECT_THROW(dns::QueryBuilder{}, Utils::Random::EntropyError);
+    EXPECT_THROW(dns::QueryBuilder{}, crypto::EntropyError);
 }
 
 TEST(QueryBuilderTest, ExplicitId_DoesNotAcquireEntropy) {
@@ -104,7 +104,8 @@ TEST(DnsResolvers, SourceFailure_IsOperationalAndPrecedesIo) {
 }
 
 TEST(Dispatcher, SourceFailure_BackendsReturnConnectionAndRetry) {
-    for (const auto strategy : {dns::Strategy::FALLBACK, dns::Strategy::SHUFFLE, dns::Strategy::CONCURRENT}) {
+    for (const auto strategy : {domain::ResolverStrategy::FALLBACK, domain::ResolverStrategy::SHUFFLE,
+                                domain::ResolverStrategy::CONCURRENT}) {
         SCOPED_TRACE(static_cast<int>(strategy));
         for (const int backend_count : {1, 2}) {
             SCOPED_TRACE(backend_count);

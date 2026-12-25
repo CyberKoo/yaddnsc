@@ -20,7 +20,6 @@
 #include "support/validation.hpp"
 
 #include "min_update_interval.h"
-#include "normalizer.h"
 
 namespace Config {
 namespace {
@@ -113,12 +112,14 @@ auto validate_resolver(const AppConfig& raw) -> std::vector<domain::ConfigError>
         }
     }
 
-    if (!raw.bootstrap_dns.empty() && !resolve_bootstrap_dns(raw.bootstrap_dns).valid) {
-        push_error(errors, Code::INVALID_BOOTSTRAP_DNS,
-                   fmt::format(R"(Invalid bootstrap_dns "{}": must be an IP literal, with or without )"
-                               R"(brackets (e.g. "223.5.5.5", "2606:4700:4700::1111", )"
-                               R"("[2606:4700:4700::1111]"))",
-                               raw.bootstrap_dns));
+    if (!raw.bootstrap_dns.empty()) {
+        if (const auto parsed = resolve_bootstrap_dns(raw.bootstrap_dns); !parsed.valid) {
+            push_error(errors, Code::INVALID_BOOTSTRAP_DNS,
+                       fmt::format(R"(Invalid bootstrap_dns "{}": must be an IP literal, with or without )"
+                                   R"(brackets (e.g. "223.5.5.5", "2606:4700:4700::1111", )"
+                                   R"("[2606:4700:4700::1111]"))",
+                                   raw.bootstrap_dns));
+        }
     }
     return errors;
 }
@@ -177,15 +178,6 @@ auto validate_static(const AppConfig& raw) -> std::vector<domain::ConfigError> {
         errors.push_back(std::move(error));
     }
     return errors;
-}
-
-auto validate_and_normalize(const AppConfig& raw)
-    -> std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> {
-    auto errors = validate_static(raw);
-    if (!errors.empty()) {
-        return std::unexpected(std::move(errors));
-    }
-    return normalize(raw);
 }
 
 }  // namespace Config

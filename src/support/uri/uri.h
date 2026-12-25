@@ -2,6 +2,7 @@
 #define YADDNSC_SUPPORT_URI_URI_H
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
@@ -119,12 +120,12 @@ public:
     ///                       (application/x-www-form-urlencoded convention).
     [[nodiscard]] std::vector<std::pair<std::string, std::string>> get_query_params(bool plus_to_space = true) const;
 
-    /// Return the body component (non-standard; populated from custom parsing rules).
-    /// @return The URI body component, or empty string if not present.
-    [[nodiscard]] std::string_view get_body() const noexcept;
+    /// Return the request target in origin-form ("/path?query"), defaulting an
+    /// empty path to "/". Preserves an explicit empty query delimiter ("?").
+    [[nodiscard]] std::string target() const;
 
-    /// Return the origin (schema://host_literal), omitting the port when it matches
-    /// the well-known default for the scheme (e.g. 443 for https).
+    /// Return the origin (schema://host_literal), omitting the port when absent
+    /// or when it matches the well-known default for the scheme (e.g. 443 for https).
     /// @return The origin string (e.g. "https://example.com").
     [[nodiscard]] std::string get_origin() const;
 
@@ -160,19 +161,18 @@ private:
     /// Parsing body of parse(); parse() wraps it to enforce postconditions.
     static std::expected<Uri, UriError> parse_impl(std::string_view uri);
 
-    /// Parse a host:port authority string into host slice and port.
+    /// Parse a host:port authority string into host slice and optional explicit port.
     static std::expected<void, UriError> parse_authority(std::string_view auth, Slice& host_out,
-                                                         std::optional<int>& port_out, bool& is_ipv6_out,
+                                                         std::optional<std::uint16_t>& port_out, bool& is_ipv6_out,
                                                          std::size_t auth_raw_offset);
 
     std::string raw_uri_;  ///< sole string buffer owner
     Slice schema_;
     Slice host_;
     bool is_ipv6_ = false;
-    std::optional<int> port_;  ///< always engaged after parse(); 0 means "no port / no well-known default"
+    std::optional<std::uint16_t> port_;  ///< engaged only when an explicit port was present in the URI
     Slice path_;
     Slice query_string_;
-    Slice body_;
     std::string host_bracketed_;  ///< "[host]" spelling of an IPv6 host; empty otherwise
 };
 

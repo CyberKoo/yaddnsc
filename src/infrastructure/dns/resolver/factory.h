@@ -1,14 +1,13 @@
 //
 // dns — build a coroutine dispatcher from resolver settings.
 //
-// The coroutine counterpart of DnsResolverFactory: it maps each configured
-// server to a classic / DoT / DoH backend and applies the configured strategy.
-//
 
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_FACTORY_H
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_FACTORY_H
 
+#include <expected>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "infrastructure/dns/endpoint/policy.h"  // IWYU pragma: keep — Policy default argument requires the complete type
@@ -20,24 +19,32 @@ struct ResolverSettings;
 }  // namespace domain
 
 namespace net {
+class QuicContext;
 class TlsContext;
 }  // namespace net
 
 namespace dns {
 
-/// Build a Dispatcher from normalized resolver settings.
-///
-/// @param settings     Normalized resolver settings (server list + strategy).
-/// @param bootstrap    Bootstrap DNS servers handed to the DoH/DoT backends.
-/// @param tls_context  Pre-built trust context for TLS endpoints (DoT/DoH);
-///                     pass null to leave them fail-closed.
-/// @throws std::invalid_argument when the server list is empty or a server
-///         address is malformed / uses an unknown schema (configuration
-///         validation should have rejected both first).
-[[nodiscard]] std::unique_ptr<Dispatcher> make_dispatcher(const domain::ResolverSettings& settings,
-                                                          const std::vector<domain::DnsServer>& bootstrap,
-                                                          const std::shared_ptr<const net::TlsContext>& tls_context,
-                                                          Policy policy = {});
+/// Composition-injected transport dependencies shared across all backends built
+/// for one Dispatcher.
+struct DispatcherDependencies {
+    std::shared_ptr<const net::TlsContext> tls_context{};
+    std::shared_ptr<const net::QuicContext> quic_context{};
+    std::string user_agent{};
+};
+
+/// Build a Dispatcher from normalized resolver settings using injected
+/// composition dependencies (shared TLS/QUIC contexts and User-Agent policy).
+/// Returns an error diagnostic message on invalid server definitions or
+/// unsupported transports instead of throwing std::invalid_argument.
+[[nodiscard]] std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
+    const domain::ResolverSettings& settings, const std::vector<domain::DnsServer>& bootstrap,
+    const DispatcherDependencies& deps, Policy policy = {});
+
+/// Convenience overload preserving existing callers that supply only TlsContext.
+[[nodiscard]] std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
+    const domain::ResolverSettings& settings, const std::vector<domain::DnsServer>& bootstrap,
+    const std::shared_ptr<const net::TlsContext>& tls_context, Policy policy = {});
 
 }  // namespace dns
 

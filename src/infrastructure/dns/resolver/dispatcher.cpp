@@ -115,7 +115,7 @@ public:
             const auto& error = entry.second;
             nxdomains += error.code == domain::DnsError::NX_DOMAIN ? 1U : 0U;
             nodata += error.code == domain::DnsError::NODATA ? 1U : 0U;
-            if (Util::error_priority(error.code) > Util::error_priority(result.code))
+            if (dns::error_priority(error.code) > dns::error_priority(result.code))
                 result = error;
         }
         if ((nxdomains != 0 && result.code != domain::DnsError::NX_DOMAIN) ||
@@ -245,7 +245,8 @@ private:
 
 }  // namespace
 
-Dispatcher::Dispatcher(std::vector<std::unique_ptr<Resolver>> resolvers, const Strategy strategy, Policy policy)
+Dispatcher::Dispatcher(std::vector<std::unique_ptr<Resolver>> resolvers, const domain::ResolverStrategy strategy,
+                       Policy policy)
     : resolvers_(std::move(resolvers)), strategy_(strategy), policy_(policy) {
     if (policy_.max_concurrent == 0)
         throw std::invalid_argument("DNS concurrency must be positive");
@@ -283,7 +284,7 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
         co_return co_await run_single(host, kind, policy_.max_retries, policy_.retry_backoff);
     }
 
-    if (strategy_ == Strategy::SHUFFLE)
+    if (strategy_ == domain::ResolverStrategy::SHUFFLE)
         std::ranges::shuffle(all, Utils::Random::engine());
     BatchErrors errors;
     // Exhaust alternatives first. At most one recovery round for transient
@@ -291,7 +292,7 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
     // cancel long candidate lists; no nested backend retry multiplication.
     for (std::uint32_t round = 0;; ++round) {
         std::vector<Resolver*> retry;
-        auto result = strategy_ == Strategy::CONCURRENT
+        auto result = strategy_ == domain::ResolverStrategy::CONCURRENT
                           ? co_await run_concurrent_race(all, host, kind, errors, retry, policy_.max_concurrent)
                           : co_await run_sequential(all, host, kind, errors, retry);
         if (result || detail::is_definitive(result.error().code) || retry.empty() ||

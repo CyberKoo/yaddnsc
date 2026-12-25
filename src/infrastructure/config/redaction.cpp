@@ -13,10 +13,10 @@
 
 #include "domain/config/dns_config.h"
 #include "infrastructure/config/config.h"
+#include "infrastructure/config/config_exception.h"
+#include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep
 #include "support/fmt.hpp"
 #include "support/redact.hpp"
-
-#include "glaze_meta.hpp"  // IWYU pragma: keep
 
 namespace {
 using Utils::redact_uri_credentials;
@@ -60,7 +60,7 @@ std::string Config::redacted_json(AppConfig config) {
 
     std::string json;
     if (const auto ec = glz::write_json(config, json)) {
-        throw std::runtime_error(fmt::format("Failed to serialize config: {}", glz::format_error(ec)));
+        throw ConfigException(fmt::format("Failed to serialize config: {}", glz::format_error(ec)));
     }
     return json;
 }

@@ -40,7 +40,7 @@ namespace {
 }
 
 /// Build a dispatcher holding a single configured server.
-[[nodiscard]] std::unique_ptr<dns::Dispatcher> build(const domain::DnsServer& server) {
+[[nodiscard]] std::expected<std::unique_ptr<dns::Dispatcher>, std::string> build(const domain::DnsServer& server) {
     return dns::make_dispatcher(settings_with({server}), {}, nullptr);
 }
 
@@ -119,12 +119,7 @@ TEST(DnsFactoryTest, StaticValidationAndFactoryAgreeOnEndpoints) {
         const auto errors = Config::validate_static(raw);
         const bool rejected = std::ranges::any_of(
             errors, [](const auto& error) { return error.code == domain::ConfigError::Code::INVALID_RESOLVER; });
-        bool factory_rejected = false;
-        try {
-            [[maybe_unused]] const auto dispatcher = build(server);
-        } catch (const std::invalid_argument&) {
-            factory_rejected = true;
-        }
+        const bool factory_rejected = !build(server).has_value();
         EXPECT_EQ(rejected, factory_rejected);
     }
 }
@@ -138,9 +133,9 @@ TEST(DnsFactoryTest, DirectFactoryRejectsZeroPortsAndIgnoredComponents) {
                                                              {"tls://dns.test/path", 853},
                                                              {"tls://dns.test?", 853},
                                                              {"tls://dns.test#fragment", 853}}) {
-        EXPECT_THROW({ [[maybe_unused]] const auto dispatcher = build(server); }, std::invalid_argument);
+        EXPECT_FALSE(build(server).has_value());
     }
-    EXPECT_NO_THROW({ [[maybe_unused]] const auto dispatcher = build({"tls://dns.test", 853}); });
+    EXPECT_TRUE(build({"tls://dns.test", 853}).has_value());
 }
 
 // The factory carries no port fallback of its own any more: a "tls" endpoint
@@ -151,11 +146,11 @@ TEST(DnsFactoryTest, DotWithoutExplicitPort_UsesTheWellKnownTlsPort) {
     const auto uri = Uri::parse("tls://dns.test");
     ASSERT_TRUE(uri.has_value());
     EXPECT_EQ(uri->get_port(), 853);
-    EXPECT_NO_THROW({ [[maybe_unused]] const auto dispatcher = build({"tls://dns.test", 853}); });
+    EXPECT_TRUE(build({"tls://dns.test", 853}).has_value());
 }
 
 TEST(DnsFactoryTest, ClassicIPv4_BuildsBackend) {
-    EXPECT_NO_THROW({ [[maybe_unused]] auto dispatcher = build({.address = "1.1.1.1", .port = 53}); });
+    EXPECT_TRUE(build({.address = "1.1.1.1", .port = 53}).has_value());
 }
 
 // Regression: the factory used to read the host through get_host_literal(),
@@ -163,26 +158,23 @@ TEST(DnsFactoryTest, ClassicIPv4_BuildsBackend) {
 // reached inet_pton with its brackets and the valid address was rejected as
 // "not an IP literal", aborting `yaddnsc run` with an unhandled exception.
 TEST(DnsFactoryTest, ClassicBareIPv6_BuildsBackend) {
-    EXPECT_NO_THROW({ [[maybe_unused]] auto dispatcher = build({.address = "2606:4700:4700::1111", .port = 53}); });
+    EXPECT_TRUE(build({.address = "2606:4700:4700::1111", .port = 53}).has_value());
 }
 
 TEST(DnsFactoryTest, ClassicBracketedIPv6_BuildsBackend) {
-    EXPECT_NO_THROW({ [[maybe_unused]] auto dispatcher = build({.address = "[2606:4700:4700::1111]", .port = 53}); });
+    EXPECT_TRUE(build({.address = "[2606:4700:4700::1111]", .port = 53}).has_value());
 }
 
 TEST(DnsFactoryTest, ClassicLoopbackIPv6_BuildsBackend) {
-    EXPECT_NO_THROW({ [[maybe_unused]] auto dispatcher = build({.address = "::1", .port = 53}); });
+    EXPECT_TRUE(build({.address = "::1", .port = 53}).has_value());
 }
 
-TEST(DnsFactoryTest, ClassicHostname_Throws) {
-    EXPECT_THROW(
-        { [[maybe_unused]] auto dispatcher = build({.address = "resolver.example.com", .port = 53}); },
-        std::invalid_argument);
+TEST(DnsFactoryTest, ClassicHostname_Rejected) {
+    EXPECT_FALSE(build({.address = "resolver.example.com", .port = 53}).has_value());
 }
 
-TEST(DnsFactoryTest, UnknownSchema_Throws) {
-    EXPECT_THROW(
-        { [[maybe_unused]] auto dispatcher = build({.address = "ftp://1.1.1.1", .port = 53}); }, std::invalid_argument);
+TEST(DnsFactoryTest, UnknownSchema_Rejected) {
+    EXPECT_FALSE(build({.address = "ftp://1.1.1.1", .port = 53}).has_value());
 }
 
 // The DoH grammar (https, nonempty host, nonzero port) lives in the endpoint
@@ -192,25 +184,23 @@ TEST(DnsFactoryTest, RejectsNonHttpsDoHEndpoints) {
         SCOPED_TRACE(address);
         const auto endpoint = dns::parse_resolver_endpoint({address, 53});
         EXPECT_FALSE(endpoint.has_value());
-        EXPECT_THROW(
-            { [[maybe_unused]] auto dispatcher = build({.address = address, .port = 53}); }, std::invalid_argument);
+        EXPECT_FALSE(build({.address = address, .port = 53}).has_value());
     }
     // An empty host is rejected the same way.
     const auto endpoint = dns::parse_resolver_endpoint({"https:///dns-query", 53});
     EXPECT_FALSE(endpoint.has_value());
 }
 
-TEST(DnsFactoryTest, EmptyServerList_Throws) {
-    EXPECT_THROW(
-        { [[maybe_unused]] auto dispatcher = dns::make_dispatcher(settings_with({}), {}, nullptr); },
-        std::invalid_argument);
+TEST(DnsFactoryTest, EmptyServerList_Rejected) {
+    EXPECT_FALSE(dns::make_dispatcher(settings_with({}), {}, nullptr).has_value());
 }
 
 TEST(DnsFactoryTest, BackendPerConfiguredServer) {
     const auto dispatcher = dns::make_dispatcher(
         settings_with({{"1.1.1.1", 53}, {"2606:4700:4700::1111", 53}, {"[2606:4700:4700::1111]", 53}}), {}, nullptr);
-    ASSERT_NE(dispatcher, nullptr);
-    EXPECT_EQ(dispatcher->size(), 3U);
+    ASSERT_TRUE(dispatcher.has_value());
+    ASSERT_NE(*dispatcher, nullptr);
+    EXPECT_EQ((*dispatcher)->size(), 3U);
 }
 
 }  // namespace

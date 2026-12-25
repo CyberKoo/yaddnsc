@@ -817,8 +817,6 @@ TEST(NetCoroDnsExchange, strayRepliesDoNotPreventTheMatchingAnswer) {
 }  // namespace
 
 TEST_F(TlsEchoServerTest, ensure_connected_DirectorySnapshotWithSourcesRemoved_VerifiesPeer) {
-    const auto context = TlsEchoServerTest::client_context({.ca_bundle = cert_path()});
-    ASSERT_TRUE(context);
     const std::filesystem::path dir = std::filesystem::path(cert_path()).parent_path() / "hashed";
     std::filesystem::create_directory(dir);
     const std::unique_ptr<BIO, decltype(&BIO_free)> pem{BIO_new_file(cert_path().c_str(), "r"), &BIO_free};
@@ -829,11 +827,9 @@ TEST_F(TlsEchoServerTest, ensure_connected_DirectorySnapshotWithSourcesRemoved_V
     char hash_name[32]{};
     std::snprintf(hash_name, sizeof(hash_name), "%08lx.0", X509_subject_name_hash(cert.get()));
     std::filesystem::copy_file(cert_path(), dir / hash_name);
-    std::unique_ptr<X509_STORE, decltype(&X509_STORE_free)> store{X509_STORE_new(), &X509_STORE_free};
-    ASSERT_TRUE(store);
-    ASSERT_TRUE(net::detail::load_trust_directory(*store, dir));
-    // Replace the initially loaded bundle store before any stream uses context.
-    SSL_CTX_set_cert_store(context->native_handle(), store.release());
+    // Build an immutable TlsContext directly from the hashed trust directory.
+    const auto context = TlsEchoServerTest::client_context({.ca_dir = dir.string()});
+    ASSERT_TRUE(context);
     std::filesystem::remove_all(dir);
     std::filesystem::remove(cert_path());
     net::TlsStream stream{loopback_v4(), TLS_ECHO_PORT, context};

@@ -34,7 +34,7 @@
 #include "composition/diagnostics/runner.h"
 #include "fixtures/cli_test_support.h"
 #include "fixtures/sample_config.h"
-#include "infrastructure/ip_source/system/system_network_interfaces.h"
+#include "infrastructure/ip_source/source/system_network_interfaces.h"
 
 using namespace CliTestSupport;
 
@@ -85,7 +85,7 @@ namespace {
 
 /// Any interface name known to the OS (loopback at minimum).
 [[nodiscard]] std::string any_interface_name() {
-    const SystemNetworkInterfaces interfaces;
+    const ipsource::SystemNetworkInterfaces interfaces;
     const auto names = interfaces.names();
     return names.empty() ? std::string{} : names.front();
 }

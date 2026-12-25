@@ -1,14 +1,11 @@
 #ifndef YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_PARSE_DIAGNOSTIC_H
 #define YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_PARSE_DIAGNOSTIC_H
 
-#include <cstdint>
 #include <cstddef>
 #include <string>
 #include <string_view>
 
-namespace glz {
-enum struct error_code : std::uint32_t;
-}  // namespace glz
+#include "infrastructure/config/diagnostics/types.h"
 
 namespace Config::Diagnostic {
 
@@ -26,12 +23,12 @@ namespace Config::Diagnostic {
 /// @param buffer        Raw file contents, inspected for positions, key names,
 ///                      and token kinds; values are never included in the result.
 /// @param error_offset  Byte offset reported by the failed read.
-/// @param code          Error code reported by the failed read.
+/// @param failure       Adapted parse failure (translated from Glaze via adapt_error()).
 /// @return              Message body, for example
 ///   `config file "a.json" (line 4, column 5): unknown key "driver_dire" in
 ///    "drivers" — did you mean "driver_dir"?`
 [[nodiscard]] std::string describe_parse_error(const std::string& config_path, std::string_view buffer,
-                                               std::size_t error_offset, glz::error_code code);
+                                               std::size_t error_offset, const ParseFailure& failure);
 
 }  // namespace Config::Diagnostic
 

@@ -10,7 +10,7 @@
 
 #include "infrastructure/network/tls/cert_util.h"
 
-#include "process_test_support.h"
+#include "process_test_support.hpp"
 
 TEST(CertUtilEnvOverrideTest, DiscoverCaBundle_EnvVarHit) {
     if (ComponentTest::run_in_cold_process(YADDNSC_TEST_BINARY, "CertUtilEnvOverrideTest.DiscoverCaBundle_EnvVarHit")) {

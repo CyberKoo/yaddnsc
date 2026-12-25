@@ -64,7 +64,7 @@ public:
     ///   - OPCODE: 0 (standard query)
     ///   - RD: true (recursion desired)
     ///   - All other flags: false
-    /// @throws Utils::Random::EntropyError if the cryptographic source fails;
+    /// @throws crypto::EntropyError if the cryptographic source fails;
     ///         construction aborts rather than using a predictable ID.
     QueryBuilder();
 

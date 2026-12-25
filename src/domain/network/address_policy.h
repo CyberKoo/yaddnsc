@@ -1,8 +1,9 @@
 #ifndef YADDNSC_DOMAIN_NETWORK_ADDRESS_POLICY_H
 #define YADDNSC_DOMAIN_NETWORK_ADDRESS_POLICY_H
 
+#include <initializer_list>
 #include <optional>
-#include <vector>
+#include <span>
 
 #include "domain/network/inet_address.h"
 
@@ -35,7 +36,7 @@ struct AddressPolicy {
     bool allow_local_link{false};  ///< Allow link-local (fe80::/10) for AAAA candidates
 };
 
-/// Apply the address policy and pick the address to publish.
+/// Apply the address policy and pick the address to publish (single-pass, zero-copy).
 ///
 /// Rules:
 ///  - A and AAAA candidates must match the record's address family;
@@ -45,12 +46,16 @@ struct AddressPolicy {
 ///  - for AAAA, stable (non-temporary) addresses are preferred over temporary
 ///    privacy addresses while preserving source order within each tier;
 ///  - otherwise, the first surviving candidate wins.
-[[nodiscard]] std::optional<InetAddress> select_address(std::vector<AddressCandidate> candidates,
-                                                        RecordKind record_type, const AddressPolicy& policy);
+[[nodiscard]] std::optional<InetAddress> select_address(std::span<const AddressCandidate> candidates,
+                                                        RecordKind record_type, const AddressPolicy& policy) noexcept;
 
 /// Convenience overload for candidates without kernel address flags.
-[[nodiscard]] std::optional<InetAddress> select_address(std::vector<InetAddress> candidates, RecordKind record_type,
-                                                        const AddressPolicy& policy);
+[[nodiscard]] std::optional<InetAddress> select_address(std::span<const InetAddress> candidates, RecordKind record_type,
+                                                        const AddressPolicy& policy) noexcept;
+
+/// Initializer-list convenience overload for inline candidate sets.
+[[nodiscard]] std::optional<InetAddress> select_address(std::initializer_list<InetAddress> candidates,
+                                                        RecordKind record_type, const AddressPolicy& policy) noexcept;
 
 }  // namespace domain
 

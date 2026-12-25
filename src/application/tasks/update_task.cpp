@@ -45,11 +45,17 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         // holding it to the cycle budget — the coroutine HTTP layer has no I/O
         // timeout, so the bound is composed here like the DNS read below.
 
+        const IpSourceQuery query{
+            .record_kind = subdomain.type,
+            .source_kind = subdomain.ip_source,
+            .interface = subdomain.interface,
+            .param = subdomain.ip_source_param,
+        };
         const auto source_result = co_await coro::with_timeout(
             services.policy.ip_source_budget,
             [&services,
-             &subdomain]() -> coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> {
-                co_return co_await services.ip_source.resolve(subdomain);
+             query]() -> coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> {
+                co_return co_await services.ip_source.resolve(query);
             });
         if (source_result.timed_out) {
             // Our own budget fired: a transient source
@@ -74,7 +80,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         }
 
         const auto local_ip =
-            domain::select_address(*candidates, subdomain.type, {subdomain.allow_ula, subdomain.allow_local_link});
+            domain::select_address(*candidates, subdomain.type, subdomain.address_policy);
         if (!local_ip) {
             YLOG_WARN(services.logger, "No valid IP address found. Skipping the update for \"{}\" ({})", task.fqdn,
                       rd_type);

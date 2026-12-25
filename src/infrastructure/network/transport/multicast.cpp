@@ -1,6 +1,5 @@
 #include "multicast.h"
 
-#include <cerrno>
 #include <cstring>
 #include <utility>
 
@@ -11,38 +10,30 @@
 #include "domain/network/address_family.h"
 #include "infrastructure/network/transport/socket_ops.h"
 
-namespace net {
-
-enum class IoError;
+namespace net::detail {
 
 namespace {
 
 void set_int_option(int fd, int level, int option, int value) {
-    if (auto result = detail::set_socket_option(fd, level, option, &value, sizeof(value)); !result) {
+    if (auto result = set_socket_option(fd, level, option, &value, sizeof(value)); !result) {
         SPDLOG_DEBUG("Multicast socket option {} failed", option);
     }
 }
 
 std::expected<void, std::error_code> membership(int fd, const domain::InetAddress& group,
                                                 const MulticastInterface& interface, bool join) noexcept {
-    std::expected<void, IoError> result;
     if (const auto* v6 = group.as_v6(); v6 != nullptr) {
         ipv6_mreq request{};
         std::memcpy(&request.ipv6mr_multiaddr, v6->data(), sizeof(request.ipv6mr_multiaddr));
         request.ipv6mr_interface = interface.index;
-        result = detail::set_socket_option(fd, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, &request,
-                                           sizeof(request));
-    } else {
-        ip_mreq request{};
-        std::memcpy(&request.imr_multiaddr, group.as_v4()->data(), sizeof(request.imr_multiaddr));
-        std::memcpy(&request.imr_interface, interface.ipv4.data(), sizeof(request.imr_interface));
-        result = detail::set_socket_option(fd, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, &request,
-                                           sizeof(request));
+        return set_socket_option_ec(fd, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, &request,
+                                    sizeof(request));
     }
-    if (!result) {
-        return std::unexpected(std::error_code(errno, std::generic_category()));
-    }
-    return {};
+    ip_mreq request{};
+    std::memcpy(&request.imr_multiaddr, group.as_v4()->data(), sizeof(request.imr_multiaddr));
+    std::memcpy(&request.imr_interface, interface.ipv4.data(), sizeof(request.imr_interface));
+    return set_socket_option_ec(fd, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, &request,
+                                sizeof(request));
 }
 
 }  // namespace
@@ -82,12 +73,12 @@ std::expected<MulticastMembership, std::error_code> configure_multicast(int fd, 
 #endif
     if (!options.interface_name.empty()) {
 #if defined(SO_BINDTODEVICE)
-        [[maybe_unused]] const auto bound = detail::bind_to_interface(fd, options.interface_name);
+        [[maybe_unused]] const auto bound = bind_to_interface(fd, options.interface_name);
 #elif defined(IP_BOUND_IF)
         if (index > 0) {
             const int level = ipv6 ? IPPROTO_IPV6 : IPPROTO_IP;
             const int option = ipv6 ? IPV6_BOUND_IF : IP_BOUND_IF;
-            [[maybe_unused]] const auto bound = detail::set_socket_option(fd, level, option, &index, sizeof(index));
+            [[maybe_unused]] const auto bound = set_socket_option(fd, level, option, &index, sizeof(index));
         }
 #endif
         // FreeBSD has neither binding option; retain best-effort behavior.
@@ -96,7 +87,7 @@ std::expected<MulticastMembership, std::error_code> configure_multicast(int fd, 
         set_int_option(fd, IPPROTO_IPV6, IPV6_V6ONLY, 1);
         if (index > 0) {
             [[maybe_unused]] const auto selected =
-                detail::set_socket_option(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, sizeof(index));
+                set_socket_option(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, sizeof(index));
         }
         set_int_option(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, options.hops);
     } else {
@@ -109,7 +100,7 @@ std::expected<MulticastMembership, std::error_code> configure_multicast(int fd, 
             std::memcpy(&output, options.interface.ipv4.data(), sizeof(output));
 #endif
             [[maybe_unused]] const auto selected =
-                detail::set_socket_option(fd, IPPROTO_IP, IP_MULTICAST_IF, &output, sizeof(output));
+                set_socket_option(fd, IPPROTO_IP, IP_MULTICAST_IF, &output, sizeof(output));
         }
         set_int_option(fd, IPPROTO_IP, IP_MULTICAST_TTL, options.hops);
     }
@@ -119,4 +110,4 @@ std::expected<MulticastMembership, std::error_code> configure_multicast(int fd, 
     return MulticastMembership{fd, options};
 }
 
-}  // namespace net
+}  // namespace net::detail

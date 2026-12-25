@@ -23,7 +23,7 @@ public:
     explicit IpSourceAdapter(http::Options http_options);
 
     [[nodiscard]] coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
-        const domain::SubdomainConfig& config) override;
+        app::IpSourceQuery query) override;
 
 private:
     http::Options options_;

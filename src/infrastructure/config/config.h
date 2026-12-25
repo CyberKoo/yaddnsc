@@ -30,8 +30,8 @@ struct DriverConfig {
 
 /// DNS resolver configuration.
 struct ResolverConfig {
-    bool use_custom_servers{false};                           ///< Use custom DNS servers instead of system defaults
-    std::vector<domain::DnsServer> servers{};                 ///< List of custom resolver servers
+    bool use_custom_servers{false};            ///< Use custom DNS servers instead of system defaults
+    std::vector<domain::DnsServer> servers{};  ///< List of custom resolver servers
     domain::ResolverStrategy strategy{domain::ResolverStrategy::CONCURRENT};  ///< Domain Resolve strategy
 };
 
@@ -77,7 +77,7 @@ struct AppConfig {
 /// @param config_path  Path to the JSON configuration file.
 /// @return             Parsed AppConfig struct.
 /// @throws ConfigException if the file is missing or cannot be parsed.
-AppConfig load_config(const std::string& config_path);
+[[nodiscard]] AppConfig load_config(const std::string& config_path);
 }  // namespace Config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_CONFIG_H

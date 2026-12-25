@@ -67,7 +67,7 @@ public:
     std::vector<coro::TimePoint> resolved_at;
 
     [[nodiscard]] coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
-        const domain::SubdomainConfig&) override {
+        app::IpSourceQuery) override {
         ++calls;
         if (clock != nullptr) {
             resolved_at.push_back(clock->now());

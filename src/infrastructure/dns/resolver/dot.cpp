@@ -2,10 +2,7 @@
 
 #include <array>
 #include <coroutine>  // IWYU pragma: keep — coroutine lowering
-#include <cstddef>
 #include <expected>
-#include <functional>
-#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -16,66 +13,44 @@
 #include <yaddnsc/util/format.hpp>
 
 #include "coro/cancelled.h"
-#include "coro/scope.hpp"
 #include "domain/error/dns_error.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/codec/dns_packet_exception.h"
-#include "infrastructure/dns/codec/framing.h"
-#include "infrastructure/dns/codec/query_util.h"
-#include "infrastructure/dns/codec/types.h"
+#include "infrastructure/dns/bootstrap/exchange.h"
+#include "infrastructure/dns/codec/framing.hpp"
+#include "infrastructure/dns/codec/query_util.hpp"
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/dns/codec/validator.h"
 #include "infrastructure/dns/resolver/query_budget.hpp"
 #include "infrastructure/network/factory/default_stream_factory.h"
+#include "infrastructure/network/transport/dial.hpp"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
-#include "support/platform/random.hpp"
 
 namespace dns {
 namespace {
-constexpr unsigned char ALPN_DOT[] = {3, 'd', 'o', 't'};
+constexpr std::array<unsigned char, 4> ALPN_DOT = {3, 'd', 'o', 't'};
 
-[[nodiscard]] coro::Task<std::expected<void, domain::DnsErrorInfo>> connect_with_budget(net::Stream& stream,
-                                                                                        const Policy& policy) {
-    auto connected =
-        co_await coro::with_timeout(policy.connect_budget, [&stream]() { return stream.ensure_connected(); });
-    if (connected.timed_out) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::RETRY, "DoT connection timed out"});
+[[nodiscard]] domain::DnsErrorInfo map_dial_failure(const net::DialFailure failure) {
+    if (failure.empty) {
+        return {domain::DnsError::CONNECTION, "No DoT address"};
     }
-    if (!*connected) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoT connection failed"});
+    if (failure.timed_out) {
+        return {domain::DnsError::RETRY, "DoT connection timed out"};
     }
-    co_return {};
+    return {domain::DnsError::CONNECTION, "DoT connection failed"};
 }
 
-/// One framed exchange on an owned, guarded stream; no retry or recovery here.
 [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> exchange_dns(
     net::Stream& stream, const std::span<const std::uint8_t> query, const std::span<const std::uint8_t> framed) {
-    if (auto sent = co_await stream.send_all(framed); !sent) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoT send failed"});
+    auto response = co_await detail::exchange_framed_stream(stream, framed, "DoT");
+    if (!response) {
+        co_return std::unexpected(std::move(response.error()));
     }
-    std::array<std::uint8_t, 2> prefix{};
-    if (auto received = co_await stream.read_exact(prefix); !received) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoT receive failed"});
-    }
-    const auto length = read_length(prefix);
-    if (!length) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::PARSE,
-                                                       "DoT server announced an invalid or oversized response length"});
-    }
-    std::vector<std::uint8_t> response(*length);
-    if (auto received = co_await stream.read_exact(response); !received) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoT receive failed"});
-    }
-    if (auto valid = Validator::validate_response(query, response); !valid) {
+    if (auto valid = Validator::validate_complete_response(query, *response, "DoT server"); !valid) {
         co_return std::unexpected(std::move(valid.error()));
     }
-    if (detail::is_truncated(response)) {
-        co_return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::PARSE, "DoT server returned a truncated (TC) answer"});
-    }
-    co_return response;
+    co_return std::move(*response);
 }
 }  // namespace
 
@@ -84,9 +59,8 @@ DotResolver::DotResolver(std::string host, const std::uint16_t port, EndpointOpt
     if (host_.empty() || host_.find('\0') != std::string::npos || port_ == 0) {
         throw std::invalid_argument("DoT endpoint requires a host and a nonzero port");
     }
-    options_.tls.alpn_proto = ALPN_DOT;
-    if (!options_.tls.sni_hostname && !domain::InetAddress::parse(host_))
-        options_.tls.sni_hostname = host_;
+    options_.tls.alpn_proto.assign(ALPN_DOT.begin(), ALPN_DOT.end());
+    options_.tls = net::resolve_sni(std::move(options_.tls), host_);
 }
 
 DotResolver::~DotResolver() {
@@ -106,8 +80,11 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
             close_requested_ = false;
             drop_stream();
         }
-        const auto query_bytes = build_padded_query(host, Util::type_to_record_type(kind));
-        const auto framed = frame_message(query_bytes);
+        auto query_bytes = try_build_padded_query(host, Util::type_to_record_type(kind));
+        if (!query_bytes) {
+            co_return std::unexpected(std::move(query_bytes.error()));
+        }
+        const auto framed = frame_message(*query_bytes);
         if (!framed) {
             co_return std::unexpected(
                 domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, "DoT query exceeds the framing limit"});
@@ -117,17 +94,17 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
             drop_stream();
             co_return std::unexpected(std::move(ready.error()));
         }
-        auto response = co_await exchange_dns(*stream_, query_bytes, *framed);
+        auto response = co_await exchange_dns(*stream_, *query_bytes, *framed);
         if (!response) {
             const bool repair = reused && response.error().code == domain::DnsError::CONNECTION;
             drop_stream();
-            if (!repair)
+            if (!repair) {
                 co_return std::unexpected(std::move(response.error()));
-            // Repair only a lost old session, within the same attempt scope.
+            }
             if (auto ready = co_await ensure_stream(); !ready) {
                 co_return std::unexpected(std::move(ready.error()));
             }
-            response = co_await exchange_dns(*stream_, query_bytes, *framed);
+            response = co_await exchange_dns(*stream_, *query_bytes, *framed);
             if (!response) {
                 drop_stream();
                 co_return std::unexpected(std::move(response.error()));
@@ -142,15 +119,6 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
     } catch (const coro::Cancelled&) {
         drop_stream();
         throw;
-    } catch (const std::bad_alloc&) {
-        drop_stream();
-        throw;
-    } catch (const Utils::Random::EntropyError& error) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONNECTION, error.what()});
-    } catch (const DnsPacketException& error) {
-        co_return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,
-                                 fmt::format(R"(Failed to build a DNS query for "{}": {})", host, error.what())});
     } catch (...) {
         drop_stream();
         throw;
@@ -158,10 +126,12 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
 }
 
 coro::Task<std::expected<void, domain::DnsErrorInfo>> DotResolver::ensure_stream() {
-    if (stream_ && !stream_->connected())
+    if (stream_ && !stream_->connected()) {
         drop_stream();
-    if (stream_)
+    }
+    if (stream_) {
         co_return {};
+    }
     auto resolved = options_.resolve
                         ? co_await options_.resolve(host_, std::nullopt)
                         : co_await bootstrap_resolve(host_, std::nullopt, options_.bootstrap_dns, options_.policy);
@@ -172,17 +142,15 @@ coro::Task<std::expected<void, domain::DnsErrorInfo>> DotResolver::ensure_stream
     }
     net::DefaultStreamFactory fallback;
     net::StreamFactory& factory = options_.factory ? *options_.factory : fallback;
-    domain::DnsErrorInfo last{domain::DnsError::CONNECTION, "No DoT address"};
-    for (const auto& address : *resolved) {
-        auto stream = factory.create_tls(address, port_, options_.connect, options_.tls, options_.tls_context);
-        auto connected = co_await connect_with_budget(*stream, options_.policy);
-        if (connected) {
-            stream_ = std::move(stream);
-            co_return {};
-        }
-        last = std::move(connected.error());
+    auto dialed =
+        co_await net::dial_first(*resolved, options_.policy.connect_budget, [&](const domain::InetAddress& address) {
+            return factory.create_tls(address, port_, options_.connect, options_.tls, options_.tls_context);
+        });
+    if (!dialed) {
+        co_return std::unexpected(map_dial_failure(dialed.error()));
     }
-    co_return std::unexpected(std::move(last));
+    stream_ = std::move(*dialed);
+    co_return {};
 }
 
 void DotResolver::close() noexcept {
@@ -199,4 +167,5 @@ void DotResolver::drop_stream() noexcept {
         stream_.reset();
     }
 }
+
 }  // namespace dns

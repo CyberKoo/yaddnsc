@@ -33,6 +33,18 @@ std::expected<void, IoError> UdpSocket::open() {
     return ensure_open();
 }
 
+std::expected<void, std::error_code> UdpSocket::join_multicast(const MulticastOptions& options) {
+    if (auto opened = ensure_open(); !opened) {
+        return std::unexpected(std::make_error_code(std::errc::bad_file_descriptor));
+    }
+    auto joined = detail::configure_multicast(fd_.get(), options);
+    if (!joined) {
+        return std::unexpected(joined.error());
+    }
+    memberships_.push_back(std::move(*joined));
+    return {};
+}
+
 std::expected<void, IoError> UdpSocket::bind(domain::InetAddress local, const std::uint16_t port) {
     if (auto open = ensure_open(); !open) {
         return open;
@@ -63,6 +75,8 @@ coro::Task<std::expected<Datagram, IoError>> UdpSocket::recv_from(const std::spa
 }
 
 void UdpSocket::close() noexcept {
+    // Leave every multicast group while the descriptor is still open.
+    memberships_.clear();
     fd_.reset();
     bound_ = false;
 }

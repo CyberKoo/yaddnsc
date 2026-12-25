@@ -228,7 +228,7 @@ TEST(HttpSessionReplay, idempotentMethods_AreReplayedOnARebuiltConnection) {
         const auto response = coro::run(session.exchange("/x", request));
 
         ASSERT_TRUE(response.has_value());
-        EXPECT_EQ(response->status_, 200);
+        EXPECT_EQ(response->status(), 200);
         EXPECT_EQ(factory->tcp_calls, 2);
     }
 }
@@ -266,7 +266,7 @@ TEST(HttpSessionReplay, replaySafeRequest_OnAReusedConnection_IsReplayed) {
     ASSERT_TRUE(coro::run(session.exchange("/first", request)).has_value());
     const auto second = coro::run(session.exchange("/second", request));
     ASSERT_TRUE(second.has_value());
-    EXPECT_EQ(second->status_, 200);
+    EXPECT_EQ(second->status(), 200);
     EXPECT_EQ(factory->tcp_calls, 2);
 }
 
@@ -395,7 +395,7 @@ TEST(HttpSessionQueue, secondExchange_ExpiresItsQueueBudget) {
     }());
 
     ASSERT_TRUE(first.has_value());
-    EXPECT_EQ(first->status_, 200);
+    EXPECT_EQ(first->status(), 200);
     ASSERT_TRUE(second.has_value());
     EXPECT_EQ(second->code, ErrorCode::QUEUE_TIMEOUT);
     // The holder's connection was never taken away by the expired waiter.
@@ -532,17 +532,47 @@ TEST(HttpPersistentClientTarget, barePath_IsUsedVerbatim) {
     EXPECT_TRUE(factory->sent_on(0).starts_with("GET /dns-query?name=example.test HTTP/1.1\r\n"));
 }
 
-TEST(HttpPersistentClientTarget, absoluteUrl_ContributesOnlyItsPathAndQuery) {
-    // The origin always comes from the base URL, so an absolute target must not
-    // be able to move the request to another host.
+TEST(HttpSessionValidation, directExchangeRejectsUpgradeAndInvalidHeadersBeforeConnecting) {
+    auto factory = factory_for({});
+    const Options options = options_for(factory);
+    http::Session session = session_for(options);
+
+    Request upgrade;
+    upgrade.headers.emplace("Upgrade", "websocket");
+    const auto upgrade_res = coro::run(session.exchange("/x", upgrade));
+    ASSERT_FALSE(upgrade_res.has_value());
+    EXPECT_EQ(upgrade_res.error().code, ErrorCode::UNSUPPORTED_PROTOCOL);
+
+    Request crlf;
+    crlf.headers.emplace("X-Test", "bad\r\nInjected: 1");
+    const auto crlf_res = coro::run(session.exchange("/x", crlf));
+    ASSERT_FALSE(crlf_res.has_value());
+    EXPECT_EQ(crlf_res.error().code, ErrorCode::INVALID_REQUEST);
+
+    EXPECT_EQ(factory->tcp_calls, 0);
+}
+
+TEST(HttpPersistentClientTarget, sameOriginAbsoluteUrl_UsesItsPathAndQuery) {
     auto factory = factory_for({Behaviour{.incoming = OK}});
     const Options options = options_for(factory);
     http::PersistentClient client{"http://203.0.113.10:8080", options};
 
-    ASSERT_TRUE(coro::run(client.exchange("https://other.test:9090/abs?y=2#frag", NO_REQUEST)).has_value());
+    ASSERT_TRUE(coro::run(client.exchange("http://203.0.113.10:8080/abs?y=2#frag", NO_REQUEST)).has_value());
     EXPECT_TRUE(factory->sent_on(0).starts_with("GET /abs?y=2 HTTP/1.1\r\n"));
     EXPECT_NE(factory->sent_on(0).find("Host: 203.0.113.10:8080"), std::string::npos);
-    EXPECT_EQ(factory->sent_on(0).find("other.test"), std::string::npos);
+}
+
+TEST(HttpPersistentClientTarget, crossOriginAbsoluteUrl_IsRejectedBeforeConnecting) {
+    // A cross-origin absolute URL must be rejected rather than silently sent
+    // to this client's bound origin.
+    auto factory = factory_for({});
+    const Options options = options_for(factory);
+    http::PersistentClient client{"http://203.0.113.10:8080", options};
+
+    const auto response = coro::run(client.exchange("https://other.test:9090/abs?y=2#frag", NO_REQUEST));
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error().code, ErrorCode::INVALID_URL);
+    EXPECT_EQ(factory->tcp_calls, 0);
 }
 
 TEST(HttpPersistentClientTarget, unparsableTarget_IsRejectedBeforeConnecting) {
@@ -584,7 +614,7 @@ TEST(HttpPersistentClientRedirect, sameOrigin_StaysOnTheReusedConnection) {
     const auto response = coro::run(client.exchange("/start", NO_REQUEST));
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 200);
+    EXPECT_EQ(response->status(), 200);
     // The whole chain is one exchange on the session's own connection.
     EXPECT_EQ(factory->tcp_calls, 1);
     const auto& sent = factory->sent_on(0);
@@ -603,7 +633,7 @@ TEST(HttpPersistentClientRedirect, crossOrigin_FallsBackToATransientHop) {
     const auto response = coro::run(client.exchange("/start", NO_REQUEST));
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 200);
+    EXPECT_EQ(response->status(), 200);
     // The second origin cannot be served by this session's connection.
     EXPECT_EQ(factory->tcp_calls, 2);
     EXPECT_NE(factory->sent_on(1).find("Host: 203.0.113.20:8080"), std::string::npos);
@@ -634,7 +664,7 @@ TEST(HttpPersistentClientRedirect, disabledFollowing_LeavesTheRedirectResponse) 
     const auto response = coro::run(client.exchange("/start", NO_REQUEST));
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->status_, 302);
+    EXPECT_EQ(response->status(), 302);
     EXPECT_EQ(response->text(), "body");
     EXPECT_EQ(factory->tcp_calls, 1);
 }

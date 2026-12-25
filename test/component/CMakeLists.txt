@@ -103,7 +103,7 @@ target_compile_definitions(test_net_coro_io_component PRIVATE
 # ============================================================================
 
 add_unit_test(mdns_coro SOURCE mdns_coro_test.cpp)
-target_link_libraries(test_mdns_coro PRIVATE yaddnsc_ip_source yaddnsc_coro)
+target_link_libraries(test_mdns_coro PRIVATE yaddnsc_ip_source yaddnsc_dns_codec yaddnsc_coro)
 set_tests_properties(test_mdns_coro PROPERTIES RESOURCE_LOCK "mdns-multicast")
 
 # Architecture guard regression cases use the same script as the CTest gate.

@@ -112,7 +112,11 @@ protected:
     /// The interface that owns 127.0.0.1 — "lo" on Linux, "lo0" on the BSDs.
     /// Always up, always carrying an IPv4 address and an interface index.
     [[nodiscard]] static std::string loopback_interface() {
-        for (const auto& entry : ipsource::get_all()) {
+        const auto all = ipsource::get_all();
+        if (!all) {
+            return {};
+        }
+        for (const auto& entry : *all) {
             const bool owns_loopback = std::ranges::any_of(entry.addresses, [](const domain::InetAddress& address) {
                 const domain::Inet4Address* v4 = address.as_v4();
                 return v4 != nullptr && v4->to_string() == "127.0.0.1";
@@ -128,7 +132,11 @@ protected:
     /// empty string when the host has none. Its index is still known, so it
     /// separates "walked the addresses and found no IPv4" from "no index".
     [[nodiscard]] static std::string interface_without_ipv4() {
-        for (const auto& entry : ipsource::get_all()) {
+        const auto all = ipsource::get_all();
+        if (!all) {
+            return {};
+        }
+        for (const auto& entry : *all) {
             const bool has_ipv4 = std::ranges::any_of(
                 entry.addresses, [](const domain::InetAddress& address) { return address.as_v4() != nullptr; });
             if (!has_ipv4) {
@@ -169,7 +177,8 @@ TEST_F(MdnsSocketSetup, Ipv4_BestEffortOptionsFailAndTheGroupJoinEndsTheLookup) 
 }
 
 TEST_F(MdnsSocketSetup, UnknownInterface_FallsBackToAnyAddressAndPinsTheAbsentName) {
-    if (ipsource::get_addresses(std::string{ABSENT_INTERFACE}).has_value()) {
+    const auto probed = ipsource::get_addresses(ABSENT_INTERFACE);
+    if (probed && probed->has_value()) {
         GTEST_SKIP() << "the probe interface name is in use";
     }
     reject(IPPROTO_IP, IP_ADD_MEMBERSHIP);

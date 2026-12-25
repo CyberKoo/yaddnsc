@@ -40,7 +40,7 @@
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/persistent_client.h"
 #include "infrastructure/http/protocol/exchange.h"
-#include "infrastructure/http/protocol/read_window.h"
+#include "infrastructure/http/protocol/read_window.hpp"
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/http/redirect.h"
 #include "infrastructure/http/session.h"
@@ -397,7 +397,9 @@ TEST(HttpRedirect, moved_permanently_RewritesToGetAndKeepsTheOrigin) {
     ASSERT_TRUE(evaluation.plan.has_value());
     EXPECT_FALSE(evaluation.plan->cross_origin);
     EXPECT_EQ(evaluation.plan->next.method, http::Method::GET);
-    EXPECT_EQ(evaluation.plan->url, "https://example.test:443/new?q=1");
+    EXPECT_EQ(evaluation.plan->uri.get_schema(), "https");
+    EXPECT_EQ(evaluation.plan->uri.get_host(), "example.test");
+    EXPECT_EQ(evaluation.plan->target, "/new?q=1");
     EXPECT_FALSE(evaluation.plan->next.body.has_value());
 }
 
@@ -421,7 +423,8 @@ TEST(HttpRedirect, Resolve_RelativeReferences_UsesUriResolution) {
         const auto evaluation =
             http::evaluate_redirect(302, {{"Location", std::string(location)}}, 0, options, current, uri);
         ASSERT_TRUE(evaluation.plan.has_value());
-        EXPECT_EQ(http::make_target(Uri::parse(evaluation.plan->url).value()), target);
+        EXPECT_EQ(evaluation.plan->target, target);
+        EXPECT_EQ(evaluation.plan->uri.target(), target);
         EXPECT_FALSE(evaluation.plan->cross_origin);
     }
     for (const auto location : {"a b", "//bad:65536", "mailto:user", "ftp://example.test/new"}) {
