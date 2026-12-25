@@ -21,6 +21,7 @@
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/http/types.h"
+#include "infrastructure/logging/level_enabled.h"
 #include "support/redact.hpp"
 #include "support/uri/uri.h"
 
@@ -102,12 +103,14 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const do
             return std::unexpected(std::move(backend.error()));
         }
         backends.push_back(std::move(*backend));
-        const auto& uri = endpoint->uri;
-        const auto type = endpoint_kind_label(endpoint->kind);
-        SPDLOG_INFO("DNS resolver #{}: \"{}\" ({})", backends.size(),
-                    Utils::redacted_uri_credentials(uri.get_schema().empty() ? std::string(uri.get_host_literal())
-                                                                             : uri.get_origin()),
-                    type);
+        if (logging::level_enabled(spdlog::level::debug)) {
+            const auto& uri = endpoint->uri;
+            const auto type = endpoint_kind_label(endpoint->kind);
+            SPDLOG_DEBUG("DNS resolver #{}: \"{}\" ({})", backends.size(),
+                         Utils::redacted_uri_credentials(uri.get_schema().empty() ? std::string(uri.get_host_literal())
+                                                                                  : uri.get_origin()),
+                         type);
+        }
     }
     if (settings.servers.size() > 1) {
         const auto strategy_name = [](domain::ResolverStrategy strategy) {

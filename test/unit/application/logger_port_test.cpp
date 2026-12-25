@@ -33,3 +33,18 @@ TEST(LoggerPortTest, Ylog_Disabled_DoesNotEvaluateMessageArguments) {
     YLOG_WARN(logger, "formatted {}", (argument_evaluated = true, 42));
     EXPECT_FALSE(argument_evaluated);
 }
+
+TEST(LoggerPortTest, YlogTrace_FormatsWhenEnabledAndSkipsWhenDisabled) {
+    RecordingLogger enabled;
+    const auto call_line = std::source_location::current().line() + 1;
+    YLOG_TRACE(enabled, "trace {}", 7);
+    ASSERT_EQ(enabled.records().size(), 1u);
+    EXPECT_EQ(enabled.records()[0].level, app::LogLevel::TRACE);
+    EXPECT_EQ(enabled.records()[0].message, "trace 7");
+    EXPECT_EQ(enabled.records()[0].line, static_cast<int>(call_line));
+
+    NullLogger disabled;
+    bool evaluated = false;
+    YLOG_TRACE(disabled, "trace {}", (evaluated = true, 7));
+    EXPECT_FALSE(evaluated);
+}

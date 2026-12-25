@@ -296,6 +296,28 @@ TEST(CliConfigTest, RunTest_GlobalLogLevel_EnablesDebugLogging) {
     EXPECT_NE(logs.str().find("Log level set to debug"), std::string::npos);
 }
 
+TEST(CliConfigTest, RunTest_DefaultDiagnosticLevelIsWarn_SuppressesInfo) {
+    TempConfigFile cfg(config_with_simple_driver());
+    const LogLevelBaseline baseline{spdlog::level::info};
+
+    {
+        LoggerCapture logs;
+        StdoutCapture capture;
+        EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
+        EXPECT_EQ(logs.str().find("Loaded 1 driver(s)"), std::string::npos);
+        EXPECT_NE(capture.str().find("Configuration file test passed"), std::string::npos);
+    }
+
+    {
+        LoggerCapture logs;
+        StdoutCapture capture;
+        EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}, app::LogLevel::INFO), EXIT_SUCCESS);
+        EXPECT_NE(logs.str().find("Loaded 1 driver(s)"), std::string::npos);
+        EXPECT_NE(capture.str().find("Configuration file test passed"), std::string::npos);
+    }
+    EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
+}
+
 TEST(CliConfigTest, RunTest_EmptyDriverDir_ReturnsFailure) {
     // driver_dir set but empty → configuration verification failure at load time.
     TempConfigFile cfg(
@@ -421,10 +443,13 @@ TEST(CliRunTest, Run_EmptyCustomResolverFailsBeforeDriverLoading) {
     spdlog::set_level(previous_level);
 
     // The failure is reported as the resolver validation error (through the
-    // logger), never as a driver load failure.
-    const std::string logged = out.str() + err.str();
+    // logger on stderr), never as a driver load failure, and never on stdout.
+    EXPECT_EQ(out.str(), "");
+    const std::string logged = err.str();
     EXPECT_NE(logged.find("use_custom_servers is enabled but no custom resolver servers are configured"),
               std::string::npos);
+    EXPECT_NE(logged.find("error"), std::string::npos);
+    EXPECT_EQ(logged.find("critical"), std::string::npos);
     EXPECT_EQ(logged.find("definitely_missing_driver"), std::string::npos);
 }
 

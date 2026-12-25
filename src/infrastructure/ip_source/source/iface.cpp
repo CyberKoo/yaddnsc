@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>  // IWYU pragma: keep — std::erase_if overload for std::vector lives here; clangd sees no spelled use
 
+#include <spdlog/spdlog.h>
+
 #include "coro/cancelled.h"
 #include "coro/offload.hpp"
 #include "domain/error/error.h"
@@ -43,6 +45,7 @@ coro::Task<Result> InterfaceIpSource::resolve() {
             return candidate.address.get_family() != af;
         });
     }
+    SPDLOG_DEBUG("Interface '{}' yielded {} candidate address(es)", interface_name_, candidates.size());
     co_return candidates;
 }
 

@@ -24,6 +24,10 @@ LevelScope LevelScope::silent() {
     return LevelScope{SilentTag{}};
 }
 
+bool LevelScope::trace_compiled_in() noexcept {
+    return SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE;
+}
+
 LevelScope::LevelScope(SilentTag) {
     apply(static_cast<int>(spdlog::level::off));
 }
@@ -43,6 +47,13 @@ void LevelScope::apply(const int target_level) {
         spdlog::flush_on(spdlog::level::debug);
     }
     SPDLOG_DEBUG("Log level set to {}", spdlog::level::to_string_view(level));
+#if SPDLOG_ACTIVE_LEVEL > SPDLOG_LEVEL_TRACE
+    if (level == spdlog::level::trace) {
+        SPDLOG_WARN(
+            "Infrastructure and loop TRACE logs are compiled out in this build; rebuild with -DYADDNSC_ENABLE_TRACE=ON "
+            "to enable them");
+    }
+#endif
 }
 
 LevelScope::~LevelScope() noexcept {

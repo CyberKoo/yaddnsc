@@ -61,14 +61,14 @@ coro::Task<void> watch_stop(StopSignalPort& stop_signal, const LoggerPort& logge
                   "Driver '{}' provides no configuration validation; its driver_params were not checked", driver);
     }
     if (!validated.rejection.empty()) {
-        YLOG_CRITICAL(services.logger, "{}", validated.rejection);
+        YLOG_ERROR(services.logger, "{}", validated.rejection);
         co_return false;
     }
     co_return !stop_signal.stop_requested();
 }
 
 void spawn_subdomain_loops(coro::Nursery& work, const domain::RuntimeConfig& config, const Services& services) {
-    YLOG_INFO(services.logger, "Starting update loops for {} records", count_records(config));
+    YLOG_INFO(services.logger, "Starting update loops for {} record(s)", count_records(config));
     for (const auto& domain : config.domains) {
         for (const auto& subdomain : domain.subdomains) {
             work.spawn(subdomain_task(domain, subdomain, services));

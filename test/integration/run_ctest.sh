@@ -569,12 +569,12 @@ PY
 run_cycle \
     "ip-source-failure-publishes-nothing" \
     "${NO_ADDRESS_CFG}" \
-    "log:Skipping the update for" \
+    "log:skipping update" \
     "NONE" \
     "NONE"
 rm -f "${NO_ADDRESS_CFG}"
 if [ "${LAST_CYCLE_OK}" = true ] && [ "${LAST_UPDATES}" -eq 0 ] &&
-        grep -qE 'Skipping the update for' "${LAST_LOG}"; then
+        grep -qE 'skipping update' "${LAST_LOG}"; then
     echo "  ✓ ip-source-failure-publishes-nothing PASS"
 else
     echo "  ✗ ip-source-failure-publishes-nothing FAIL (${LAST_UPDATES} update(s); expected a completed no-address workflow)"
@@ -595,7 +595,7 @@ run_cycle \
     "NONE" \
     "${DEAD_DNS_PORT}"
 if [ "${LAST_CYCLE_OK}" = true ] && [ "${LAST_UPDATES}" -ge 1 ] &&
-        grep -qE 'DNS lookup.*failed:.*proceeding with update' "${LAST_LOG}"; then
+        grep -qE 'DNS lookup.*failed.*proceeding with update' "${LAST_LOG}"; then
     echo "  ✓ resolver-failure-still-publishes PASS (${LAST_UPDATES} update(s), as designed)"
 else
     echo "  ✗ resolver-failure-still-publishes FAIL (an unreachable resolver suppressed the update)"

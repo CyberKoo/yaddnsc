@@ -60,8 +60,8 @@ std::expected<detail::SslPtr, QuicStreamError> OpenSslQuicConnection::open_strea
     if (!stream_limited) {
         fail_connection();
     }
-    if (logging::level_enabled(spdlog::level::debug)) {
-        SPDLOG_DEBUG("QUIC SSL_new_stream failed: {}", detail::ssl_errors());
+    if (logging::level_enabled(spdlog::level::trace)) {
+        SPDLOG_TRACE("QUIC SSL_new_stream failed: {}", detail::ssl_errors());
     } else {
         ERR_clear_error();
     }
@@ -79,12 +79,12 @@ QuicStreamError OpenSslQuicConnection::handle_write_failure(ssl_st* stream) {
     } else if (classified.send_side_open) {
         quic::reset_stream_send_side(stream, app_errors_.stream_cancel);
     }
-    if (logging::level_enabled(spdlog::level::debug)) {
+    if (logging::level_enabled(spdlog::level::trace)) {
         if (err.code() == QuicStreamErrorCode::STREAM_RESET && err.app_error_code()) {
-            SPDLOG_DEBUG("QUIC stream write aborted by peer with error code 0x{:x}: {}", *err.app_error_code(),
+            SPDLOG_TRACE("QUIC stream write aborted by peer with error code 0x{:x}: {}", *err.app_error_code(),
                          detail::ssl_errors());
         } else {
-            SPDLOG_DEBUG("QUIC stream write failed: {}", detail::ssl_errors());
+            SPDLOG_TRACE("QUIC stream write failed: {}", detail::ssl_errors());
         }
     } else {
         ERR_clear_error();
@@ -119,7 +119,7 @@ coro::Task<std::expected<void, QuicStreamError>> OpenSslQuicConnection::write_re
                 remaining = remaining.subspan(written);
                 continue;
             }
-            SPDLOG_DEBUG("QUIC stream write made no progress with {} bytes remaining", remaining.size());
+            SPDLOG_TRACE("QUIC stream write made no progress with {} bytes remaining", remaining.size());
             quic::reset_stream_send_side(stream, app_errors_.stream_cancel);
             co_return std::unexpected(QuicStreamError::stream_reset());
         }
@@ -161,9 +161,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> OpenSslQui
         if (ok == 1 && read_bytes > 0) {
             assert(response.size() <= max_response_bytes);
             if (read_bytes > max_response_bytes - response.size()) {
-                if (logging::level_enabled(spdlog::level::debug)) {
-                    SPDLOG_DEBUG("QUIC stream response exceeded {} byte limit", max_response_bytes);
-                }
+                SPDLOG_TRACE("QUIC stream response exceeded {} byte limit", max_response_bytes);
                 co_return std::unexpected(QuicStreamError::response_too_large());
             }
             response.insert(response.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(read_bytes));
@@ -186,12 +184,12 @@ coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> OpenSslQui
                 if (err.code() == QuicStreamErrorCode::CONNECTION_FAILED) {
                     fail_connection();
                 }
-                if (logging::level_enabled(spdlog::level::debug)) {
+                if (logging::level_enabled(spdlog::level::trace)) {
                     if (err.code() == QuicStreamErrorCode::STREAM_RESET && err.app_error_code()) {
-                        SPDLOG_DEBUG("QUIC stream reset by peer with error code 0x{:x}: {}", *err.app_error_code(),
+                        SPDLOG_TRACE("QUIC stream reset by peer with error code 0x{:x}: {}", *err.app_error_code(),
                                      detail::ssl_errors());
                     } else {
-                        SPDLOG_DEBUG("QUIC stream read failed: {}", detail::ssl_errors());
+                        SPDLOG_TRACE("QUIC stream read failed: {}", detail::ssl_errors());
                     }
                 } else {
                     ERR_clear_error();

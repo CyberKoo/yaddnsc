@@ -44,7 +44,7 @@ coro::Task<std::expected<void, IoError>> TcpStream::ensure_connected() {
     }
     if (options_.interface.has_value()) {
         if (auto bound = detail::bind_to_interface(opened->get(), *options_.interface); !bound) {
-            SPDLOG_WARN(R"(Failed to bind socket to interface "{}")", *options_.interface);
+            SPDLOG_DEBUG("Failed to bind socket to interface '{}'", *options_.interface);
             co_return std::unexpected(bound.error());
         }
     }

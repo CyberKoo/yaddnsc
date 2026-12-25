@@ -191,7 +191,7 @@ yaddnsc --version
 
 `-c/--config` 选项定义在具体命令上（`run`、`config test`、`config show`、`driver list`、`driver info`、`dns resolve`、`dns resolver`），因此须置于命令名之后。`interface` 子命令与 `info` 不读取配置文件。
 
-`-d/--debug` 与 `--log-level` 是全局选项，须置于子命令之前。同时指定时，`--log-level` 优先于 `-d`。即使指定了上述选项，`config test -q` 仍会抑制日志输出。
+`-d/--debug` 与 `--log-level` 是全局选项，须置于子命令之前。同时指定时，`--log-level` 优先于 `-d`。诊断日志统一输出至 `stderr`，以确保 `stdout` 专用于 CLI 输出。`run` 默认日志级别为 `info`，诊断子命令默认为 `warn`，即使指定了上述选项，`config test -q` 仍会抑制日志输出。若构建时未启用 `-DYADDNSC_ENABLE_TRACE=ON`，传入 `--log-level=trace` 会输出一条警告，提示基础设施与事件循环的 TRACE 日志已在编译期剔除。
 
 命令执行失败时以非零状态退出。`dns resolve` 例外：查询失败仅在输出中报告，退出状态仍为 0；仅用法错误返回非零状态。
 

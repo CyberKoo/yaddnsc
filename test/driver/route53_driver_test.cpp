@@ -300,6 +300,13 @@ TEST(Route53DriverTest, Update_EmptyFqdn_UsesDot) {
     ASSERT_EQ(fake.requests.size(), 1u);
     ASSERT_TRUE(fake.requests[0].body.has_value());
     EXPECT_TRUE(fake.requests[0].body->find(">.<") != std::string::npos);
+    bool warned_deprecated = false;
+    for (const auto& log : fake.logs) {
+        if (log.level == YADDNSC_LOG_WARN && log.message.find("'record_name'") != std::string::npos) {
+            warned_deprecated = true;
+        }
+    }
+    EXPECT_TRUE(warned_deprecated);
 }
 
 TEST(Route53DriverTest, Update_FqdnWithTrailingDot_NotDuplicated) {

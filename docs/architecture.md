@@ -24,7 +24,7 @@ with the coroutine runtime and the domain as independent bases that depend on no
 
 ### Logging entry points
 
-Each layer has exactly one designated diagnostic entry point. The requirement behind this table is in [Quality & Process](../rules/04-quality-and-process.md#logging).
+Each layer has exactly one designated diagnostic entry point. The general discipline is in [Quality & Process](../rules/04-quality-and-process.md#logging), and the stream routing, default levels, single-owner rule, and per-layer event matrix live in [Logging Standard](logging.md).
 
 | Layer | Entry point |
 |-------|-------------|
@@ -37,7 +37,7 @@ Each layer has exactly one designated diagnostic entry point. The requirement be
 
 The Host Services adapter translates C ABI log records into the internal contract, so changing the internal logging contract touches the host adapters, never the C ABI.
 
-The executable passes the root-level `--log-level` or `--debug` override separately to the selected daemon or diagnostic runner. Command requests do not carry the global logging override, so the same option applies to every process mode; the one exception is quiet configuration validation (`config test -q`), which suppresses diagnostic logging regardless of the requested global level.
+Diagnostic logs are written to `stderr`, keeping `stdout` free for CLI presentation. The executable passes the root-level `--log-level` or `--debug` override separately to the selected daemon or diagnostic runner: `run` defaults to `info`, one-shot diagnostic commands default to `warn`, and quiet configuration validation (`config test -q`) suppresses diagnostic logging regardless of the requested global level.
 
 ## Manual boundary review
 

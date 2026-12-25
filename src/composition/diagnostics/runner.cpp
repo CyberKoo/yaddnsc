@@ -71,7 +71,7 @@ int Composition::run_diagnostic(const app::DiagnosticRequest& request, const std
             const auto logging = Composition::internal::ProcessLogging::silent();
             return execute_diagnostic(request);
         }
-        const Composition::internal::ProcessLogging logging{log_level};
+        const Composition::internal::ProcessLogging logging{log_level.value_or(app::LogLevel::WARN)};
         return execute_diagnostic(request);
     } catch (const std::exception& error) {
         Composition::internal::report_bootstrap_failure(error);

@@ -66,17 +66,17 @@ std::optional<std::string> discover_ca_bundle() {
         if (const auto* env = std::getenv("SSL_CERT_FILE"); env != nullptr && *env != '\0') {
             std::error_code ec;
             if (std::filesystem::is_regular_file(env, ec)) {
-                SPDLOG_INFO("Using CA bundle from SSL_CERT_FILE: {}", env);
+                SPDLOG_INFO("Using CA bundle from SSL_CERT_FILE '{}'", env);
                 return std::string(env);
             }
-            SPDLOG_WARN("SSL_CERT_FILE points to non-existent file: {}", env);
+            SPDLOG_WARN("SSL_CERT_FILE points to non-existent file '{}'", env);
         }
 
         // Tier 2: OpenSSL default cert file path
         if (const auto* default_path = X509_get_default_cert_file(); default_path != nullptr && *default_path != '\0') {
             std::error_code ec;
             if (std::filesystem::is_regular_file(default_path, ec)) {
-                SPDLOG_DEBUG("Found CA bundle via OpenSSL default: {}", default_path);
+                SPDLOG_DEBUG("Found CA bundle via OpenSSL default '{}'", default_path);
                 return std::string(default_path);
             }
         }
@@ -84,13 +84,11 @@ std::optional<std::string> discover_ca_bundle() {
         // Tier 3: Hardcoded system paths
         const auto& hardcoded = get_hardcoded_paths();
         if (hardcoded) {
-            SPDLOG_DEBUG("Found CA bundle at {}", *hardcoded);
+            SPDLOG_DEBUG("Found CA bundle '{}'", *hardcoded);
             return *hardcoded;
         }
 
-        SPDLOG_WARN(
-            "CA bundle not found; certificate verification stays enabled and TLS connections will fail "
-            "if no trust store is available");
+        SPDLOG_DEBUG("No CA bundle file discovered; falling back to certificate directory discovery");
         return std::nullopt;
     }();
 

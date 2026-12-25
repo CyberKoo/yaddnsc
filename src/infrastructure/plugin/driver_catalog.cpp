@@ -33,7 +33,7 @@ void DriverCatalog::register_package(std::shared_ptr<const plugin::PluginPackage
 
     SPDLOG_DEBUG("Loaded driver '{}' ({})", driver_name, plugin::driver_library_name(path));
     [[maybe_unused]] const auto& descriptor = modules_.at(driver_name)->descriptor();
-    SPDLOG_TRACE("Driver {} ({}), developed by {}, version: {}", descriptor.name, descriptor.description,
+    SPDLOG_TRACE("Driver '{}' ({}), developed by {}, version {}", descriptor.name, descriptor.description,
                  descriptor.author, descriptor.version);
 }
 
@@ -44,7 +44,7 @@ std::expected<void, domain::DriverError> DriverCatalog::unload_driver(const std:
                                                    fmt::format("Driver '{}' is not loaded, cannot unload", name)});
     }
     modules_.erase(it);
-    SPDLOG_INFO("Unloaded driver '{}'", name);
+    SPDLOG_DEBUG("Unloaded driver '{}'", name);
     return {};
 }
 

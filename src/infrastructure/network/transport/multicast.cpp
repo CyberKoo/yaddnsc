@@ -16,7 +16,7 @@ namespace {
 
 void set_int_option(int fd, int level, int option, int value) {
     if (auto result = set_socket_option(fd, level, option, &value, sizeof(value)); !result) {
-        SPDLOG_DEBUG("Multicast socket option {} failed", option);
+        SPDLOG_TRACE("Multicast socket option {} failed", option);
     }
 }
 

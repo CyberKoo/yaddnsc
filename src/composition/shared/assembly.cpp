@@ -68,9 +68,8 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     resolver.bootstrap_servers = dns::parse_resolv_conf();
     if (resolver.bootstrap_servers.empty()) {
         SPDLOG_WARN(
-            "No bootstrap DNS servers available (no \"bootstrap_dns\" configured and no nameserver found in "
-            "/etc/resolv.conf): hostname targets will fail to resolve. IP-literal targets are unaffected. "
-            "(/etc/hosts and NSS are never consulted.)");
+            "No bootstrap DNS servers available (no 'bootstrap_dns' configured and no nameserver found in "
+            "'/etc/resolv.conf'); hostname targets will fail to resolve while IP-literal targets are unaffected");
     }
 }
 
@@ -216,7 +215,7 @@ std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::Driver
     DriverCatalog catalog{std::move(loaded->packages)};
     const auto drivers = catalog.loaded_drivers();
     if (drivers.empty()) {
-        SPDLOG_WARN("No drivers were loaded, DDNS updates will not be performed");
+        SPDLOG_WARN("No drivers were loaded; DDNS updates will not be performed");
     } else {
         SPDLOG_INFO("Loaded {} driver(s)", drivers.size());
     }

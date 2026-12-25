@@ -169,6 +169,19 @@ TEST(SimpleDriverTest, Update_2xxWithBody_ReturnsOk) {
     const auto result = run_abi_update(fake, R"({"url": "https://example.com/update?ip={ip_addr}"})", "1.2.3.4", "A",
                                        "example.com", "@", "example.com");
     EXPECT_EQ(result.status, YADDNSC_STATUS_OK) << result.error_message;
+    bool logged_trace_body = false;
+    bool logged_debug_success = false;
+    for (const auto& log : fake.logs) {
+        if (log.level == YADDNSC_LOG_TRACE && log.message.find("update successful") != std::string::npos) {
+            logged_trace_body = true;
+        }
+        if (log.level == YADDNSC_LOG_DEBUG &&
+            log.message.find("DNS record updated successfully") != std::string::npos) {
+            logged_debug_success = true;
+        }
+    }
+    EXPECT_TRUE(logged_trace_body);
+    EXPECT_TRUE(logged_debug_success);
 }
 
 TEST(SimpleDriverTest, Update_2xxWithEmptyBody_ReturnsUpstreamRejected) {
@@ -177,6 +190,13 @@ TEST(SimpleDriverTest, Update_2xxWithEmptyBody_ReturnsUpstreamRejected) {
     const auto result = run_abi_update(fake, R"({"url": "https://example.com/update?ip={ip_addr}"})", "1.2.3.4", "A",
                                        "example.com", "@", "example.com");
     EXPECT_EQ(result.status, YADDNSC_STATUS_UPSTREAM_REJECTED);
+    bool logged_error = false;
+    for (const auto& log : fake.logs) {
+        if (log.level == YADDNSC_LOG_ERROR && log.message.find("empty response body") != std::string::npos) {
+            logged_error = true;
+        }
+    }
+    EXPECT_TRUE(logged_error);
 }
 
 TEST(SimpleDriverTest, Update_204WithEmptyBody_ReturnsUpstreamRejected) {

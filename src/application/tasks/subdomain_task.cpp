@@ -208,8 +208,8 @@ private:
         return configured;
     }
     // Configurations built without static validation still need a pacing wait.
-    YLOG_WARN(logger, "Subdomain \"{}\" has a non-positive update interval ({}); clamping to the minimum {}s", fqdn,
-              configured, min_interval);
+    YLOG_WARN(logger, "Subdomain \"{}\" has non-positive update interval {}; clamping to minimum {}s", fqdn, configured,
+              min_interval);
     return min_interval;
 }
 

@@ -120,8 +120,8 @@ coro::Task<std::expected<void, IoError>> TlsStream::ensure_connected() {
         throw;
     }
     state_ = ConnectionState::ESTABLISHED;
-    if (logging::level_enabled(spdlog::level::debug)) {
-        SPDLOG_DEBUG(R"(TLS session established with "{}" ({}, {}))", peer_label(), SSL_get_version(ssl_.get()),
+    if (logging::level_enabled(spdlog::level::trace)) {
+        SPDLOG_TRACE(R"(TLS session established with "{}" ({}, {}))", peer_label(), SSL_get_version(ssl_.get()),
                      SSL_get_cipher(ssl_.get()));
     }
     co_return {};
@@ -129,17 +129,25 @@ coro::Task<std::expected<void, IoError>> TlsStream::ensure_connected() {
 
 std::expected<void, IoError> TlsStream::prepare_session() {
     if (context_ == nullptr) {
-        SPDLOG_ERROR("TLS stream has no trust context (build one off-loop with TlsContext::create)");
+        SPDLOG_DEBUG("TLS stream has no trust context (build one off-loop with TlsContext::create)");
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
 
     detail::SslPtr ssl{detail::TlsOpenSslAccess::create_ssl(*context_)};
     if (!ssl) {
-        SPDLOG_ERROR("SSL_new failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("SSL_new failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
     if (SSL_set_fd(ssl.get(), tcp_.native_handle()) != 1) {
-        SPDLOG_ERROR("SSL_set_fd failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("SSL_set_fd failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
     if (auto identified = detail::apply_verification_identity(
@@ -158,7 +166,8 @@ std::expected<void, IoError> TlsStream::prepare_session() {
 
 template<typename SslCall>
 coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall&& ssl_call, const bool eof_is_end_of_stream,
-                                                             const IoError failure_error, const char* op_name) {
+                                                             const IoError failure_error,
+                                                             [[maybe_unused]] const char* op_name) {
     for (;;) {
         ERR_clear_error();
         const int result = without_sigpipe(ssl_call);
@@ -171,7 +180,9 @@ coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall&& ssl_call,
             case detail::SslWaitAction::WAIT_WRITE:
                 if (const std::error_code wait = co_await direction_wait(tcp_.native_handle(), action)) {
                     state_ = ConnectionState::FAILED;
-                    SPDLOG_DEBUG("TLS {} wait failed: {}", op_name, wait.message());
+                    if (logging::level_enabled(spdlog::level::trace)) {
+                        SPDLOG_TRACE("TLS {} wait failed: {}", op_name, wait.message());
+                    }
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
                 }
                 break;
@@ -184,9 +195,13 @@ coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall&& ssl_call,
             case detail::SslWaitAction::FAILED:
                 state_ = ConnectionState::FAILED;
                 if (failure_error == IoError::TLS_HANDSHAKE_FAILED) {
-                    SPDLOG_ERROR(R"(TLS handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
-                } else if (logging::level_enabled(spdlog::level::debug)) {
-                    SPDLOG_DEBUG("TLS {} failed: {}", op_name, detail::ssl_errors());
+                    if (logging::level_enabled(spdlog::level::debug)) {
+                        SPDLOG_DEBUG(R"(TLS handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
+                    } else {
+                        ERR_clear_error();
+                    }
+                } else if (logging::level_enabled(spdlog::level::trace)) {
+                    SPDLOG_TRACE("TLS {} failed: {}", op_name, detail::ssl_errors());
                 } else {
                     ERR_clear_error();
                 }

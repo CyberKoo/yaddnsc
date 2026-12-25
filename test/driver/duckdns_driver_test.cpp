@@ -127,6 +127,15 @@ TEST(DuckDnsDriverTest, Update_OkBody_ReturnsOk) {
 
     const auto result = run_abi_update(fake, CONFIG, "1.2.3.4", "A", "duckdns.org", "mydomain", "mydomain.duckdns.org");
     EXPECT_EQ(result.status, YADDNSC_STATUS_OK) << result.error_message;
+    bool logged_debug_success = false;
+    for (const auto& log : fake.logs) {
+        EXPECT_NE(log.level, YADDNSC_LOG_INFO) << log.message;
+        if (log.level == YADDNSC_LOG_DEBUG &&
+            log.message.find("DNS record updated successfully") != std::string::npos) {
+            logged_debug_success = true;
+        }
+    }
+    EXPECT_TRUE(logged_debug_success);
 }
 
 TEST(DuckDnsDriverTest, Update_VerboseOkBody_ReturnsOk) {

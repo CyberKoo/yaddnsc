@@ -25,6 +25,7 @@
 #include "coro/fd_wait.hpp"
 #include "coro/scope.hpp"
 #include "domain/network/address_family.h"
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/address/socket_addr.h"
 
 #include "config_cmake.h"
@@ -117,7 +118,7 @@ std::expected<void, IoError> bind_to_interface([[maybe_unused]] const int fd, co
     // process-wide, so it is reported once.
     static std::once_flag warned;
     std::call_once(warned, [interface] {
-        SPDLOG_WARN(R"(Interface binding is not supported on this platform ("{}"), ignoring)", interface);
+        SPDLOG_WARN("Interface binding is not supported on this platform ('{}'), ignoring", interface);
     });
     return {};
 #endif
@@ -192,7 +193,9 @@ coro::Task<std::expected<void, IoError>> connect_socket(const int fd, const doma
     }
 
     if (const std::error_code wait = co_await coro::wait_writable(fd)) {
-        SPDLOG_DEBUG("connect wait failed: {}", wait.message());
+        if (logging::level_enabled(spdlog::level::trace)) {
+            SPDLOG_TRACE("Socket connect wait failed: {}", wait.message());
+        }
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
 
@@ -211,7 +214,7 @@ namespace {
 
 template<typename T, typename TrySyscall>
 [[nodiscard]] coro::Task<std::expected<T, IoError>> retry_nonblocking(const int fd, const bool wait_write,
-                                                                      const char* syscall_name,
+                                                                      [[maybe_unused]] const char* syscall_name,
                                                                       TrySyscall&& try_syscall) {
     co_await coro::checkpoint();
     for (;;) {
@@ -225,12 +228,16 @@ template<typename T, typename TrySyscall>
             const std::error_code wait =
                 wait_write ? co_await coro::wait_writable(fd) : co_await coro::wait_readable(fd);
             if (wait) {
-                SPDLOG_DEBUG("{} wait failed: {}", wait_write ? "write" : "read", wait.message());
+                if (logging::level_enabled(spdlog::level::trace)) {
+                    SPDLOG_TRACE("Socket {} wait failed: {}", wait_write ? "write" : "read", wait.message());
+                }
                 co_return std::unexpected(IoError::CONNECTION_FAILED);
             }
             continue;
         }
-        SPDLOG_DEBUG("{} failed: {}", syscall_name, std::strerror(errno));
+        if (logging::level_enabled(spdlog::level::trace)) {
+            SPDLOG_TRACE("Socket {} failed: {}", syscall_name, std::strerror(errno));
+        }
         co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
 }

@@ -191,7 +191,7 @@ yaddnsc --version
 
 The `-c/--config` option is defined on the individual commands (`run`, `config test`, `config show`, `driver list`, `driver info`, `dns resolve`, `dns resolver`) and therefore follows the command name. The `interface` commands and `info` do not read a configuration file.
 
-`-d/--debug` and `--log-level` are global options and must precede the subcommand. `--log-level` takes precedence over `-d` when both are present. `config test -q` still suppresses logging even when either option is passed.
+`-d/--debug` and `--log-level` are global options and must precede the subcommand. `--log-level` takes precedence over `-d` when both are present. Diagnostic logs are written to `stderr` so `stdout` stays clean for CLI output. `run` defaults to `info`, diagnostic commands default to `warn`, and `config test -q` still suppresses logging even when either option is passed. Passing `--log-level=trace` to a build without `-DYADDNSC_ENABLE_TRACE=ON` emits a warning that infrastructure and loop trace logs were compiled out.
 
 Commands exit with a non-zero status on failure. One exception applies: `dns resolve` reports a failed lookup in its output but still exits with status 0; only usage errors produce a non-zero exit status.
 

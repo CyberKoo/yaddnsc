@@ -134,7 +134,7 @@ TEST(BootstrapError, LoggingInitializationFailureUsesCriticalBeforeShutdown) {
     EXPECT_EQ(Composition::run_diagnostic(app::InfoRequest{}), EXIT_FAILURE);
     test::set_allocation_fault_hook(nullptr);
 
-    EXPECT_TRUE(contains(sink, "Unhandled exception. Error:"));
+    EXPECT_TRUE(contains(sink, "Unhandled exception:"));
     EXPECT_EQ(error.str(), "");
 }
 
@@ -149,7 +149,7 @@ TEST(BootstrapError, StopSignalInstallationFailureStillShutsDownLogging) {
     EXPECT_EQ(Daemon::run(app::DaemonRequest{"unused"}), EXIT_FAILURE);
     failing_signal = 0;
 
-    EXPECT_TRUE(contains(sink, "Unhandled exception. Error:"));
+    EXPECT_TRUE(contains(sink, "Unhandled exception:"));
     const auto after = spdlog::default_logger();
     ASSERT_NE(after, nullptr);
     EXPECT_NE(after.get(), before);

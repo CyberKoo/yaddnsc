@@ -70,7 +70,7 @@ Result DuckDnsDriver::check_response(const AsyncHttpResponse& response, const As
     // Acceptance is reported in the body, so the body decides the outcome and
     // a success body wins over the status code.
     if (response.body.starts_with("OK")) {
-        YADDNSC_ASYNC_SDK_LOG_INFO(services, "DNS record updated successfully");
+        YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully");
         return {};
     }
 

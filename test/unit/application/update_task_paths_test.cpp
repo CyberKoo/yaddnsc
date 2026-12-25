@@ -236,7 +236,7 @@ TEST(UpdateTaskPaths, ResolverFailureStillPublishes) {
     ASSERT_EQ(gateway.published.size(), 1u);
     EXPECT_EQ(gateway.published.front(), "www.example.com");
     EXPECT_TRUE(logged(logger, app::LogLevel::WARN,
-                       {"DNS lookup for \"www.example.com\" failed", "no such name", "proceeding with update"}));
+                       {"DNS lookup for \"www.example.com\" (A) failed", "no such name", "proceeding with update"}));
 }
 
 // ---------------------------------------------------------------------------
@@ -370,5 +370,6 @@ TEST(UpdateTaskPaths, ForcedCycleSkipsTheReadAndReportsTheForce) {
     EXPECT_EQ(outcome->decision, domain::UpdateDecision::UPDATE_FORCED);
     EXPECT_EQ(resolver.calls, 0);
     ASSERT_EQ(gateway.published.size(), 1u);
-    EXPECT_TRUE(logged(logger, app::LogLevel::INFO, {"Force update triggered for \"www.example.com\""}));
+    EXPECT_TRUE(logged(logger, app::LogLevel::DEBUG, {"Force update triggered for \"www.example.com\" (A)"}));
+    EXPECT_TRUE(logged(logger, app::LogLevel::INFO, {"Domain \"www.example.com\" (A) force-updated to 192.0.2.1"}));
 }

@@ -10,11 +10,13 @@
 #include <string>
 #include <utility>
 
+#include <openssl/err.h>
 #include <openssl/prov_ssl.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <spdlog/spdlog.h>
 
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/tls/cert_util.h"
 #include "infrastructure/network/tls/openssl_error.hpp"
 #include "infrastructure/network/tls/trust_store.h"
@@ -36,22 +38,30 @@ TlsContext::TlsContext(ConstructionKey, detail::SslCtxPtr context) : context_(st
 
 std::expected<std::shared_ptr<const TlsContext>, IoError> TlsContext::create(const TlsTrustOptions& options) {
     if (options.ca_bundle && options.ca_bundle->find('\0') != std::string::npos) {
-        SPDLOG_ERROR("TLS CA bundle path contains a NUL byte");
+        SPDLOG_DEBUG("TLS CA bundle path contains a NUL byte");
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     if (options.ca_dir && options.ca_dir->find('\0') != std::string::npos) {
-        SPDLOG_ERROR("TLS CA directory path contains a NUL byte");
+        SPDLOG_DEBUG("TLS CA directory path contains a NUL byte");
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
 
     detail::SslCtxPtr context{SSL_CTX_new(TLS_client_method())};
     if (!context) {
-        SPDLOG_ERROR("SSL_CTX_new failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("SSL_CTX_new failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     if (SSL_CTX_set_min_proto_version(context.get(), TLS1_2_VERSION) != 1 ||
         SSL_CTX_set_max_proto_version(context.get(), TLS1_3_VERSION) != 1) {
-        SPDLOG_ERROR("Failed to restrict TLS versions: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("Failed to restrict TLS versions: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
 
@@ -64,7 +74,7 @@ std::expected<std::shared_ptr<const TlsContext>, IoError> TlsContext::create(con
     if (!options.ca_bundle && options.ca_dir) {
         X509_STORE* store = SSL_CTX_get_cert_store(context.get());
         if (store == nullptr || !detail::load_trust_directory(*store, *options.ca_dir).has_value()) {
-            SPDLOG_ERROR("Failed to snapshot TLS CA directory {}", *options.ca_dir);
+            SPDLOG_DEBUG("Failed to snapshot TLS CA directory '{}'", *options.ca_dir);
             return std::unexpected(IoError::CONNECTION_FAILED);
         }
         return std::make_shared<TlsContext>(ConstructionKey{}, std::move(context));
@@ -73,7 +83,11 @@ std::expected<std::shared_ptr<const TlsContext>, IoError> TlsContext::create(con
     const std::optional<std::string> bundle = resolve_ca_bundle(options);
     if (bundle) {
         if (SSL_CTX_load_verify_locations(context.get(), bundle->c_str(), nullptr) != 1) {
-            SPDLOG_ERROR("Failed to load CA bundle from {}: {}", *bundle, detail::ssl_errors());
+            if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG("Failed to load CA bundle from '{}': {}", *bundle, detail::ssl_errors());
+            } else {
+                ERR_clear_error();
+            }
             return std::unexpected(IoError::CONNECTION_FAILED);
         }
     } else {
@@ -89,13 +103,13 @@ std::expected<std::shared_ptr<const TlsContext>, IoError> TlsContext::create(con
             loaded = detail::load_trust_directory(*store, X509_get_default_cert_dir()).has_value();
         }
         if (!loaded) {
-            SPDLOG_ERROR("No usable TLS trust snapshot available; verification stays fail-closed");
+            SPDLOG_DEBUG("No usable TLS trust snapshot available; verification stays fail-closed");
             return std::unexpected(IoError::CONNECTION_FAILED);
         }
         if (directories) {
-            SPDLOG_INFO("No TLS CA bundle discovered; snapshotted SSL_CERT_DIR");
+            SPDLOG_INFO("Using TLS trust directory from SSL_CERT_DIR");
         } else {
-            SPDLOG_WARN("No TLS CA bundle discovered; snapshotted the OpenSSL default cert dir instead");
+            SPDLOG_DEBUG("No TLS CA bundle discovered; snapshotted OpenSSL default certificate directory");
         }
     }
 

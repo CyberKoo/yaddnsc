@@ -13,13 +13,10 @@
 #include <yaddnsc/sdk/driver_common.hpp>
 #include <yaddnsc/sdk/format.hpp>
 #include <yaddnsc/sdk/log.hpp>
-#include <yaddnsc/sdk/redact.hpp>
 #include <yaddnsc/sdk/run_update.hpp>
-#include <yaddnsc/sdk/string_util.hpp>
 #include <yaddnsc/sdk/upstream_failure.hpp>
 
 namespace fmt = yaddnsc::sdk::fmt;
-namespace string_util = yaddnsc::sdk::string_util;
 using yaddnsc::sdk::AsyncHttpResponse;
 using yaddnsc::sdk::AsyncServices;
 using yaddnsc::sdk::AsyncUpdateContext;
@@ -29,7 +26,6 @@ using yaddnsc::sdk::Method;
 using yaddnsc::sdk::Result;
 using yaddnsc::sdk::Task;
 using yaddnsc::sdk::UpdateRequest;
-using yaddnsc::sdk::redact::truncate_for_log;
 
 namespace {
 constexpr std::string_view DRIVER_NAME = "simple";
@@ -86,10 +82,7 @@ HttpRequest SimpleDriver::generate_request(const UpdateRequest& params) {
 }
 
 Result SimpleDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
-    // The generic driver has no provider of its own, so it reports the
-    // status code next to the response body.
-    YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "Status: {}, Response: {}", response.status_code,
-                                truncate_for_log(string_util::trim(response.body)));
+    yaddnsc::sdk::log_response_body(services, response);
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
@@ -102,9 +95,9 @@ Result SimpleDriver::check_response(const AsyncHttpResponse& response, const Asy
     }
 
     if (response.body.empty()) {
-        return std::unexpected(
-            yaddnsc::sdk::upstream_rejection(response, "HTTP request returned an empty response body"));
+        return yaddnsc::sdk::reject_with_error(services, response, "HTTP request returned an empty response body");
     }
 
+    YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (status {})", response.status_code);
     return {};
 }

@@ -70,7 +70,7 @@ constexpr std::uint16_t QU_BIT = 0x8000;
                 }
             }
         }
-        SPDLOG_WARN(R"(mDNS no IPv4 address found for interface "{}", falling back to INADDR_ANY)", interface);
+        SPDLOG_WARN("mDNS found no IPv4 address for interface '{}'; falling back to INADDR_ANY", interface);
     }
     return {};
 }
@@ -84,14 +84,14 @@ constexpr std::uint16_t QU_BIT = 0x8000;
         if (const auto looked_up = interface_index(interface); looked_up.has_value()) {
             index = *looked_up;
         } else {
-            SPDLOG_WARN(R"(mDNS interface "{}" not found for "{}")", interface, hostname);
+            SPDLOG_WARN(R"(mDNS interface '{}' not found for "{}")", interface, hostname);
         }
     } else if (family == domain::AddressFamily::IPV6) {
         if (const auto queried = get_default_interface_index(domain::AddressFamily::IPV6);
             queried && queried->has_value()) {
             index = **queried;
             const auto resolved = interface_name(index);
-            SPDLOG_DEBUG(R"(mDNS auto-selected interface "{}" for "{}" (type AAAA))", resolved.value_or("?"), hostname);
+            SPDLOG_DEBUG(R"(mDNS auto-selected interface '{}' for "{}" (AAAA))", resolved.value_or("?"), hostname);
         }
     }
     return {index,
@@ -186,8 +186,8 @@ coro::Task<Result> receive_mdns(net::UdpSocket& socket, const std::string& hostn
         std::vector<domain::AddressCandidate> candidates;
         candidates.reserve(results.size());
         for (const auto& address : results) {
-            if (logging::level_enabled(spdlog::level::trace)) {
-                SPDLOG_TRACE(R"(mDNS resolved "{}" -> {})", hostname, address.to_string());
+            if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG(R"(mDNS resolved "{}" -> {})", hostname, address.to_string());
             }
             candidates.push_back(domain::AddressCandidate{.address = address});
         }
@@ -213,7 +213,7 @@ coro::Task<Result> MdnsIpSource::resolve() {
             co_return std::unexpected(
                 domain::IpSourceError{domain::IpSourceError::Code::UNAVAILABLE, "mDNS only supports A and AAAA"});
     }
-    SPDLOG_DEBUG(R"(mDNS resolving "{}" (type {}) on interface "{}")", hostname_, ipv6 ? "AAAA" : "A",
+    SPDLOG_DEBUG(R"(mDNS resolving "{}" ({}) on interface '{}')", hostname_, ipv6 ? "AAAA" : "A",
                  interface_.empty() ? "<default>" : interface_);
     const auto scoped = co_await coro::with_timeout(MDNS_TIMEOUT, collect(hostname_, type_, interface_, ipv6));
     if (scoped.timed_out) {

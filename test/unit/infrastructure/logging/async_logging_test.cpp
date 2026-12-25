@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <spdlog/async.h>
 #include <spdlog/sinks/base_sink.h>
+#include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
 #include "application/ports/log.h"
@@ -156,4 +157,22 @@ TEST(AsyncLogging, Overflow_IsCountedAndReportedAtShutdown) {
     EXPECT_TRUE(reported);
 
     spdlog::set_default_logger(std::make_shared<spdlog::logger>("", sink));
+}
+
+TEST(AsyncLogging, DefaultStdoutConsoleSinkIsReplacedWithStderr) {
+    auto stdout_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+    spdlog::set_default_logger(std::make_shared<spdlog::logger>("", std::move(stdout_sink)));
+
+    logging::initialize();
+
+    const auto logger = spdlog::default_logger();
+    ASSERT_NE(logger, nullptr);
+    ASSERT_EQ(logger->sinks().size(), 1u);
+    EXPECT_EQ(std::dynamic_pointer_cast<spdlog::sinks::stdout_color_sink_mt>(logger->sinks().front()), nullptr);
+    EXPECT_NE(std::dynamic_pointer_cast<spdlog::sinks::stderr_color_sink_mt>(logger->sinks().front()), nullptr);
+
+    logging::shutdown();
+
+    auto sink = std::make_shared<CollectingSink>();
+    spdlog::set_default_logger(std::make_shared<spdlog::logger>("", std::move(sink)));
 }

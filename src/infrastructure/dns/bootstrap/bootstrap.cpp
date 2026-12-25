@@ -164,7 +164,7 @@ struct ServerResult {
             auto error = std::move(attempt.outcome.error());
             const auto& server = servers[attempt.index];
             if (logging::level_enabled(spdlog::level::debug)) {
-                SPDLOG_DEBUG(R"(DNS lookup for "{}" via {}:{} failed: {})", host,
+                SPDLOG_DEBUG(R"(Bootstrap DNS lookup for "{}" via {}:{} failed: {})", host,
                              Utils::redacted_uri_credentials(server.address), server.port, error.message);
             }
             const bool definitive = error.code == domain::DnsError::INVALID_QUERY;

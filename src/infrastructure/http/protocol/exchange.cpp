@@ -22,6 +22,7 @@
 #include "infrastructure/http/protocol/read_window.hpp"
 #include "infrastructure/http/protocol/response_headers.h"
 #include "infrastructure/http/protocol/wire.h"
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
 
@@ -227,8 +228,10 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
 
     pending = window.take_rest();
 
-    SPDLOG_TRACE("{} \"{}\" -> {} ({} bytes)", method_name(request.method), redacted_url(request.target),
-                 headers.status, body->size());
+    if (logging::level_enabled(spdlog::level::trace)) {
+        SPDLOG_TRACE("{} \"{}\" -> {} ({} bytes)", method_name(request.method), redacted_url(request.target),
+                     headers.status, body->size());
+    }
 
     const bool zero_length_eof =
         framing == BodyFraming::ZERO_LENGTH && !headers.has_content_length && !headers.is_chunked;

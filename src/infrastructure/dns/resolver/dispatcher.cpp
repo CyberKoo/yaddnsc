@@ -176,8 +176,7 @@ private:
         const auto id = attempt.id;
         if (attempt.ok) {
             if (attempt.records.size() > 1) {
-                SPDLOG_DEBUG(R"(Resolver #{} Domain "{}" resolved to more than one address (count: {}))", id, host,
-                             attempt.records.size());
+                SPDLOG_DEBUG(R"(Resolver #{} resolved "{}" to {} addresses)", id, host, attempt.records.size());
             }
             // fmt::join copies the records into a temporary — build it only for a written record.
             if (logging::level_enabled(spdlog::level::trace)) {
@@ -204,8 +203,8 @@ private:
             // first DDNS update, so it is an answer rather than a failure.
             SPDLOG_TRACE(R"(All {} fallback resolver(s) returned no records for "{}")", order.size(), host);
         } else {
-            SPDLOG_WARN(R"(All {} fallback resolver(s) failed for "{}": {})", order.size(), host,
-                        domain::error_to_str(last.code));
+            SPDLOG_DEBUG(R"(All {} fallback resolver(s) failed for "{}": {})", order.size(), host,
+                         domain::error_to_str(last.code));
         }
     }
     co_return std::unexpected(std::move(last));
@@ -279,8 +278,7 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
         auto attempt = co_await attempt_one(*resolvers_.front(), host, kind);
         if (attempt.ok) {
             if (attempt.records.size() > 1) {
-                SPDLOG_DEBUG(R"(Domain "{}" resolved to more than one address (count: {}))", host,
-                             attempt.records.size());
+                SPDLOG_DEBUG(R"(Domain "{}" resolved to {} addresses)", host, attempt.records.size());
             }
             co_return std::move(attempt.records);
         }
@@ -288,13 +286,13 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
             if (attempt.error.code == domain::DnsError::NODATA) {
                 SPDLOG_TRACE(R"(DNS lookup for "{}" returned no records)", host);
             } else {
-                SPDLOG_WARN(R"(DNS lookup for "{}" ({}) failed after {} retries: {})", host,
-                            magic_enum::enum_name(kind), attempt_index, domain::error_to_str(attempt.error.code));
+                SPDLOG_DEBUG(R"(DNS lookup for "{}" ({}) failed after {} retries: {})", host,
+                             magic_enum::enum_name(kind), attempt_index, domain::error_to_str(attempt.error.code));
             }
             co_return std::unexpected(std::move(attempt.error));
         }
 
-        SPDLOG_TRACE("Retrying... (counter {})", attempt_index + 1);
+        SPDLOG_DEBUG(R"(Retrying DNS lookup for "{}" (attempt {}))", host, attempt_index + 1);
 
         // Backoff is a cancellable sleep: a cancelled scope aborts the wait and
         // the query, with no thread and no derived cancellation domain.

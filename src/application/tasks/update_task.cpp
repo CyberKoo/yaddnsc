@@ -54,25 +54,24 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         // failure, not an abort — skip this cycle.
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(services.policy.ip_source_budget).count();
         YLOG_WARN(services.logger,
-                  "Failed to resolve the local IP address: the IP source timed out after {}s. Skipping the update "
-                  "for \"{}\" ({})",
-                  seconds, task.fqdn, rd_type);
+                  "Failed to resolve the local IP address for \"{}\" ({}); skipping update: IP source timed out after "
+                  "{}s",
+                  task.fqdn, rd_type, seconds);
         co_return std::unexpected(domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS,
                                                       fmt::format("IP source timed out after {}s", seconds)});
     }
 
     const auto& candidates = *source_result;
     if (!candidates) {
-        YLOG_WARN(services.logger, "Failed to resolve the local IP address: {}. Skipping the update for \"{}\" ({})",
-                  candidates.error().message, task.fqdn, rd_type);
+        YLOG_WARN(services.logger, "Failed to resolve the local IP address for \"{}\" ({}); skipping update: {}",
+                  task.fqdn, rd_type, candidates.error().message);
         co_return std::unexpected(
             domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, candidates.error().message});
     }
 
     const auto local_ip = domain::select_address(*candidates, subdomain.type, subdomain.address_policy);
     if (!local_ip) {
-        YLOG_WARN(services.logger, "No valid IP address found. Skipping the update for \"{}\" ({})", task.fqdn,
-                  rd_type);
+        YLOG_WARN(services.logger, "No valid IP address found for \"{}\" ({}); skipping update", task.fqdn, rd_type);
         co_return std::unexpected(
             domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, "No valid IP address found"});
     }
@@ -93,8 +92,8 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         if (read.timed_out) {
             // Our own budget fired: a transient read failure, not an abort —
             // proceed with the update on an empty record list.
-            YLOG_WARN(services.logger, R"(DNS lookup for "{}" failed: timed out after {}s, proceeding with update)",
-                      task.fqdn,
+            YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) timed out after {}s; proceeding with update)",
+                      task.fqdn, rd_type,
                       std::chrono::duration_cast<std::chrono::seconds>(services.policy.dns_read_budget).count());
         } else {
             const auto& resolved = *read;
@@ -102,8 +101,8 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                 // Cannot verify the current record (transient failure, NXDOMAIN,
                 // NODATA, ...) — proceed with the update anyway: pushing an
                 // unchanged record is harmless, while skipping a changed one is not.
-                YLOG_WARN(services.logger, R"(DNS lookup for "{}" failed: {} ({}), proceeding with update)", task.fqdn,
-                          resolved.error().message, domain::error_to_str(resolved.error().code));
+                YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) failed ({}), proceeding with update: {})",
+                          task.fqdn, rd_type, domain::error_to_str(resolved.error().code), resolved.error().message);
             } else {
                 records = *resolved;
             }
@@ -128,10 +127,13 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
             if (!records.empty()) {
                 YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) will be updated to {} (was {})", task.fqdn, rd_type,
                            local_addr, fmt::join(records, ", "));
+            } else {
+                YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) will be updated to {} (no current record)", task.fqdn,
+                           rd_type, local_addr);
             }
             break;
         case domain::UpdateDecision::UPDATE_FORCED:
-            YLOG_INFO(services.logger, "Force update triggered for \"{}\"", task.fqdn);
+            YLOG_DEBUG(services.logger, "Force update triggered for \"{}\" ({})", task.fqdn, rd_type);
             break;
     }
 
@@ -150,8 +152,8 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
     if (!result) {
         switch (result.error().code) {
             case domain::DriverError::Code::NOT_FOUND:
-                YLOG_ERROR(services.logger, "{}. Skipping the update for \"{}\" ({})", result.error().message,
-                           task.fqdn, rd_type);
+                YLOG_ERROR(services.logger, "Skipping the update for \"{}\" ({}): {}", task.fqdn, rd_type,
+                           result.error().message);
                 break;
             case domain::DriverError::Code::UNKNOWN:
                 // Exception escaped the driver (e.g. parameter parse failure) —
@@ -161,14 +163,19 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                 break;
             default:
                 // The driver already logged the upstream/HTTP failure itself.
-                YLOG_DEBUG(services.logger, "{}", result.error().message);
+                YLOG_DEBUG(services.logger, "Driver update for \"{}\" ({}) failed: {}", task.fqdn, rd_type,
+                           result.error().message);
                 break;
         }
         co_return std::unexpected(domain::UpdateError{domain::UpdateError::Code::DRIVER_FAILED, result.error().message,
                                                       result.error().retry_after_seconds});
     }
 
-    YLOG_INFO(services.logger, "Domain \"{}\" ({}) updated to {}", task.fqdn, rd_type, local_addr);
+    if (decision == domain::UpdateDecision::UPDATE_FORCED) {
+        YLOG_INFO(services.logger, "Domain \"{}\" ({}) force-updated to {}", task.fqdn, rd_type, local_addr);
+    } else {
+        YLOG_INFO(services.logger, "Domain \"{}\" ({}) updated to {}", task.fqdn, rd_type, local_addr);
+    }
     co_return UpdateCycleResult{decision};
 }
 

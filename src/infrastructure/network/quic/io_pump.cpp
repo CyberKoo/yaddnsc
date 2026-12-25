@@ -21,6 +21,7 @@
 #include "coro/scope.hpp"
 #include "coro/sleep.hpp"
 #include "coro/time.h"
+#include "infrastructure/logging/level_enabled.h"
 
 namespace net::quic {
 namespace {
@@ -105,7 +106,9 @@ coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const i
                         return wait_fd_direction(fd, want_read, want_write);
                     });
                     if (!outcome.timed_out && *outcome) {
-                        SPDLOG_DEBUG("QUIC fd wait failed: {}", outcome->message());
+                        if (logging::level_enabled(spdlog::level::trace)) {
+                            SPDLOG_TRACE("QUIC fd wait failed: {}", outcome->message());
+                        }
                         co_return std::unexpected(IoError::CONNECTION_FAILED);
                     }
                     co_return std::expected<void, IoError>{};
@@ -117,7 +120,9 @@ coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const i
             if (want_write || want_read) {
                 const std::error_code wait = co_await wait_fd_direction(fd, want_read, want_write);
                 if (wait) {
-                    SPDLOG_DEBUG("QUIC fd wait failed: {}", wait.message());
+                    if (logging::level_enabled(spdlog::level::trace)) {
+                        SPDLOG_TRACE("QUIC fd wait failed: {}", wait.message());
+                    }
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
                 }
                 co_return std::expected<void, IoError>{};

@@ -69,7 +69,7 @@ struct DaemonAssembly {
     if (!signals.requested()) {
         return false;
     }
-    SPDLOG_INFO("Received signal during startup, shutting down...");
+    SPDLOG_INFO("Received stop signal during startup, shutting down...");
     return true;
 }
 
@@ -80,7 +80,7 @@ struct DaemonAssembly {
                                                                 const coro::StopSignals& signals) {
     auto runtime_config = Composition::internal::load_runtime_config(request.config_path);
     if (!runtime_config.has_value()) {
-        SPDLOG_CRITICAL("{}", Composition::internal::format_config_errors(runtime_config.error()));
+        SPDLOG_ERROR("{}", Composition::internal::format_config_errors(runtime_config.error()));
         return std::unexpected(EXIT_FAILURE);
     }
     if (startup_interrupted(signals)) {
@@ -90,9 +90,9 @@ struct DaemonAssembly {
     auto driver_catalog = Composition::internal::load_catalog(*runtime_config);
     if (!driver_catalog.has_value()) {
         if (driver_catalog.error().kind == Composition::internal::CatalogLoadError::Kind::PLUGIN) {
-            SPDLOG_CRITICAL("Fatal error loading driver plugin: {}", driver_catalog.error().message);
+            SPDLOG_ERROR("Failed to load driver plugin: {}", driver_catalog.error().message);
         } else {
-            SPDLOG_CRITICAL("{}", driver_catalog.error().message);
+            SPDLOG_ERROR("{}", driver_catalog.error().message);
         }
         return std::unexpected(EXIT_FAILURE);
     }
@@ -102,7 +102,7 @@ struct DaemonAssembly {
 
     const ipsource::SystemNetworkInterfaces interfaces;
     if (const auto env = app::validate_environment(*runtime_config, *driver_catalog, interfaces); !env.has_value()) {
-        SPDLOG_CRITICAL("{}", Composition::internal::format_config_errors(env.error()));
+        SPDLOG_ERROR("{}", Composition::internal::format_config_errors(env.error()));
         return std::unexpected(EXIT_FAILURE);
     }
 
@@ -114,7 +114,7 @@ struct DaemonAssembly {
     auto http_options = Composition::internal::make_coro_http_options(runtime_config->resolver, tls_context);
     auto dispatcher = Composition::internal::make_dispatcher(runtime_config->resolver, http_options);
     if (!dispatcher.has_value()) {
-        SPDLOG_CRITICAL("{}", dispatcher.error().message);
+        SPDLOG_ERROR("{}", dispatcher.error().message);
         return std::unexpected(EXIT_FAILURE);
     }
     auto loop = Composition::internal::make_traced_loop();
@@ -163,11 +163,11 @@ int Daemon::run(const app::DaemonRequest& request, const std::optional<app::LogL
         // StopSignals must be constructed before ProcessLogging so the async
         // drain thread inherits the signal mask.
         const coro::StopSignals signals;
-        const Composition::internal::ProcessLogging logging{log_level};
+        const Composition::internal::ProcessLogging logging{log_level.value_or(app::LogLevel::INFO)};
         try {
             return run_daemon(request, signals);
         } catch (const std::exception& e) {
-            SPDLOG_CRITICAL("Unhandled exception. Error: {}", e.what());
+            SPDLOG_CRITICAL("Unhandled exception: {}", e.what());
         }
         return EXIT_FAILURE;
     } catch (const std::exception& error) {

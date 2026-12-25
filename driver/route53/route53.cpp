@@ -74,7 +74,7 @@ Task<Result> Route53Driver::update(AsyncUpdateContext& context) {
     const auto& params = context.request();
     const auto cfg = parse_params(params.driver_param_json);
     if (cfg.record_name.has_value()) {
-        YADDNSC_ASYNC_SDK_LOG_DEBUG(
+        YADDNSC_ASYNC_SDK_LOG_WARN(
             context, "Parameter 'record_name' is deprecated and ignored; using configured FQDN \"{}\"", params.fqdn);
     }
 

@@ -123,8 +123,8 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
     if (resp && resp->status.has_value() && resp->status->code == "1") {
         if (resp->record.has_value()) {
             auto& record = resp->record.value();
-            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "Record updated successfully, id: {}, name: {}, value: {}", record.id,
-                                        record.name, record.value);
+            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (id {}, name '{}', value {})",
+                                        record.id, record.name, record.value);
         }
         return {};
     }
@@ -139,9 +139,9 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
     }
 
     if (!resp->status.has_value()) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Server returned an unknown error, raw response: {}",
-                                    truncate_for_log(response.body));
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, "DNSPod API returned an unknown error"));
+        return yaddnsc::sdk::reject_with_error(
+            services, response,
+            fmt::format("DNSPod API returned an unknown error: {}", truncate_for_log(response.body)));
     }
 
     auto& status = resp->status.value();

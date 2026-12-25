@@ -10,6 +10,8 @@
 #include <span>
 #include <utility>
 
+#include <spdlog/spdlog.h>
+
 #include "coro/cancelled.h"
 #include "coro/mutex_guard.hpp"
 #include "coro/now.hpp"
@@ -52,6 +54,7 @@ coro::Task<std::expected<Response, Error>> Session::exchange_locked(std::string 
 
         // An expired keep-alive deadline retires the connection before reuse.
         if (stream_ != nullptr && policy_.expired(co_await coro::current_time())) {
+            SPDLOG_TRACE("HTTP keep-alive connection to {}:{} expired, dropping", host_, port_);
             drop_connection();
         }
         const bool reused = stream_ != nullptr && stream_->connected();
@@ -121,6 +124,7 @@ coro::Task<std::expected<protocol::RawResponse, Error>> Session::exchange_attemp
     if (!retry) {
         co_return std::unexpected(std::move(raw.error()));
     }
+    SPDLOG_DEBUG("HTTP session connection lost for {}:{}; reconnecting and replaying", host_, port_);
     if (auto ready = co_await ensure_stream(); !ready) {
         co_return std::unexpected(std::move(ready.error()));
     }
@@ -144,6 +148,7 @@ coro::Task<std::expected<void, Error>> Session::ensure_stream() {
     // A dead or absent connection is dropped so every reconnect re-resolves
     // the hostname and preserves connect_stream()'s TLS/connect error mapping.
     drop_connection();
+    SPDLOG_TRACE("HTTP session connecting to {}:{}", host_, port_);
     auto addresses = co_await resolve_host(host_, options_);
     if (!addresses) {
         co_return std::unexpected(std::move(addresses.error()));

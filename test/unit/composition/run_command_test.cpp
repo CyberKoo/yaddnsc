@@ -4,9 +4,13 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <memory>
 #include <optional>
+#include <sstream>
+#include <string>
 
 #include <gtest/gtest.h>
+#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
 
 #include "application/ports/log_level.h"
@@ -89,6 +93,29 @@ TEST(LogLevelScope, NoRequestedLevelLeavesThePipelineAlone) {
     }
     // Inactive scope does not clobber changes made while it was alive.
     EXPECT_EQ(spdlog::get_level(), spdlog::level::err);
+}
+
+TEST(LogLevelScope, TraceRequestMatchesCompileTimeTraceGate) {
+    std::ostringstream stream;
+    const auto previous_logger = spdlog::default_logger();
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(stream);
+    auto test_logger = std::make_shared<spdlog::logger>("level-scope-test", std::move(sink));
+    test_logger->set_level(spdlog::level::info);
+    spdlog::set_default_logger(std::move(test_logger));
+
+    {
+        const logging::LevelScope scope{app::LogLevel::TRACE};
+        EXPECT_EQ(spdlog::get_level(), spdlog::level::trace);
+    }
+
+    spdlog::set_default_logger(previous_logger);
+
+    const std::string output = stream.str();
+    if (!logging::LevelScope::trace_compiled_in()) {
+        EXPECT_NE(output.find("YADDNSC_ENABLE_TRACE=ON"), std::string::npos);
+    } else {
+        EXPECT_EQ(output.find("YADDNSC_ENABLE_TRACE=ON"), std::string::npos);
+    }
 }
 
 TEST(DaemonProcess, ValidationBudgetMatchesTheRunPathPolicy) {

@@ -25,24 +25,32 @@
 
 ## Logging
 
-Diagnostic logging **must** use the project's centralized logging system. Each layer has exactly one designated entry point, tabulated in [Layers](../docs/architecture.md#layers); the facade requirement in [Components That Must Be Reused](02-implementation.md#components-that-must-be-reused) does not require injecting the application port into every layer. Ad-hoc loggers and diagnostic output via `std::cout`, `printf`, or `std::print` **must not** bypass this system. User-facing CLI output is presentation, not logging, and **must not** carry debug traces or internal-state warnings.
+Diagnostic logging **must** use the project's centralized logging system. Each layer has exactly one designated entry point, tabulated in [Layers](../docs/architecture.md#layers); the facade requirement in [Components That Must Be Reused](02-implementation.md#components-that-must-be-reused) does not require injecting the application port into every layer. Ad-hoc loggers and diagnostic output via `std::cout`, `printf`, or `std::print` **must not** bypass this system. User-facing CLI output is presentation, not logging, and **must not** carry debug traces or internal-state warnings; diagnostic logs and CLI presentation **must** remain separated by stream (see [Logging Standard](../docs/logging.md)).
 
 The central production backend **must** supply timestamp, severity, source location, and message; SDK source locations **must** be forwarded through Host Services. A log call **must** return without blocking the calling (loop) thread: the backend is asynchronous and drained on its own thread (see [Concurrency & I/O model](../docs/concurrency.md#concurrency--io-model)). See [Plugin boundary](../docs/architecture.md#plugin-boundary-v1) for ABI boundaries.
 
+### Single-Owner Rule
+
+Every failure or state transition **must** have one severity owner:
+
+- Fallible lower-layer operations that return an error value to their caller **must not** emit `ERROR` or `CRITICAL` for caller-handled operational failures. They **must** return the failure to the caller and **may** record lower-level diagnostic detail at `DEBUG` or `TRACE`.
+- A lower layer **may** emit `WARN` only when it degrades and continues locally without propagating failure, `ERROR` only for non-propagating internal contract violations (such as a `noexcept` teardown defect), and `CRITICAL` only immediately before aborting an unrecoverable state.
+- Decision boundaries own the final operational severity (`INFO`, `WARN`, `ERROR`, or `CRITICAL`) according to the event's consequence for the business workflow or process.
+
 ### Severity Semantics
 
-Severity **must** classify the event's consequence for the process, and the same event **must** carry the same severity at every layer where it is logged:
+Severity **must** classify the event's consequence for the process, and the same event **must** carry the same severity at every layer where it is logged. Concrete per-layer event placement lives in [Logging Standard](../docs/logging.md):
 
 | Level | Meaning |
 |-------|---------|
-| TRACE | Detail of a single request or I/O operation; high volume, useful only while following one interaction |
-| DEBUG | Per-iteration or component lifecycle events (an attempt, a reconnect, a skipped step with its reason); the narrative of normal operation |
-| INFO | Startup, shutdown, and successful completion of the primary periodic work; state an operator checks |
-| WARN | Self-healing degradation: operation continues through retry, fallback, or clamping without operator action |
-| ERROR | The current unit of work failed and does not recover on its own — its result is lost, operator action (credentials, configuration) is required, or a subsystem crashed unexpectedly |
-| CRITICAL | Process termination is imminent |
+| TRACE | Detail of a single request, packet, or I/O operation; high volume, useful only while following one interaction |
+| DEBUG | Per-iteration or component lifecycle events (an attempt, a reconnect, a retry/failover step, a skipped step with its reason); the narrative of normal operation |
+| INFO | Startup, shutdown, explicit security overrides, and successful completion of the primary periodic work; state an operator checks |
+| WARN | Self-healing degradation: operation continues through retry, fallback, fail-open, or clamping without operator action |
+| ERROR | The current unit of work failed without self-recovery, operator action (credentials, configuration) is required, startup rejected an invalid configuration, or a subsystem violated a contract unexpectedly |
+| CRITICAL | Process termination is imminent due to an unrecoverable fault or broken process invariant |
 
-Expected transient conditions handled by design (timeouts, empty results, fallback, rate limiting) are **WARN**, not ERROR. An unexpected crash, or a condition that persists until someone intervenes, is **ERROR**.
+Expected transient conditions handled by design (timeouts, empty results, fallback, rate limiting) are **WARN**, not ERROR. Invalid startup configuration that exits cleanly is **ERROR**, not CRITICAL. An unhandled fatal exception, broken supervision invariant, or unrecoverable abort condition is **CRITICAL**.
 
 ### Message Text
 

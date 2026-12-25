@@ -12,6 +12,7 @@
 #include <spdlog/spdlog.h>
 
 #include "domain/network/inet_address.h"
+#include "infrastructure/logging/level_enabled.h"
 
 namespace dns {
 
@@ -20,7 +21,9 @@ std::vector<domain::DnsServer> parse_resolv_conf(const std::filesystem::path& pa
 
     std::ifstream in(path);
     if (!in) {
-        SPDLOG_DEBUG(R"(Cannot open "{}" -- no resolv.conf bootstrap servers)", path.string());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("Cannot open '{}'; no resolv.conf bootstrap servers", path.string());
+        }
         return servers;
     }
 
@@ -40,8 +43,8 @@ std::vector<domain::DnsServer> parse_resolv_conf(const std::filesystem::path& pa
 
         if (domain::InetAddress::parse(value)) {
             servers.push_back(domain::DnsServer{.address = value, .port = 53});
-        } else {
-            SPDLOG_DEBUG(R"(Ignoring invalid nameserver entry "{}" in "{}")", value, path.string());
+        } else if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("Ignoring invalid nameserver entry '{}' in '{}'", value, path.string());
         }
     }
 

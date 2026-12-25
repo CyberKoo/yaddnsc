@@ -14,6 +14,7 @@
 #include <spdlog/async.h>
 #include <spdlog/sinks/sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
+#include <spdlog/sinks/stdout_sinks.h>
 #include <spdlog/spdlog.h>
 
 #include "support/fmt.hpp"
@@ -22,6 +23,13 @@
 
 namespace logging {
 namespace {
+
+[[nodiscard]] bool is_stdout_console_sink(const spdlog::sink_ptr& sink) noexcept {
+    return std::dynamic_pointer_cast<spdlog::sinks::stdout_color_sink_mt>(sink) != nullptr ||
+           std::dynamic_pointer_cast<spdlog::sinks::stdout_color_sink_st>(sink) != nullptr ||
+           std::dynamic_pointer_cast<spdlog::sinks::stdout_sink_mt>(sink) != nullptr ||
+           std::dynamic_pointer_cast<spdlog::sinks::stdout_sink_st>(sink) != nullptr;
+}
 
 /// Bounded queue size: large enough for a startup burst (plugin logs, DNS
 /// debug) well above the steady-state rate. A full queue must not block the
@@ -48,9 +56,9 @@ constexpr std::size_t LOG_DRAIN_THREADS = 1;
 }  // namespace
 
 void initialize() {
-    // Take the sinks the process already logs through (the default logger's
-    // coloured stdout sink), falling back to a fresh stdout sink if no default
-    // logger is currently installed.
+    // Preserve any non-console sink installed before initialize() (e.g. test
+    // capture sinks), but replace spdlog's built-in stdout console sink with
+    // stderr so diagnostic logs never mix with user-facing CLI stdout output.
     const auto existing = spdlog::default_logger();
     std::string logger_name;
     std::vector<spdlog::sink_ptr> sinks;
@@ -58,11 +66,19 @@ void initialize() {
     auto flush_level = spdlog::level::off;
     if (existing != nullptr) {
         logger_name = existing->name();
-        sinks = existing->sinks();
         level = existing->level();
         flush_level = existing->flush_level();
-    } else {
-        sinks.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
+        sinks.reserve(existing->sinks().size());
+        for (const auto& sink : existing->sinks()) {
+            if (is_stdout_console_sink(sink)) {
+                sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
+            } else {
+                sinks.push_back(sink);
+            }
+        }
+    }
+    if (sinks.empty()) {
+        sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
     }
 
     spdlog::init_thread_pool(LOG_QUEUE_CAPACITY, LOG_DRAIN_THREADS);

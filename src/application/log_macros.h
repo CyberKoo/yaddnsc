@@ -15,6 +15,7 @@
         }                                                                                   \
     } while (0)
 
+#define YLOG_TRACE(logger, ...) YLOG(logger, app::LogLevel::TRACE, __VA_ARGS__)
 #define YLOG_DEBUG(logger, ...) YLOG(logger, app::LogLevel::DEBUG, __VA_ARGS__)
 #define YLOG_INFO(logger, ...) YLOG(logger, app::LogLevel::INFO, __VA_ARGS__)
 #define YLOG_WARN(logger, ...) YLOG(logger, app::LogLevel::WARN, __VA_ARGS__)

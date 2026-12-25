@@ -14,6 +14,7 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 
 ### Changed
 
+- Diagnostic logs now write to `stderr` instead of `stdout`, keeping CLI presentation output clean; one-shot diagnostic commands now default to `warn` logging (`-d`/`--log-level` still override), startup configuration and plugin-load rejections log at `error` instead of `critical`, and passing `--log-level=trace` to a build without `-DYADDNSC_ENABLE_TRACE=ON` emits a runtime warning.
 - IPv6 interface address selection now inspects kernel address flags (Linux Netlink `RTM_GETADDR` and macOS/BSD `SIOCGIFAFLAG_IN6`), excluding tentative, DAD-failed, and deprecated addresses and preferring stable addresses over RFC 4941/8981 temporary privacy addresses.
 - Subdomain update tasks now apply bounded random startup jitter to spread initial requests and exponential backoff (capped at one hour) across consecutive upstream failures when no provider `Retry-After` hint is present.
 

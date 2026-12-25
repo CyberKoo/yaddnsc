@@ -23,7 +23,7 @@ ProcessLogging::~ProcessLogging() noexcept = default;
 
 void report_bootstrap_failure(const std::exception& error) noexcept {
     try {
-        SPDLOG_CRITICAL("Unhandled exception. Error: {}", error.what());
+        SPDLOG_CRITICAL("Unhandled exception: {}", error.what());
     } catch (...) {
         // Best-effort diagnostic at the top-level exit boundary; never terminate.
     }

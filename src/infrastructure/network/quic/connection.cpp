@@ -89,7 +89,7 @@ bool OpenSslQuicConnection::is_connection_usable(const void* context) noexcept {
 
 std::expected<void, IoError> OpenSslQuicConnection::open_and_prepare() {
     if (context_ == nullptr) {
-        SPDLOG_ERROR("QUIC connection has no trust context (build one with QuicContext::create_from)");
+        SPDLOG_DEBUG("QUIC connection has no trust context (build one with QuicContext::create_from)");
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
 
@@ -120,27 +120,47 @@ std::expected<void, IoError> OpenSslQuicConnection::open_and_prepare() {
 
     detail::SslPtr ssl{detail::QuicOpenSslAccess::create_ssl(*context_)};
     if (!ssl) {
-        SPDLOG_ERROR("QUIC SSL_new failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("QUIC SSL_new failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
 
     BIO* bio = BIO_new_dgram(fd_.get(), BIO_NOCLOSE);
     if (bio == nullptr) {
-        SPDLOG_ERROR("QUIC BIO_new_dgram failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("QUIC BIO_new_dgram failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     SSL_set_bio(ssl.get(), bio, bio);
 
     if (SSL_set1_initial_peer_addr(ssl.get(), peer_bio_addr.get()) != 1) {
-        SPDLOG_ERROR("SSL_set1_initial_peer_addr failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("SSL_set1_initial_peer_addr failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     if (SSL_set_blocking_mode(ssl.get(), 0) != 1) {
-        SPDLOG_ERROR("SSL_set_blocking_mode failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("SSL_set_blocking_mode failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     if (SSL_set_default_stream_mode(ssl.get(), SSL_DEFAULT_STREAM_MODE_NONE) != 1) {
-        SPDLOG_ERROR("SSL_set_default_stream_mode failed: {}", detail::ssl_errors());
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("SSL_set_default_stream_mode failed: {}", detail::ssl_errors());
+        } else {
+            ERR_clear_error();
+        }
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     if (auto identified = detail::apply_verification_identity(ssl.get(), SSL_get0_param(ssl.get()),
@@ -220,7 +240,11 @@ coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::handshake() {
                 break;
             case detail::SslWaitAction::END_OF_STREAM:
             case detail::SslWaitAction::FAILED:
-                SPDLOG_ERROR(R"(QUIC handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
+                if (logging::level_enabled(spdlog::level::debug)) {
+                    SPDLOG_DEBUG(R"(QUIC handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
+                } else {
+                    ERR_clear_error();
+                }
                 co_return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
         }
     }
@@ -262,8 +286,8 @@ coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::ensure_connected
         }
         state_ = ConnectionState::ESTABLISHED;
     }
-    if (logging::level_enabled(spdlog::level::debug)) {
-        SPDLOG_DEBUG(R"(QUIC session established with "{}" ({}))", peer_label(), SSL_get_version(conn_.get()));
+    if (logging::level_enabled(spdlog::level::trace)) {
+        SPDLOG_TRACE(R"(QUIC session established with "{}" ({}))", peer_label(), SSL_get_version(conn_.get()));
     }
     co_return {};
 }

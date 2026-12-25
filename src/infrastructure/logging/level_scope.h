@@ -23,6 +23,9 @@ public:
     /// Construct a scope that suppresses all log emission (`off`).
     [[nodiscard]] static LevelScope silent();
 
+    /// Whether infrastructure and loop TRACE logs were compiled into this build.
+    [[nodiscard]] static bool trace_compiled_in() noexcept;
+
     ~LevelScope() noexcept;
 
     LevelScope(const LevelScope&) = delete;

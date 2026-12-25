@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
 
 #include "infrastructure/http/error.h"
@@ -15,6 +16,7 @@
 #include "infrastructure/http/session_policy.h"
 #include "infrastructure/http/transport.h"
 #include "infrastructure/http/wire_request.h"
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
 #include "support/uri/uri.h"
@@ -59,6 +61,10 @@ coro::Task<std::expected<Response, Error>> exchange_once(const Origin& origin, s
     auto raw = co_await attempt();
     if (!raw && raw.error().code == ErrorCode::CONNECTION_LOST &&
         SessionPolicy::may_replay(wire->method, request.replay_safe, /*reused=*/false)) {
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("HTTP connection lost for {} \"{}\"; replaying on fresh connection",
+                         protocol::method_name(wire->method), redacted_url(wire->target));
+        }
         addresses = co_await resolve_host(origin.host, options);
         if (!addresses) {
             co_return std::unexpected(std::move(addresses.error()));
@@ -117,6 +123,10 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, R
         if (eval.plan->cross_origin) {
             initial_session = nullptr;
             session_locked = false;
+        }
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("HTTP redirect {} \"{}\" -> \"{}\"", response->status(),
+                         redacted_url(current_uri.get_raw_uri()), redacted_url(eval.plan->uri.get_raw_uri()));
         }
         request = std::move(eval.plan->next);
         current_uri = std::move(eval.plan->uri);
