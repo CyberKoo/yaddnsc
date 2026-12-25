@@ -20,6 +20,13 @@ If a rule is genuinely unclear or conflicts with the task at hand, say so explic
 
 Across the rules, **must / must not** are hard requirements, **prefer / normally** describe defaults, and **may** permits an exception under the stated conditions. Tool configuration and CI checks support these rules but do not prove all requirements are automatically enforced.
 
+## Mandatory Pre-Push Verification
+
+Before pushing any change that touches source files, headers, build files, or tests:
+
+- You **must** run `./test/ci-sim/precheck.sh auto` (see [`docs/ci.md`](docs/ci.md#local-ci-simulation)) and verify it passes — do not substitute a single ad-hoc compiler build.
+- You **must not** bypass `.githooks/pre-push` with `--no-verify`.
+
 ## Reference
 
 User- and maintainer-facing explanations, build commands, and current tool/CI enforcement live under [`docs/`](docs/). These are informative, not normative.
