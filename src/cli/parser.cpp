@@ -3,9 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,7 +16,6 @@
 #include "application/ports/log_level.h"
 #include "application/requests.h"
 #include "cli/command.h"
-#include "cli/presenter.h"
 #include "domain/dns/record_kind.h"
 
 #include "version.h"
@@ -33,6 +30,19 @@ struct GlobalOptions {
 struct DnsResolveOptions {
     app::DnsResolveRequest request;
     std::string type_text{"A"};
+};
+
+/// Stack-allocated backing storage for every subcommand option; CLI11 callbacks
+/// run synchronously inside app.parse(argc, argv) before parse() returns.
+struct ParsedOptions {
+    app::DaemonRequest run;
+    app::DriverListRequest driver_list;
+    app::DriverInfoRequest driver_info;
+    app::InterfaceIpRequest interface_ip;
+    DnsResolveOptions dns_resolve;
+    app::DnsResolverRequest dns_resolver;
+    app::ConfigShowRequest config_show;
+    app::ConfigTestRequest config_test;
 };
 
 constexpr std::array<std::pair<std::string_view, app::LogLevel>, 5> LOG_LEVEL_OPTIONS{{
@@ -60,30 +70,27 @@ void add_config_option(CLI::App* subcommand, CommandT& command) {
         ->check(CLI::ExistingFile);
 }
 
-void register_run(CLI::App& app, std::optional<Cli::Command>& command) {
-    auto opts = std::make_shared<app::DaemonRequest>();
+void register_run(CLI::App& app, ParsedOptions& parsed, std::optional<Cli::Command>& command) {
     auto* run = app.add_subcommand("run", "Run the DDNS client");
-    add_config_option(run, *opts);
-    run->callback([&command, opts] { command = *opts; });
+    add_config_option(run, parsed.run);
+    run->callback([&command, &opts = parsed.run] { command = opts; });
 }
 
-void register_driver(CLI::App& app, std::optional<Cli::Command>& command) {
+void register_driver(CLI::App& app, ParsedOptions& parsed, std::optional<Cli::Command>& command) {
     auto* driver = app.add_subcommand("driver", "Manage DDNS driver modules");
     driver->require_subcommand(1);
 
-    auto list_opts = std::make_shared<app::DriverListRequest>();
     auto* list = driver->add_subcommand("list", "List all loaded drivers");
-    add_config_option(list, *list_opts);
-    list->callback([&command, list_opts] { command = app::DiagnosticRequest{*list_opts}; });
+    add_config_option(list, parsed.driver_list);
+    list->callback([&command, &opts = parsed.driver_list] { command = app::DiagnosticRequest{opts}; });
 
-    auto info_opts = std::make_shared<app::DriverInfoRequest>();
     auto* info = driver->add_subcommand("info", "Show detailed information about a driver");
-    add_config_option(info, *info_opts);
-    info->add_option("name", info_opts->name, "Driver name (e.g. simple, cloudflare)")->required();
-    info->callback([&command, info_opts] { command = app::DiagnosticRequest{*info_opts}; });
+    add_config_option(info, parsed.driver_info);
+    info->add_option("name", parsed.driver_info.name, "Driver name (e.g. simple, cloudflare)")->required();
+    info->callback([&command, &opts = parsed.driver_info] { command = app::DiagnosticRequest{opts}; });
 }
 
-void register_interface(CLI::App& app, std::optional<Cli::Command>& command) {
+void register_interface(CLI::App& app, ParsedOptions& parsed, std::optional<Cli::Command>& command) {
     auto* iface = app.add_subcommand("interface", "Query network interfaces");
     iface->alias("if");
     iface->alias("net");
@@ -92,13 +99,12 @@ void register_interface(CLI::App& app, std::optional<Cli::Command>& command) {
     auto* list = iface->add_subcommand("list", "List all network interfaces");
     list->callback([&command] { command = app::DiagnosticRequest{app::InterfaceListRequest{}}; });
 
-    auto ip_opts = std::make_shared<app::InterfaceIpRequest>();
     auto* ip = iface->add_subcommand("ip", "Show IP addresses of a network interface");
-    ip->add_option("name", ip_opts->name, "Interface name (e.g. eth0, en0)")->required();
-    ip->callback([&command, ip_opts] { command = app::DiagnosticRequest{*ip_opts}; });
+    ip->add_option("name", parsed.interface_ip.name, "Interface name (e.g. eth0, en0)")->required();
+    ip->callback([&command, &opts = parsed.interface_ip] { command = app::DiagnosticRequest{opts}; });
 }
 
-void register_dns(CLI::App& app, std::optional<Cli::Command>& command) {
+void register_dns(CLI::App& app, ParsedOptions& parsed, std::optional<Cli::Command>& command) {
     auto* dns = app.add_subcommand("dns", "DNS lookup and diagnostics");
     dns->require_subcommand(1);
 
@@ -112,43 +118,40 @@ void register_dns(CLI::App& app, std::optional<Cli::Command>& command) {
     }
     record_type_description += ')';
 
-    auto resolve_opts = std::make_shared<DnsResolveOptions>();
     auto* resolve = dns->add_subcommand("resolve", "Resolve a hostname");
     resolve->alias("r");
-    add_config_option(resolve, resolve_opts->request);
-    resolve->add_option("hostname", resolve_opts->request.host, "Hostname to resolve (e.g. example.com)")->required();
-    resolve->add_option("--type", resolve_opts->type_text, record_type_description)
+    add_config_option(resolve, parsed.dns_resolve.request);
+    resolve->add_option("hostname", parsed.dns_resolve.request.host, "Hostname to resolve (e.g. example.com)")
+        ->required();
+    resolve->add_option("--type", parsed.dns_resolve.type_text, record_type_description)
         ->default_str("A")
         ->check(CLI::IsMember(std::vector<std::string>{record_types.begin(), record_types.end()}));
-    resolve->callback([&command, resolve_opts] {
-        if (const auto type = magic_enum::enum_cast<domain::RecordKind>(resolve_opts->type_text); type.has_value()) {
-            resolve_opts->request.type = *type;
+    resolve->callback([&command, &opts = parsed.dns_resolve] {
+        if (const auto type = magic_enum::enum_cast<domain::RecordKind>(opts.type_text); type.has_value()) {
+            opts.request.type = *type;
         }
-        command = app::DiagnosticRequest{resolve_opts->request};
+        command = app::DiagnosticRequest{opts.request};
     });
 
-    auto resolver_opts = std::make_shared<app::DnsResolverRequest>();
     auto* resolver = dns->add_subcommand("resolver", "Show configured resolver details");
-    add_config_option(resolver, *resolver_opts);
-    resolver->callback([&command, resolver_opts] { command = app::DiagnosticRequest{*resolver_opts}; });
+    add_config_option(resolver, parsed.dns_resolver);
+    resolver->callback([&command, &opts = parsed.dns_resolver] { command = app::DiagnosticRequest{opts}; });
 }
 
-void register_config(CLI::App& app, std::optional<Cli::Command>& command) {
+void register_config(CLI::App& app, ParsedOptions& parsed, std::optional<Cli::Command>& command) {
     auto* cfg = app.add_subcommand("config", "Configuration management");
     cfg->require_subcommand(1);
 
-    auto show_opts = std::make_shared<app::ConfigShowRequest>();
     auto* show = cfg->add_subcommand("show", "Print resolved configuration as JSON");
     show->alias("s");
-    add_config_option(show, *show_opts);
-    show->callback([&command, show_opts] { command = app::DiagnosticRequest{*show_opts}; });
+    add_config_option(show, parsed.config_show);
+    show->callback([&command, &opts = parsed.config_show] { command = app::DiagnosticRequest{opts}; });
 
-    auto test_opts = std::make_shared<app::ConfigTestRequest>();
     auto* test = cfg->add_subcommand("test", "Validate configuration file and exit");
     test->alias("t");
-    test->add_flag("-q,--quiet", test_opts->quiet, "Suppress success message");
-    add_config_option(test, *test_opts);
-    test->callback([&command, test_opts] { command = app::DiagnosticRequest{*test_opts}; });
+    test->add_flag("-q,--quiet", parsed.config_test.quiet, "Suppress success message");
+    add_config_option(test, parsed.config_test);
+    test->callback([&command, &opts = parsed.config_test] { command = app::DiagnosticRequest{opts}; });
 }
 
 void register_info(CLI::App& app, std::optional<Cli::Command>& command) {
@@ -160,6 +163,7 @@ void register_info(CLI::App& app, std::optional<Cli::Command>& command) {
 Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     std::optional<Command> command;
     GlobalOptions options;
+    ParsedOptions parsed;
 
     CLI::App app{"Yet another DDNS client"};
     app.set_version_flag("-v,--version", std::string(YADDNSC::get_full_version()), "Print version information");
@@ -179,11 +183,11 @@ Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     app.add_option("--log-level", options.log_level, log_level_description)
         ->check(CLI::IsMember(std::move(allowed_log_levels)));
 
-    register_run(app, command);
-    register_driver(app, command);
-    register_interface(app, command);
-    register_dns(app, command);
-    register_config(app, command);
+    register_run(app, parsed, command);
+    register_driver(app, parsed, command);
+    register_interface(app, parsed, command);
+    register_dns(app, parsed, command);
+    register_config(app, parsed, command);
     register_info(app, command);
 
     try {
@@ -193,8 +197,7 @@ Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     }
 
     if (!command.has_value()) {
-        return Cli::EarlyExit{.code = Cli::present_error(std::runtime_error(
-                                  "no subcommand specified. Use --help to see available commands."))};
+        return Cli::ParseError{.message = "no subcommand specified. Use --help to see available commands."};
     }
 
     std::optional<app::LogLevel> log_level;

@@ -26,8 +26,6 @@
 #include "domain/update/update_task.h"
 #include "support/random_engine.hpp"
 
-#include "min_update_interval.h"
-
 namespace app {
 
 namespace {
@@ -41,7 +39,6 @@ namespace {
     return elapsed >= force_interval;
 }
 
-constexpr auto MAX_RETRY_AFTER = std::chrono::hours{1};
 constexpr unsigned int MAX_BACKOFF_FAILURES = 30U;
 
 /// Uniform random startup jitter in [0, min(max_jitter, update_interval / 2)].
@@ -96,27 +93,72 @@ constexpr unsigned int MAX_BACKOFF_FAILURES = 30U;
     return coro::TimePoint{elapsed + delay};
 }
 
+struct NextSchedule {
+    coro::Duration delay;
+    bool anchored_at_failure{false};
+    bool retry_after_clamped{false};
+};
+
+/// Pure scheduling policy for the next cycle after a completed or timed-out attempt.
+[[nodiscard]] NextSchedule compute_cycle_schedule(int update_interval, bool succeeded, bool skipped_no_address,
+                                                  int retry_after_seconds, unsigned int consecutive_failures,
+                                                  const UpdatePolicy& policy) noexcept {
+    if (retry_after_seconds > 0) {
+        const auto requested = std::chrono::seconds{retry_after_seconds};
+        const bool clamped = requested > policy.max_retry_after;
+        return NextSchedule{
+            .delay = std::min(requested, policy.max_retry_after),
+            .anchored_at_failure = true,
+            .retry_after_clamped = clamped,
+        };
+    }
+    if (!succeeded && !skipped_no_address) {
+        return NextSchedule{
+            .delay = compute_backoff_delay(update_interval, consecutive_failures, policy.max_failure_backoff),
+            .anchored_at_failure = consecutive_failures > 1U,
+        };
+    }
+    return NextSchedule{
+        .delay = std::chrono::seconds{update_interval},
+        .anchored_at_failure = false,
+    };
+}
+
+[[nodiscard]] std::optional<coro::TimePoint> compute_next_start(coro::TimePoint now, coro::TimePoint current_next_start,
+                                                                coro::Duration delay,
+                                                                bool anchored_at_failure) noexcept {
+    const auto schedule_from = anchored_at_failure ? now : current_next_start;
+    auto deadline = add_deadline(schedule_from, delay);
+    if (!deadline) {
+        return std::nullopt;
+    }
+    if (!anchored_at_failure && *deadline < now) {
+        return now;
+    }
+    return deadline;
+}
+
 }  // namespace
 
 coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain::SubdomainConfig& subdomain,
                                 const Services& services) {
-    domain::SubdomainConfig effective = subdomain;
     domain::UpdateTask task{
         .domain = domain,
-        .subdomain = effective,
+        .subdomain = subdomain,
         .fqdn = domain::make_fqdn(domain.name, subdomain.name),
     };
 
+    const int min_interval = std::max(1, services.policy.min_update_interval);
+    int update_interval = subdomain.update_interval;
     // Configurations built without static validation still need a pacing wait.
-    if (effective.update_interval <= 0) {
+    if (update_interval <= 0) {
         YLOG_WARN(services.logger,
                   "Subdomain \"{}\" has a non-positive update interval ({}); clamping to the minimum {}s", task.fqdn,
-                  effective.update_interval, YADDNSC_MIN_UPDATE_INTERVAL);
-        effective.update_interval = YADDNSC_MIN_UPDATE_INTERVAL;
+                  update_interval, min_interval);
+        update_interval = min_interval;
     }
 
     const int force_interval = domain.force_update;
-    const int update_interval = effective.update_interval;
 
     if (const auto jitter = compute_startup_jitter(services.policy.max_startup_jitter, update_interval);
         jitter > std::chrono::milliseconds::zero()) {
@@ -150,11 +192,16 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
                                                                  co_return co_await update_task(task, services);
                                                              });
 
+            if (outcome.timed_out) {
+                YLOG_WARN(services.logger, "Update cycle for \"{}\" timed out after {}ms", task.fqdn,
+                          services.policy.update_budget.count());
+            }
+
             const bool succeeded = !outcome.timed_out && outcome->has_value();
             const bool skipped_no_address = !outcome.timed_out && !outcome->has_value() &&
                                             outcome->error().code == domain::UpdateError::Code::SKIPPED_NO_ADDRESS;
-            const bool has_retry_after =
-                !outcome.timed_out && !outcome->has_value() && outcome->error().retry_after_seconds > 0;
+            const int retry_after_seconds =
+                (!outcome.timed_out && !outcome->has_value()) ? outcome->error().retry_after_seconds : 0;
 
             if (succeeded) {
                 consecutive_failures = 0;
@@ -165,38 +212,20 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
                 ++consecutive_failures;
             }
 
-            if (has_retry_after && std::chrono::seconds(outcome->error().retry_after_seconds) > MAX_RETRY_AFTER) {
+            const auto schedule = compute_cycle_schedule(update_interval, succeeded, skipped_no_address,
+                                                         retry_after_seconds, consecutive_failures, services.policy);
+            if (schedule.retry_after_clamped) {
                 YLOG_WARN(services.logger, "Provider retry hint for \"{}\" is clamped from {}s to {}s", task.fqdn,
-                          outcome->error().retry_after_seconds,
-                          std::chrono::duration_cast<std::chrono::seconds>(MAX_RETRY_AFTER).count());
-            }
-
-            // Provider retry_after and backed-off retries start at failure and
-            // restart the schedule there; the plain interval continues from the
-            // scheduled start.
-            coro::Duration delay = std::chrono::seconds{update_interval};
-            bool anchored_at_failure = false;
-            if (has_retry_after) {
-                delay = std::min(std::chrono::seconds(outcome->error().retry_after_seconds),
-                                 std::chrono::duration_cast<std::chrono::seconds>(MAX_RETRY_AFTER));
-                anchored_at_failure = true;
-            } else if (!succeeded && !skipped_no_address) {
-                delay =
-                    compute_backoff_delay(update_interval, consecutive_failures, services.policy.max_failure_backoff);
-                anchored_at_failure = consecutive_failures > 1U;
+                          retry_after_seconds, services.policy.max_retry_after.count());
             }
 
             const auto now = co_await coro::current_time();
-            const auto schedule_from = anchored_at_failure ? now : next_start;
-            const auto deadline = add_deadline(schedule_from, delay);
+            const auto deadline = compute_next_start(now, next_start, schedule.delay, schedule.anchored_at_failure);
             if (!deadline) {
                 YLOG_ERROR(services.logger, "Update schedule for \"{}\" exhausted the timer range", task.fqdn);
                 co_return;
             }
             next_start = *deadline;
-            if (!anchored_at_failure && next_start < now) {
-                next_start = now;
-            }
 
             co_await coro::sleep_until(next_start);
             continue;
@@ -204,13 +233,12 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
             YLOG_DEBUG(services.logger, "Subdomain task for \"{}\" stopped", task.fqdn);
             throw;
         } catch (const std::exception& error) {
-            YLOG_ERROR(services.logger, "Update cycle for \"{}\" failed; retrying after the update interval: {}",
-                       task.fqdn, error.what());
+            YLOG_ERROR(services.logger, "Update cycle for \"{}\" failed; retrying with backoff: {}", task.fqdn,
+                       error.what());
         } catch (...) {
-            YLOG_ERROR(
-                services.logger,
-                "Update cycle for \"{}\" failed with a non-standard exception; retrying after the update interval",
-                task.fqdn);
+            YLOG_ERROR(services.logger,
+                       "Update cycle for \"{}\" failed with a non-standard exception; retrying with backoff",
+                       task.fqdn);
         }
 
         // Preserve the former restart policy: a defect makes the next cycle
@@ -223,7 +251,7 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
         const auto delay =
             compute_backoff_delay(update_interval, consecutive_failures, services.policy.max_failure_backoff);
         const auto now = co_await coro::current_time();
-        const auto deadline = add_deadline(now, delay);
+        const auto deadline = compute_next_start(now, next_start, delay, /*anchored_at_failure=*/true);
         if (!deadline) {
             YLOG_ERROR(services.logger, "Update schedule for \"{}\" exhausted the timer range", task.fqdn);
             co_return;

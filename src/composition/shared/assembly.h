@@ -2,9 +2,11 @@
 #define YADDNSC_COMPOSITION_SHARED_ASSEMBLY_H
 
 #include <chrono>
+#include <expected>
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "application/services.h"
 #include "domain/config/runtime_config.h"
@@ -13,6 +15,8 @@
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
+
+#include "min_update_interval.h"
 
 namespace domain {
 struct ConfigError;
@@ -31,10 +35,6 @@ namespace logging {
 class ExternalLogger;
 }  // namespace logging
 
-namespace app {
-class LoggerPort;
-}  // namespace app
-
 namespace Composition::internal {
 /// Production defaults shared by the command assembly paths.
 inline constexpr dns::Policy DNS_POLICY{};
@@ -43,17 +43,22 @@ inline constexpr dns::Policy DNS_POLICY{};
 /// the same plugin call.
 inline constexpr std::chrono::milliseconds CONFIG_VALIDATION_BUDGET{5000};
 inline constexpr std::chrono::milliseconds STARTUP_JITTER_BUDGET{5000};
+inline constexpr std::chrono::seconds DNS_DIAGNOSTIC_BUDGET{30};
 inline constexpr app::UpdatePolicy UPDATE_POLICY{
     .driver_validation_budget = CONFIG_VALIDATION_BUDGET,
     .max_startup_jitter = STARTUP_JITTER_BUDGET,
+    .min_update_interval = YADDNSC_MIN_UPDATE_INTERVAL,
 };
 /// Internal startup helpers; call on the main thread before coro::run.
 /// Configuration and loader failures abort the command; allocation defects propagate.
+[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> try_load_runtime_config(
+    const std::string& path);
 [[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& path);
 [[nodiscard]] domain::ResolverSettings load_resolver_config(const std::string& path);
 [[nodiscard]] DriverCatalog load_driver_catalog(const std::string& path);
 [[nodiscard]] DriverCatalog load_catalog(const domain::DriverSettings& settings);
 [[nodiscard]] DriverCatalog load_catalog(const domain::RuntimeConfig& config);
+[[nodiscard]] std::vector<std::string> collect_config_error_messages(std::span<const domain::ConfigError> errors);
 [[nodiscard]] std::string format_config_errors(std::span<const domain::ConfigError> errors);
 [[nodiscard]] std::shared_ptr<const net::TlsContext> make_default_tls_context();
 [[nodiscard]] http::Options make_coro_http_options(const domain::ResolverSettings& resolver,

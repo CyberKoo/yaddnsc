@@ -273,9 +273,10 @@ auto note = "net::Stream; class NetworkInterfaces;";
                   "DNS endpoint and codec sub-layers must not depend on network"},
         GuardCase{"DnsFacadeIncludesResolver", "#include \"infrastructure/dns/resolver/resolver.h\"\n", true,
                   "src/infrastructure/dns/resolver/dispatcher.cpp"},
-        GuardCase{"IpSourceSystemIncludesAsync", "#include \"infrastructure/ip_source/source/iface.h\"\n", false,
-                  "src/infrastructure/ip_source/system/iface_util.cpp",
-                  "system IP-source helpers must not depend on async IP sources"},
+        GuardCase{
+            "IpSourceSystemIncludesAsync", "#include \"infrastructure/ip_source/source/iface.h\"\n", false,
+            "src/infrastructure/ip_source/system/iface_util.cpp",
+            "system IP-source helpers must not depend on application, DNS codec, async IP sources, HTTP, or coro"},
         GuardCase{"HttpIncludesResolver", "#include \"infrastructure/network/address/host_resolver.h\"\n", true,
                   "src/infrastructure/http/probe.cpp"},
         GuardCase{"CoroLoggingBackend", "#include <spdlog/spdlog.h>\n", false, "src/coro/probe.cpp",

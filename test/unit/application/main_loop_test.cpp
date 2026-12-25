@@ -34,9 +34,11 @@
 
 #include "application/ports/driver_update.h"
 #include "application/ports/gateway.h"
+#include "application/ports/gateway_factory.h"
 #include "application/ports/ip_source.h"
 #include "application/ports/log.h"
 #include "application/ports/resolver.h"
+#include "application/ports/stop_signal.h"
 #include "application/services.h"
 #include "application/tasks/subdomain_task.h"
 #include "application/tasks/update_task.h"
@@ -206,12 +208,46 @@ private:
     std::shared_ptr<State> state_;
 };
 
+class LambdaGatewayFactory final : public app::GatewayFactoryPort {
+public:
+    explicit LambdaGatewayFactory(std::function<std::unique_ptr<app::GatewayPort>(coro::Nursery&)> fn)
+        : fn_(std::move(fn)) {}
+
+    [[nodiscard]] std::unique_ptr<app::GatewayPort> create(coro::Nursery& bridge_nursery) override {
+        return fn_(bridge_nursery);
+    }
+
+private:
+    std::function<std::unique_ptr<app::GatewayPort>(coro::Nursery&)> fn_;
+};
+
+class TestStopSignal final : public app::StopSignalPort {
+public:
+    explicit TestStopSignal(const coro::StopSignals& signals) : signals_(signals) {}
+
+    TestStopSignal(const coro::StopSignals& signals, std::function<coro::Task<void>()> custom_wait)
+        : signals_(signals), custom_wait_(std::move(custom_wait)) {}
+
+    [[nodiscard]] bool stop_requested() const noexcept override { return signals_.requested(); }
+
+    [[nodiscard]] coro::Task<void> wait_for_stop() override {
+        if (custom_wait_) {
+            return custom_wait_();
+        }
+        return signals_.wait();
+    }
+
+private:
+    const coro::StopSignals& signals_;
+    std::function<coro::Task<void>()> custom_wait_;
+};
+
 [[nodiscard]] domain::SubdomainConfig make_subdomain(std::string name, int interval) {
     domain::SubdomainConfig subdomain;
+    subdomain.interface = name;
     subdomain.name = std::move(name);
     subdomain.type = domain::RecordKind::A;
     subdomain.ip_source = domain::IpSource::INTERFACE;
-    subdomain.interface = "lo";
     subdomain.update_interval = interval;
     return subdomain;
 }
@@ -686,20 +722,21 @@ TEST(MainLoop, MainLoopSupervisesSubdomainsAndStopsOnSigint) {
     NullLogger logger;
 
     const auto config = make_config({make_subdomain("bad", 1), make_subdomain("good", 1)}, 1, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
-    EXPECT_EQ(outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     // The healthy subdomain updated at least twice; the failing one never did.
     EXPECT_GE(gateway_state->calls, 2);
     for (const auto& fqdn : gateway_state->fqdns) {
@@ -719,15 +756,16 @@ TEST(MainLoop, SubdomainDefectRetriesTheCycleAfterTheInterval) {
     RecordingLogger logger;
 
     const auto config = make_config({make_subdomain("only", 10)}, 10, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     auto task = [&]() -> coro::Task<void> {
@@ -774,20 +812,21 @@ TEST(MainLoop, SubdomainDefectIsReportedAndSiblingsSurvive) {
     RecordingLogger logger;
 
     const auto config = make_config({make_subdomain("bad", 1), make_subdomain("good", 1)}, 1, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
-    EXPECT_EQ(outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     EXPECT_GE(gateway_state->calls, 2);
     // A failed cycle must never vanish silently: the defect is reported,
     // naming the subdomain.
@@ -818,20 +857,21 @@ TEST(MainLoop, SigtermStopsTheRunWithSuccess) {
     NullLogger logger;
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
-    EXPECT_EQ(outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     EXPECT_EQ(gateway_state->calls, 1);
 }
 
@@ -846,20 +886,21 @@ TEST(MainLoop, AlreadyRequestedStopSkipsValidationAndUpdates) {
     NullLogger logger;
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
-    EXPECT_EQ(outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     EXPECT_EQ(gateway_state->calls, 0);
     EXPECT_EQ(gateway_state->validation.calls, 0);
 }
@@ -911,19 +952,20 @@ void run_until_second_sigint() {
     NullLogger logger;
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&](coro::Nursery& root) -> std::unique_ptr<app::GatewayPort> {
+        root.spawn_discard(cleanup());
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop, [&]() -> coro::Task<void> {
+                                   co_await stop.wait();
+                                   first_stop_observed = true;
+                               }};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&](coro::Nursery& root) -> std::unique_ptr<app::GatewayPort> {
-            root.spawn_discard(cleanup());
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&]() -> coro::Task<void> {
-            co_await stop.wait();
-            first_stop_observed = true;
-        },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
     coro::run(loop, coro::with_nursery([&](coro::Nursery& nursery) -> coro::Task<void> {
                   nursery.spawn_discard(sender());
@@ -952,15 +994,16 @@ TEST(MainLoop, StartupValidation_RejectionFailsBeforeAnyUpdate) {
         domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "missing url", 0};
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
@@ -968,7 +1011,7 @@ TEST(MainLoop, StartupValidation_RejectionFailsBeforeAnyUpdate) {
     // A driver that says its parameters are wrong must not have any update
     // published against them, and the startup has to fail so a supervisor does
     // not restart into the same mistake.
-    EXPECT_EQ(outcome, app::MainLoopOutcome::ConfigurationRejected);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::CONFIGURATION_REJECTED);
     EXPECT_EQ(gateway_state->validation.calls, 1);
     EXPECT_EQ(gateway_state->calls, 0);
 }
@@ -990,22 +1033,23 @@ TEST(MainLoop, StartupValidation_DriverWithoutEntryWarnsAndRuns) {
     };
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
     // A plugin built against an older ABI cannot stop a daemon that updates
     // correctly; the run warns and proceeds.
-    EXPECT_EQ(outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     EXPECT_EQ(gateway_state->validation.calls, 0);
     EXPECT_EQ(gateway_state->calls, 1);
 
@@ -1030,21 +1074,22 @@ TEST(MainLoop, StartupValidation_TimeoutFailsBeforeAnyUpdate) {
     gateway_state->validation.hang = 3600s;  // never answers within the budget
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
         .policy = app::UpdatePolicy{.driver_validation_budget = 5s},
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
-    EXPECT_EQ(outcome, app::MainLoopOutcome::ConfigurationRejected);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::CONFIGURATION_REJECTED);
     EXPECT_EQ(gateway_state->calls, 0);
 }
 
@@ -1062,15 +1107,16 @@ TEST(MainLoop, StartupValidation_AncestorCancellationSkipsUpdates) {
     bool completed = false;
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
         .policy = app::UpdatePolicy{.driver_validation_budget = 3600s},
     };
 
@@ -1113,18 +1159,18 @@ TEST(MainLoop, StopSignalCancelsStartupValidation) {
         signal_sent = (::kill(::getpid(), SIGTERM) == 0);
     };
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{
+        [state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> { return std::make_unique<ProbeGateway>(state); }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
         .policy = app::UpdatePolicy{.driver_validation_budget = 3600s},
     };
-    app::MainLoopOutcome main_loop_outcome = app::MainLoopOutcome::ConfigurationRejected;
+    app::MainLoopOutcome main_loop_outcome = app::MainLoopOutcome::CONFIGURATION_REJECTED;
     const auto timed = coro::run(loop, coro::with_timeout(5s, [&]() {
                                      return coro::with_nursery([&](coro::Nursery& nursery) -> coro::Task<void> {
                                          nursery.spawn_discard(sender());
@@ -1137,7 +1183,7 @@ TEST(MainLoop, StopSignalCancelsStartupValidation) {
     EXPECT_TRUE(stop.requested());
     EXPECT_TRUE(validation_cancelled);
     EXPECT_FALSE(validation_completed);
-    EXPECT_EQ(main_loop_outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(main_loop_outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     EXPECT_EQ(state->validation.calls, 1);
     EXPECT_EQ(state->calls, 0);
     EXPECT_TRUE(state->destroyed);
@@ -1155,21 +1201,22 @@ TEST(MainLoop, SigtermDuringGatewayConstructionStopsBeforeAnyUpdate) {
     NullLogger logger;
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        ::kill(::getpid(), SIGTERM);
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            ::kill(::getpid(), SIGTERM);
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     const auto outcome = coro::run(loop, app::main_loop(config, runtime_services));
 
-    EXPECT_EQ(outcome, app::MainLoopOutcome::GracefulShutdown);
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
     EXPECT_TRUE(stop.requested());
     EXPECT_EQ(gateway_state->calls, 0);
     EXPECT_TRUE(gateway_state->destroyed);
@@ -1186,18 +1233,19 @@ TEST(MainLoop, StopWaitFailureCancelsRunBeforeAnyUpdate) {
     NullLogger logger;
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop, []() -> coro::Task<void> {
+                                   throw std::invalid_argument("stop wait failed");
+                                   co_return;
+                               }};
     const app::RuntimeServices runtime_services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = []() -> coro::Task<void> {
-            throw std::invalid_argument("stop wait failed");
-            co_return;
-        },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
 
     EXPECT_THROW(run_main_loop(loop, config, runtime_services), std::invalid_argument);
@@ -1228,16 +1276,17 @@ TEST(MainLoop, AncestorCancellation_KeepsGatewayAliveThroughBridgeChildCleanup) 
     NullLogger logger;
     const auto state = std::make_shared<ProbeGateway::State>();
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[state](coro::Nursery& root) -> std::unique_ptr<app::GatewayPort> {
+        root.spawn_discard(gateway_child_cleanup(state));
+        return std::make_unique<ProbeGateway>(state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [state](coro::Nursery& root) -> std::unique_ptr<app::GatewayPort> {
-            root.spawn_discard(gateway_child_cleanup(state));
-            return std::make_unique<ProbeGateway>(state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
     auto task = [&]() -> coro::Task<void> {
         auto outcome = co_await coro::with_timeout(5s, [&]() { return app::main_loop(config, services); });
@@ -1258,15 +1307,16 @@ TEST(MainLoop, MainLoop_AncestorCancellation_DrainsAndPropagates) {
     const auto gateway_state = std::make_shared<ProbeGateway::State>();
     NullLogger logger;
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
+    LambdaGatewayFactory gateway_factory{[&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
+        return std::make_unique<ProbeGateway>(gateway_state);
+    }};
+    TestStopSignal stop_signal{stop};
     const app::RuntimeServices services{
         .resolver = resolver,
         .ip_source = ip_source,
         .logger = logger,
-        .make_gateway = [&gateway_state](coro::Nursery&) -> std::unique_ptr<app::GatewayPort> {
-            return std::make_unique<ProbeGateway>(gateway_state);
-        },
-        .stop_requested = [&stop] { return stop.requested(); },
-        .wait_for_stop = [&stop] { return stop.wait(); },
+        .gateway_factory = gateway_factory,
+        .stop_signal = stop_signal,
     };
     bool root_returned = false;
     auto task = [&]() -> coro::Task<void> {

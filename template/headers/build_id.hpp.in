@@ -3,8 +3,8 @@
 // Source: template/headers/build_id.hpp.in
 //
 
-#ifndef YADDNSC_BUILD_ID_H
-#define YADDNSC_BUILD_ID_H
+#ifndef YADDNSC_BUILD_ID_HPP
+#define YADDNSC_BUILD_ID_HPP
 
 #include <cstdint>
 #include <string_view>
@@ -92,4 +92,4 @@ constexpr std::uint64_t COMPILER_ID_HASH =
 
 }  // namespace BuildId
 
-#endif  // YADDNSC_BUILD_ID_H
+#endif  // YADDNSC_BUILD_ID_HPP

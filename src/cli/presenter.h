@@ -9,10 +9,13 @@
 #include <string_view>
 #include <vector>
 
+#include "domain/config/dns_config.h"
+
 namespace app {
 struct DnsResolveOutcome;
 struct DriverListItem;
-struct InterfaceListItem;
+struct InterfaceInfo;
+using InterfaceListItem = InterfaceInfo;
 struct DriverDescription;
 }  // namespace app
 
@@ -31,7 +34,7 @@ namespace Cli {
 struct ConfigTestError {
     enum class Kind { VERIFICATION, FATAL, GENERIC };
     Kind kind;
-    std::string message;
+    std::vector<std::string> messages;
 };
 
 /// CLI-only outcome; quiet suppresses success output, not failure diagnostics.
@@ -77,7 +80,7 @@ struct DnsServerView {
 [[nodiscard]] int present_dns_resolve(const app::DnsResolveOutcome& outcome);
 
 /// `dns resolver` — configured resolver details; endpoint formatting is owned here.
-[[nodiscard]] int present_dns_resolver(bool use_custom_servers, std::string_view strategy,
+[[nodiscard]] int present_dns_resolver(bool use_custom_servers, domain::ResolverStrategy strategy,
                                        const std::vector<DnsServerView>& servers);
 
 /// `config show` — the parsed configuration as redacted JSON.
@@ -89,7 +92,8 @@ struct DnsServerView {
 /// `info` — build configuration block.
 [[nodiscard]] int present_info();
 
-/// Shared catch-all for diagnostic commands: "Error: <what>" on stderr.
+/// Shared catch-all for CLI and diagnostic commands: "Error: <message>" on stderr.
+[[nodiscard]] int present_error(std::string_view message);
 [[nodiscard]] int present_error(const std::exception& e);
 
 }  // namespace Cli

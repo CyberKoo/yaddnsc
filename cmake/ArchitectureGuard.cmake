@@ -436,11 +436,17 @@ guard_check("DNS module must not depend on plugin/OpenSSL (layering)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/*.cpp)
 
-guard_check("system IP-source helpers must not depend on async IP sources, HTTP, or coro"
-    "${INC_RE}[<\"](infrastructure/ip_source/source/|infrastructure/http/|coro/)"
+guard_check("system IP-source helpers must not depend on application, DNS codec, async IP sources, HTTP, or coro"
+    "${INC_RE}[<\"](application/|infrastructure/dns/codec/|infrastructure/ip_source/source/|infrastructure/http/|coro/)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.cpp)
+
+guard_check("async IP sources must not include raw POSIX interface headers directly"
+    "${INC_RE}<(net/if\\.h|ifaddrs\\.h)>"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/source/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/source/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/source/*.cpp)
 
 # ------------------------------------------------------------------------------
 # 9. Concurrency is an implementation detail of the coroutine runtime. A direct

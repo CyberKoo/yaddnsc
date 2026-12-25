@@ -23,7 +23,7 @@ struct DriverDescription {
     /// capability bits. Empty is legal and means the driver supports no ABI
     /// 1.0 record type — a configuration naming one cannot work.
     domain::DriverCapabilities capabilities;
-    /// Whether the plugin exports the optional yaddnsc_driver_validate entry.
+    /// Whether the driver supports pre-start configuration validation.
     /// False means the host cannot confirm this driver's driver_params; the
     /// driver still loads and updates.
     bool supports_validate{false};

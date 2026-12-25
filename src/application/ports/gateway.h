@@ -3,7 +3,6 @@
 
 #include "application/ports/driver_update.h"
 #include "application/ports/driver_validation.h"
-#include "coro/task.hpp"
 
 namespace app {
 

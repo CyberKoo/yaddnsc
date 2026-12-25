@@ -9,7 +9,7 @@
 #include "composition/diagnostics/commands.h"
 #include "composition/diagnostics/config.h"
 #include "composition/diagnostics/dns.h"
-#include "composition/shared/process_logging.hpp"
+#include "composition/shared/process_logging.h"
 
 namespace {
 

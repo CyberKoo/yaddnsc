@@ -8,8 +8,6 @@
 #include <utility>
 #include <vector>
 
-#include <yaddnsc/util/format.hpp>
-
 #include "application/ports/driver_catalog.h"
 #include "application/ports/network_interfaces.h"
 #include "domain/config/runtime_config.h"

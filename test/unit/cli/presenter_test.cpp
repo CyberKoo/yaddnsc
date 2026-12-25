@@ -18,12 +18,13 @@
 
 #include "application/diagnostics.h"
 #include "application/ports/driver_catalog.h"
+#include "domain/config/dns_config.h"
 #include "domain/dns/record_kind.h"
 #include "domain/driver/capabilities.h"
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/error/error.h"
-#include "fixtures/cli_test_support.h"
+#include "fixtures/cli_test_support.hpp"
 
 using namespace CliTestSupport;
 
@@ -93,30 +94,37 @@ TEST(CliPresenterTest, ConfigTest_ErrorPrefixes) {
     {
         StreamCapture err{STDERR_FILENO};
         EXPECT_EQ(Cli::present_config_test(
-                      {.quiet = false, .error = Error{.kind = Error::Kind::VERIFICATION, .message = "m1"}}),
+                      {.quiet = false, .error = Error{.kind = Error::Kind::VERIFICATION, .messages = {"m1", "m1b"}}}),
                   EXIT_FAILURE);
-        EXPECT_EQ(err.str(), "Configuration verification failed: m1\n");
+        EXPECT_EQ(err.str(), "Configuration verification failed: m1\nConfiguration verification failed: m1b\n");
     }
     {
         StreamCapture err{STDERR_FILENO};
         EXPECT_EQ(
-            Cli::present_config_test({.quiet = false, .error = Error{.kind = Error::Kind::FATAL, .message = "m2"}}),
+            Cli::present_config_test({.quiet = false, .error = Error{.kind = Error::Kind::FATAL, .messages = {"m2"}}}),
             EXIT_FAILURE);
         EXPECT_EQ(err.str(), "Fatal error: unrecoverable exception: m2\n");
     }
     {
         StreamCapture err{STDERR_FILENO};
-        EXPECT_EQ(
-            Cli::present_config_test({.quiet = false, .error = Error{.kind = Error::Kind::GENERIC, .message = "m3"}}),
-            EXIT_FAILURE);
+        EXPECT_EQ(Cli::present_config_test(
+                      {.quiet = false, .error = Error{.kind = Error::Kind::GENERIC, .messages = {"m3"}}}),
+                  EXIT_FAILURE);
         EXPECT_EQ(err.str(), "Failed to validate configuration: m3\n");
     }
 }
 
 TEST(CliPresenterTest, ErrorCatchAll_PrintsToStderr) {
-    StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Cli::present_error(std::runtime_error("boom")), EXIT_FAILURE);
-    EXPECT_EQ(err.str(), "Error: boom\n");
+    {
+        StreamCapture err{STDERR_FILENO};
+        EXPECT_EQ(Cli::present_error(std::runtime_error("boom")), EXIT_FAILURE);
+        EXPECT_EQ(err.str(), "Error: boom\n");
+    }
+    {
+        StreamCapture err{STDERR_FILENO};
+        EXPECT_EQ(Cli::present_error("missing subcommand"), EXIT_FAILURE);
+        EXPECT_EQ(err.str(), "Error: missing subcommand\n");
+    }
 }
 
 // The resolver line is formatted from the view the composition root hands
@@ -130,7 +138,7 @@ TEST(CliPresenterTest, DnsResolver_SchemeWithPath_PrintsOriginAndPath) {
                                                                                       .has_scheme = true}}};
 
     StdoutCapture capture;
-    EXPECT_EQ(Cli::present_dns_resolver(true, "CONCURRENT", servers), EXIT_SUCCESS);
+    EXPECT_EQ(Cli::present_dns_resolver(true, domain::ResolverStrategy::CONCURRENT, servers), EXIT_SUCCESS);
     EXPECT_EQ(capture.str(),
               "DNS resolver configuration:\n"
               "  Custom server: yes\n"
@@ -149,7 +157,7 @@ TEST(CliPresenterTest, DnsResolver_SchemeWithRootPath_OmitsThePath) {
              .origin = "https://dns.example", .host_literal = "dns.example", .path = "/", .has_scheme = true}}};
 
     StdoutCapture capture;
-    EXPECT_EQ(Cli::present_dns_resolver(true, "CONCURRENT", servers), EXIT_SUCCESS);
+    EXPECT_EQ(Cli::present_dns_resolver(true, domain::ResolverStrategy::CONCURRENT, servers), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("    - https://dns.example\n"), std::string::npos);
 }
 
@@ -163,7 +171,7 @@ TEST(CliPresenterTest, DnsResolver_BareAddress_PrintsHostAndPort) {
              Cli::DnsServerEndpoint{.origin = "8.8.8.8", .host_literal = "8.8.8.8", .path = "", .has_scheme = false}}};
 
     StdoutCapture capture;
-    EXPECT_EQ(Cli::present_dns_resolver(true, "CONCURRENT", servers), EXIT_SUCCESS);
+    EXPECT_EQ(Cli::present_dns_resolver(true, domain::ResolverStrategy::CONCURRENT, servers), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("    - 8.8.8.8:53\n"), std::string::npos);
 }
 
@@ -173,13 +181,13 @@ TEST(CliPresenterTest, DnsResolver_UnparsableAddress_FallsBackToTheRawText) {
     const std::vector<Cli::DnsServerView> servers{{.original = "::not a uri::", .port = 53, .endpoint = std::nullopt}};
 
     StdoutCapture capture;
-    EXPECT_EQ(Cli::present_dns_resolver(true, "CONCURRENT", servers), EXIT_SUCCESS);
+    EXPECT_EQ(Cli::present_dns_resolver(true, domain::ResolverStrategy::CONCURRENT, servers), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("    - ::not a uri::\n"), std::string::npos);
 }
 
 TEST(CliPresenterTest, DnsResolver_WithoutServers_PrintsNoServerList) {
     StdoutCapture capture;
-    EXPECT_EQ(Cli::present_dns_resolver(false, "FALLBACK", {}), EXIT_SUCCESS);
+    EXPECT_EQ(Cli::present_dns_resolver(false, domain::ResolverStrategy::FALLBACK, {}), EXIT_SUCCESS);
     EXPECT_EQ(capture.str(),
               "DNS resolver configuration:\n"
               "  Custom server: no\n"

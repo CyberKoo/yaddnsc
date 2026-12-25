@@ -9,10 +9,12 @@
 #include <ranges>
 #include <string_view>
 
+#include <magic_enum/magic_enum.hpp>
 #include <yaddnsc/util/format.hpp>
 
 #include "application/diagnostics.h"
 #include "application/ports/driver_catalog.h"
+#include "domain/config/dns_config.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/error/error.h"
@@ -142,13 +144,13 @@ namespace {
 
 }  // namespace
 
-int Cli::present_dns_resolver(const bool use_custom_servers, const std::string_view strategy,
+int Cli::present_dns_resolver(const bool use_custom_servers, const domain::ResolverStrategy strategy,
                               const std::vector<DnsServerView>& servers) {
     std::println(
         "DNS resolver configuration:\n"
         "  Custom server: {}\n"
         "  Strategy:      {}",
-        use_custom_servers ? "yes" : "no", strategy);
+        use_custom_servers ? "yes" : "no", magic_enum::enum_name(strategy));
 
     if (!servers.empty()) {
         std::println("  Servers ({}):", servers.size());
@@ -176,20 +178,19 @@ int Cli::present_config_test(const ConfigTestOutcome& outcome) {
     const auto& error = *outcome.error;
     switch (error.kind) {
         case ConfigTestError::Kind::VERIFICATION:
-            // The message may carry several collected errors, one per line;
-            // repeat the prefix so every line reads as a complete statement.
-            for (std::string_view rest = error.message; !rest.empty();) {
-                const auto newline = rest.find('\n');
-                const auto line = rest.substr(0, newline);
-                std::println(std::cerr, "Configuration verification failed: {}", line);
-                rest = newline == std::string_view::npos ? std::string_view{} : rest.substr(newline + 1);
+            for (const auto& message : error.messages) {
+                std::println(std::cerr, "Configuration verification failed: {}", message);
             }
             break;
         case ConfigTestError::Kind::FATAL:
-            std::println(std::cerr, "Fatal error: unrecoverable exception: {}", error.message);
+            for (const auto& message : error.messages) {
+                std::println(std::cerr, "Fatal error: unrecoverable exception: {}", message);
+            }
             break;
         case ConfigTestError::Kind::GENERIC:
-            std::println(std::cerr, "Failed to validate configuration: {}", error.message);
+            for (const auto& message : error.messages) {
+                std::println(std::cerr, "Failed to validate configuration: {}", message);
+            }
             break;
     }
     return EXIT_FAILURE;
@@ -230,7 +231,11 @@ int Cli::present_info() {
     return EXIT_SUCCESS;
 }
 
-int Cli::present_error(const std::exception& e) {
-    std::println(std::cerr, "Error: {}", e.what());
+int Cli::present_error(const std::string_view message) {
+    std::println(std::cerr, "Error: {}", message);
     return EXIT_FAILURE;
+}
+
+int Cli::present_error(const std::exception& e) {
+    return present_error(e.what());
 }

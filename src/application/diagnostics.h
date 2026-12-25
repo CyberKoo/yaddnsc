@@ -6,12 +6,11 @@
 #include <vector>
 
 #include "application/ports/driver_catalog.h"
+#include "application/ports/network_interfaces.h"
 #include "coro/task.hpp"
-#include "coro/time.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/error/error.h"
-#include "domain/network/inet_address.h"
 
 /// Diagnostic command handlers — thin application functions over the ports.
 ///
@@ -20,7 +19,6 @@
 /// functions on purpose: per-command service classes would be empty shells.
 namespace app {
 
-class NetworkInterfacesPort;
 class ResolverPort;
 
 /// One row of `driver list`: the loaded name plus either its descriptor
@@ -35,10 +33,7 @@ struct DriverListItem {
 [[nodiscard]] std::vector<DriverListItem> list_drivers(const DriverCatalogPort& catalog);
 
 /// One row of `interface list`: an interface name and its addresses.
-struct InterfaceListItem {
-    std::string name;
-    std::vector<domain::InetAddress> addresses;
-};
+using InterfaceListItem = InterfaceInfo;
 
 /// List every interface with its addresses. Rows come from a single
 /// enumeration pass (NetworkInterfacesPort::list()), so an interface that
@@ -53,15 +48,10 @@ struct DnsResolveOutcome {
 };
 
 /// Look up a typed record through the resolver port. The caller owns record-kind
-/// parsing, so this function contains no command-line or string conversion.
+/// parsing and any surrounding deadline scope (`coro::with_timeout`), so this
+/// function carries no command-line conversion or I/O budget parameter.
 [[nodiscard]] coro::Task<DnsResolveOutcome> dns_resolve(ResolverPort& resolver, std::string host,
                                                         domain::RecordKind type);
-
-/// Bounded one-shot lookup. Own timeout becomes a CONNECTION error; ancestor
-/// cancellation and defects propagate. No signal watcher is installed here.
-/// The resolver must outlive the task; call on the loop thread.
-[[nodiscard]] coro::Task<DnsResolveOutcome> dns_resolve_command(ResolverPort& resolver, std::string host,
-                                                                domain::RecordKind type, coro::Duration budget);
 
 }  // namespace app
 

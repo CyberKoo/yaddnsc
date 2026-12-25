@@ -17,12 +17,12 @@ struct RuntimeServices;
 /// treat it.
 enum class MainLoopOutcome {
     /// A stop request ended the run: the work drained cleanly.
-    GracefulShutdown,
+    GRACEFUL_SHUTDOWN,
     /// Startup validation rejected the configuration, so nothing was
     /// published against it.
-    ConfigurationRejected,
+    CONFIGURATION_REJECTED,
     /// Every subdomain task retired without a stop request.
-    UpdateTasksEnded,
+    UPDATE_TASKS_ENDED,
 };
 
 /// Validate driver parameters, then run one supervised task per subdomain.

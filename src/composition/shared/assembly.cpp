@@ -17,22 +17,19 @@
 #include "coro/host.h"
 #include "coro/loop.h"
 #include "domain/error/error.h"
-#include "infrastructure/config/config.h"
 #include "infrastructure/config/config_exception.h"
 #include "infrastructure/config/loader.h"
-#include "infrastructure/config/normalizer.h"
-#include "infrastructure/config/static_validator.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
 #include "infrastructure/dns/resolver/factory.h"
-#if YADDNSC_HAS_DOQ
 #include "infrastructure/network/quic/context.h"
-#endif
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/plugin/driver_loader.h"
 #include "infrastructure/plugin/plugin_load_exception.h"
+#include "infrastructure/plugin/plugin_package.h"
 
+#include "config_cmake.h"
 #include "version.h"
 
 namespace {
@@ -155,6 +152,16 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 //  Shared assembly — the single entry points every command builds on.
 // -----------------------------------------------------------------------
 
+/// Extract the human-readable messages from collected validation errors.
+[[nodiscard]] std::vector<std::string> collect_config_error_messages(std::span<const domain::ConfigError> errors) {
+    std::vector<std::string> messages;
+    messages.reserve(errors.size());
+    for (const auto& error : errors) {
+        messages.push_back(error.message);
+    }
+    return messages;
+}
+
 /// Join every collected validation error into one message so one command
 /// reports all problems instead of only the first.
 [[nodiscard]] std::string format_config_errors(std::span<const domain::ConfigError> errors) {
@@ -170,23 +177,31 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 
 /// Load exactly one validated runtime configuration for a composition path.
 /// No runtime dependency may re-normalize the raw DTO afterwards.
-[[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& config_path) {
+[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> try_load_runtime_config(
+    const std::string& config_path) {
     auto config = Config::load_and_validate_runtime_config(config_path);
     if (!config.has_value()) {
-        throw ConfigException(format_config_errors(config.error()));
+        return std::unexpected(std::move(config.error()));
     }
     fill_bootstrap_servers(config->resolver);
     return std::move(*config);
 }
 
-[[nodiscard]] domain::ResolverSettings load_resolver_config(const std::string& config_path) {
-    const auto raw = Config::load_config(config_path);
-    if (const auto errors = Config::validate_resolver(raw); !errors.empty()) {
-        throw ConfigException(format_config_errors(errors));
+[[nodiscard]] domain::RuntimeConfig load_runtime_config(const std::string& config_path) {
+    auto config = try_load_runtime_config(config_path);
+    if (!config.has_value()) {
+        throw ConfigException(format_config_errors(config.error()));
     }
-    auto resolver = Config::normalize_resolver_settings(raw.resolver, raw.bootstrap_dns);
-    fill_bootstrap_servers(resolver);
-    return resolver;
+    return std::move(*config);
+}
+
+[[nodiscard]] domain::ResolverSettings load_resolver_config(const std::string& config_path) {
+    auto resolver = Config::load_and_validate_resolver_settings(config_path);
+    if (!resolver.has_value()) {
+        throw ConfigException(format_config_errors(resolver.error()));
+    }
+    fill_bootstrap_servers(*resolver);
+    return std::move(*resolver);
 }
 
 /// Fill a catalog with the configured drivers.
@@ -203,10 +218,7 @@ DriverCatalog load_catalog(const domain::DriverSettings& settings) {
         SPDLOG_WARN("{}", warning);
     }
     for (const auto& skipped : loaded->skipped) {
-        const std::string_view path{skipped.driver};
-        const auto separator = path.rfind('/');
-        const auto filename = separator == std::string_view::npos ? path : path.substr(separator + 1);
-        SPDLOG_WARN("Skipping driver '{}': {}", filename, skipped.message);
+        SPDLOG_WARN("Skipping driver '{}': {}", plugin::driver_library_name(skipped.driver), skipped.message);
     }
 
     DriverCatalog catalog{std::move(loaded->packages)};
@@ -224,8 +236,7 @@ DriverCatalog load_catalog(const domain::RuntimeConfig& config) {
 }
 
 DriverCatalog load_driver_catalog(const std::string& config_path) {
-    const auto raw = Config::load_config(config_path);
-    return load_catalog(Config::normalize_driver_settings(raw.drivers));
+    return load_catalog(Config::load_driver_settings(config_path));
 }
 
 }  // namespace Composition::internal

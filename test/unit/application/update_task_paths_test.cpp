@@ -307,10 +307,11 @@ TEST(UpdateTaskPaths, DriverTransportFailureIsOnlyDebugLogged) {
 }
 
 // ---------------------------------------------------------------------------
-// Exception arms: a defect is downgraded, an allocation failure is not
+// Exception propagation: unexpected defects propagate to supervision instead
+// of being disguised as ordinary retryable business errors.
 // ---------------------------------------------------------------------------
 
-TEST(UpdateTaskPaths, GatewayThrowingStdExceptionBecomesAnUnknownError) {
+TEST(UpdateTaskPaths, GatewayThrowingStdExceptionPropagatesToSupervision) {
     ScriptedResolver resolver;
     ScriptedIpSource ip_source;
     ScriptedGateway gateway;
@@ -320,18 +321,10 @@ TEST(UpdateTaskPaths, GatewayThrowingStdExceptionBecomesAnUnknownError) {
 
     const Cycle cycle;
     const domain::UpdateTask task = cycle.task(false);
-    const auto outcome = run_cycle(task, services);
-
-    ASSERT_FALSE(outcome.has_value());
-    EXPECT_EQ(outcome.error().code, domain::UpdateError::Code::UNKNOWN);
-    EXPECT_EQ(outcome.error().message, "plugin segfaulted");
-    EXPECT_TRUE(logged(logger, app::LogLevel::ERROR,
-                       {"Unhandled exception during update of \"www.example.com\"", "plugin segfaulted"}));
+    EXPECT_THROW({ [[maybe_unused]] const auto outcome = run_cycle(task, services); }, std::runtime_error);
 }
 
-TEST(UpdateTaskPaths, GatewayThrowingNonStandardBecomesAGenericUnknownError) {
-    // A driver that throws something the host cannot describe still ends the
-    // cycle as a value, with the legacy wording that names no detail.
+TEST(UpdateTaskPaths, GatewayThrowingNonStandardPropagatesToSupervision) {
     ScriptedResolver resolver;
     ScriptedIpSource ip_source;
     ScriptedGateway gateway;
@@ -341,13 +334,7 @@ TEST(UpdateTaskPaths, GatewayThrowingNonStandardBecomesAGenericUnknownError) {
 
     const Cycle cycle;
     const domain::UpdateTask task = cycle.task(false);
-    const auto outcome = run_cycle(task, services);
-
-    ASSERT_FALSE(outcome.has_value());
-    EXPECT_EQ(outcome.error().code, domain::UpdateError::Code::UNKNOWN);
-    EXPECT_EQ(outcome.error().message, "Unknown non-standard exception");
-    EXPECT_TRUE(
-        logged(logger, app::LogLevel::ERROR, {"Unknown non-standard exception during update for \"www.example.com\""}));
+    EXPECT_THROW({ [[maybe_unused]] const auto outcome = run_cycle(task, services); }, int);
 }
 
 TEST(UpdateTaskPaths, AllocationFailureFromTheGatewayPropagates) {

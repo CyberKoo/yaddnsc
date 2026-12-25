@@ -5,21 +5,23 @@
 #include "main_loop.h"
 
 #include <cstddef>
-#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "application/config_validation.h"
 #include "application/log_macros.h"
 #include "application/ports/driver_validation.h"
 #include "application/ports/gateway.h"
+#include "application/ports/gateway_factory.h"
+#include "application/ports/stop_signal.h"
 #include "application/services.h"
 #include "application/tasks/subdomain_task.h"
 #include "coro/cancel_scope.h"
 #include "coro/fwd.h"
 #include "coro/nursery.hpp"
+#include "coro/scope.hpp"
 #include "coro/with_nursery.hpp"
 #include "domain/config/runtime_config.h"
 
@@ -28,12 +30,10 @@ namespace app {
 namespace {
 
 /// The process adapter latches the request and handles repeated Ctrl-C itself.
-coro::Task<void> watch_stop(const RuntimeServices& services, coro::CancelScope*& work_scope) {
-    co_await services.wait_for_stop();
-    YLOG_INFO(services.logger, "Received stop signal, shutting down...");
-    if (work_scope != nullptr) {
-        work_scope->cancel();
-    }
+coro::Task<void> watch_stop(StopSignalPort& stop_signal, const LoggerPort& logger, coro::CancelScope& work_scope) {
+    co_await stop_signal.wait_for_stop();
+    YLOG_INFO(logger, "Received stop signal, shutting down...");
+    work_scope.cancel();
 }
 
 /// Number of configured subdomain records — the unit the work phase announces
@@ -47,36 +47,13 @@ coro::Task<void> watch_stop(const RuntimeServices& services, coro::CancelScope*&
 }
 
 /// Validate before publishing, then supervise one task per subdomain.
-/// Publish the group's scope so the stop watcher can cancel validation/work.
 /// Returns false on validation rejection; cancellation follows scope semantics.
 coro::Task<bool> run_work(const std::shared_ptr<const domain::RuntimeConfig>& config, const Services& services,
-                          DriverValidationPort& validation, coro::CancelScope*& work_scope,
-                          const std::function<bool()>& stop_requested) {
-    // Runner-owned publication: only its post-drain destruction clears the borrow.
-    struct WorkResources {
-        coro::CancelScope** published;
-
-        explicit WorkResources(coro::CancelScope*& scope) noexcept : published(&scope) {}
-
-        WorkResources(WorkResources&& other) noexcept : published(std::exchange(other.published, nullptr)) {}
-
-        WorkResources(const WorkResources&) = delete;
-        WorkResources& operator=(const WorkResources&) = delete;
-        WorkResources& operator=(WorkResources&&) = delete;
-
-        ~WorkResources() noexcept {
-            if (published != nullptr) {
-                *published = nullptr;
-            }
-        }
-    };
-
+                          DriverValidationPort& validation, const StopSignalPort& stop_signal) {
     bool rejected = false;
     co_await coro::with_nursery(
-        WorkResources{work_scope},
-        [&](coro::Nursery& work, WorkResources&) -> coro::Task<void> {
-            work_scope = &work.scope();
-            if (stop_requested()) {
+        [&](coro::Nursery& work) -> coro::Task<void> {
+            if (stop_signal.stop_requested()) {
                 work.cancel();
                 co_return;
             }
@@ -98,7 +75,7 @@ coro::Task<bool> run_work(const std::shared_ptr<const domain::RuntimeConfig>& co
                 co_return;
             }
 
-            if (stop_requested()) {
+            if (stop_signal.stop_requested()) {
                 work.cancel();
                 co_return;
             }
@@ -119,7 +96,6 @@ coro::Task<bool> run_work(const std::shared_ptr<const domain::RuntimeConfig>& co
 coro::Task<MainLoopOutcome> main_loop(std::shared_ptr<const domain::RuntimeConfig> config, RuntimeServices services) {
     const std::size_t task_count = count_records(*config);
 
-    coro::CancelScope* work_scope = nullptr;
     // The work phase reports whether it got as far as running the loops: a
     // rejected configuration leaves nothing running and is a startup failure.
     bool ran_updates = false;
@@ -131,32 +107,39 @@ coro::Task<MainLoopOutcome> main_loop(std::shared_ptr<const domain::RuntimeConfi
 
     co_await coro::with_nursery(
         RootResources{}, [&](coro::Nursery& root, RootResources& resources) -> coro::Task<void> {
-            resources.gateway = services.make_gateway(root);
+            resources.gateway = services.gateway_factory.create(root);
             resources.services.emplace(services.resolver, services.ip_source, *resources.gateway, services.logger,
                                        services.policy);
-            root.spawn(watch_stop(services, work_scope));
-            ran_updates =
-                co_await run_work(config, *resources.services, *resources.gateway, work_scope, services.stop_requested);
+            // work_scope strictly outlives both watch_stop and run_work because
+            // the nested session nursery joins watch_stop before exiting.
+            co_await coro::with_cancel_scope([&](coro::CancelScope& work_scope) -> coro::Task<void> {
+                co_await coro::with_nursery([&](coro::Nursery& session) -> coro::Task<void> {
+                    session.spawn(watch_stop(services.stop_signal, services.logger, work_scope));
+                    ran_updates =
+                        co_await run_work(config, *resources.services, *resources.gateway, services.stop_signal);
+                    session.cancel();
+                });
+            });
             root.cancel();
         });
     YLOG_INFO(services.logger, "All tasks drained, shutting down");
 
-    if (!ran_updates && !services.stop_requested()) {
+    if (!ran_updates && !services.stop_signal.stop_requested()) {
         // run_work returns false only when validation rejected the
         // configuration; the rejection itself is already logged. The startup
         // has to fail so a supervisor does not restart into the same mistake.
-        co_return MainLoopOutcome::ConfigurationRejected;
+        co_return MainLoopOutcome::CONFIGURATION_REJECTED;
     }
-    if (task_count > 0 && !services.stop_requested()) {
+    if (task_count > 0 && !services.stop_signal.stop_requested()) {
         // Defensive: subdomain tasks retry failed cycles after defects, so a
         // normal return here means every task retired without a shutdown
         // request — which no current path does. If that ever changes, exit
         // with a failure status so a supervisor (Restart=on-failure) starts
         // the daemon again instead of leaving a husk.
         YLOG_CRITICAL(services.logger, "All subdomain tasks have died; exiting with a failure status");
-        co_return MainLoopOutcome::UpdateTasksEnded;
+        co_return MainLoopOutcome::UPDATE_TASKS_ENDED;
     }
-    co_return MainLoopOutcome::GracefulShutdown;
+    co_return MainLoopOutcome::GRACEFUL_SHUTDOWN;
 }
 
 }  // namespace app

@@ -1,18 +1,21 @@
 #include "dns.h"
 
 #include <chrono>
+#include <expected>
 #include <string>
+#include <utility>
 #include <vector>
-
-#include <magic_enum/magic_enum.hpp>
 
 #include "application/diagnostics.h"
 #include "application/requests.h"
 #include "cli/presenter.h"
 #include "composition/shared/assembly.h"
 #include "coro/run.hpp"
+#include "coro/scope.hpp"
 #include "domain/config/dns_config.h"
-#include "infrastructure/config/config.h"
+#include "domain/error/dns_error.h"
+#include "domain/error/dns_error_info.h"
+#include "infrastructure/config/loader.h"
 #include "infrastructure/dns/resolver/resolver_adapter.h"
 #include "support/uri/uri.h"
 
@@ -51,20 +54,35 @@ int run_dns_resolve(const app::DnsResolveRequest& request) {
     dns::DispatcherResolverPort resolver_port{*dispatcher};
     // A plain root preserves the default Ctrl-C disposition for this one-shot request.
     auto loop = internal::make_traced_loop();
-    const auto outcome =
-        coro::run(*loop, app::dns_resolve_command(resolver_port, request.host, request.type, std::chrono::seconds{30}));
+    auto bounded = coro::run(*loop, coro::with_timeout(internal::DNS_DIAGNOSTIC_BUDGET, [&resolver_port, &request] {
+        return app::dns_resolve(resolver_port, request.host, request.type);
+    }));
+    const app::DnsResolveOutcome outcome =
+        bounded.timed_out
+            ? app::DnsResolveOutcome{
+                  .host = request.host,
+                  .type = request.type,
+                  .lookup = std::unexpected(domain::DnsErrorInfo{
+                      domain::DnsError::CONNECTION,
+                      "DNS lookup timed out after " +
+                          std::to_string(
+                              std::chrono::duration_cast<std::chrono::seconds>(internal::DNS_DIAGNOSTIC_BUDGET)
+                                  .count()) +
+                          "s"}),
+              }
+            : std::move(*bounded);
     return Cli::present_dns_resolve(outcome);
 }
 
 int run_dns_resolver(const app::DnsResolverRequest& request) {
     // Intentionally show the raw DTO: inspection must work even when runtime validation fails.
-    const auto resolver = Config::load_config(request.config_path).resolver;
+    const auto resolver = Config::load_raw_resolver_view(request.config_path);
     std::vector<Cli::DnsServerView> servers;
     servers.reserve(resolver.servers.size());
     for (const auto& server : resolver.servers) {
         servers.push_back(make_dns_server_view(server));
     }
-    return Cli::present_dns_resolver(resolver.use_custom_servers, magic_enum::enum_name(resolver.strategy), servers);
+    return Cli::present_dns_resolver(resolver.use_custom_servers, resolver.strategy, servers);
 }
 
 }  // namespace Composition::detail

@@ -6,19 +6,18 @@
 #define YADDNSC_APPLICATION_SERVICES_H
 
 #include <chrono>
-#include <functional>
-#include <memory>
 
 #include "application/ports/driver_update.h"
-#include "application/ports/gateway.h"
+#include "application/ports/gateway_factory.h"
 #include "application/ports/ip_source.h"
 #include "application/ports/log.h"
 #include "application/ports/resolver.h"
-#include "coro/fwd.h"
+#include "application/ports/stop_signal.h"
 
 namespace app {
 
-/// Stage budgets assembled by composition; cancellation scopes enforce them.
+/// Stage budgets and pacing policies assembled by composition; cancellation
+/// scopes enforce the budgets and scheduling tasks read the pacing limits.
 struct UpdatePolicy {
     std::chrono::milliseconds update_budget{30000};
     std::chrono::milliseconds dns_read_budget{4000};
@@ -31,6 +30,11 @@ struct UpdatePolicy {
     /// Upper bound on exponential backoff for consecutive upstream failures
     /// when the provider does not supply a Retry-After hint.
     std::chrono::seconds max_failure_backoff{3600};
+    /// Fallback pacing interval (seconds) when an unvalidated configuration
+    /// carries a non-positive update interval.
+    int min_update_interval{60};
+    /// Upper bound on provider-supplied Retry-After delays.
+    std::chrono::seconds max_retry_after{3600};
 };
 
 /// Services — what one update cycle needs. All references are non-owning and
@@ -54,13 +58,8 @@ struct RuntimeServices {
     ResolverPort& resolver;
     IpSourcePort& ip_source;
     const LoggerPort& logger;
-    std::function<std::unique_ptr<GatewayPort>(coro::Nursery& bridge_nursery)> make_gateway;
-    /// Latched process stop request; safe to query before launching work.
-    /// Both callbacks are required and their owner must outlive coro::run.
-    std::function<bool()> stop_requested;
-    /// Cancellable wait for that same request, including an earlier arrival.
-    /// The process adapter owns signal installation and forced termination.
-    std::function<coro::Task<void>()> wait_for_stop;
+    GatewayFactoryPort& gateway_factory;
+    StopSignalPort& stop_signal;
     UpdatePolicy policy{};
 };
 

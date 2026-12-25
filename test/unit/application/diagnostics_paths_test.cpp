@@ -385,6 +385,6 @@ TEST(DiagnosticsPaths, ValidateDriverConfigs_RequireValidation_ChecksEarlierDoma
         loop, app::validate_driver_configs(gateway, config, app::ConfigValidationMode::REQUIRE_VALIDATION, 5s));
 
     EXPECT_EQ(outcome.rejection,
-              "Driver 'legacy' does not provide yaddnsc_driver_validate; its configuration was not checked");
+              "Driver 'legacy' does not support configuration validation; its configuration was not checked");
     EXPECT_EQ(gateway.validated, (ValidatedCalls{{"fake", "{}"}}));
 }

@@ -1,18 +1,43 @@
-#include "process_logging.hpp"
+#include "process_logging.h"
 
-Composition::LogLevelScope::LogLevelScope(const std::optional<spdlog::level::level_enum> requested)
-    : previous_level_(spdlog::get_level()), previous_flush_level_(spdlog::default_logger()->flush_level()) {
-    if (!requested.has_value()) {
-        return;
+#include <cstdlib>
+#include <exception>
+#include <functional>
+#include <optional>
+
+#include <spdlog/spdlog.h>
+
+#include "infrastructure/logging/async_logging.h"
+#include "infrastructure/logging/level_scope.h"
+
+namespace Composition::internal {
+namespace {
+
+template<typename ScopeFactory>
+[[nodiscard]] int run_with_session(ScopeFactory&& make_scope, const std::function<int()>& action) {
+    int exit_code = EXIT_FAILURE;
+    try {
+        const logging::Session session;
+        try {
+            const auto log_level = make_scope();
+            exit_code = action();
+        } catch (const std::exception& error) {
+            SPDLOG_CRITICAL("Unhandled exception. Error: {}", error.what());
+        }
+    } catch (const std::exception& error) {
+        SPDLOG_CRITICAL("Unhandled exception. Error: {}", error.what());
     }
-    spdlog::set_level(*requested);
-    if (*requested <= spdlog::level::debug) {
-        spdlog::flush_on(spdlog::level::debug);
-    }
-    SPDLOG_DEBUG("Log level set to {}", spdlog::level::to_string_view(*requested));
+    return exit_code;
 }
 
-Composition::LogLevelScope::~LogLevelScope() noexcept {
-    spdlog::set_level(previous_level_);
-    spdlog::flush_on(previous_flush_level_);
+}  // namespace
+
+int with_logging(const std::optional<app::LogLevel> requested, const std::function<int()>& action) {
+    return run_with_session([requested] { return logging::LevelScope{requested}; }, action);
 }
+
+int with_logging_off(const std::function<int()>& action) {
+    return run_with_session([] { return logging::LevelScope::silent(); }, action);
+}
+
+}  // namespace Composition::internal

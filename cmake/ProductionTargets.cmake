@@ -131,8 +131,8 @@ add_library(yaddnsc_http STATIC
 )
 yaddnsc_production_module(yaddnsc_http)
 target_link_libraries(yaddnsc_http
-    PUBLIC yaddnsc_net yaddnsc_uri yaddnsc_domain
-    PRIVATE picohttpparser spdlog::spdlog yaddnsc_fmt
+    PUBLIC yaddnsc_net yaddnsc_domain
+    PRIVATE yaddnsc_uri picohttpparser spdlog::spdlog yaddnsc_fmt
 )
 
 # Full DNS resolvers (classic, DoT, DoH on yaddnsc_http, DoQ on OpenSSL >= 3.2),
@@ -149,8 +149,8 @@ if (YADDNSC_HAS_DOQ)
 endif ()
 yaddnsc_production_module(yaddnsc_dns)
 target_link_libraries(yaddnsc_dns
-    PUBLIC yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_domain
-    PRIVATE yaddnsc_dns_codec yaddnsc_dns_endpoint yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
+    PUBLIC yaddnsc_domain yaddnsc_dns_endpoint yaddnsc_net yaddnsc_coro yaddnsc_application
+    PRIVATE yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog magic_enum yaddnsc_fmt
 )
 
 # Domain layer — pure rules and value types (no I/O, threading, or clock reads).
@@ -220,11 +220,11 @@ add_library(yaddnsc_config_infrastructure STATIC
     src/infrastructure/config/static_validator.cpp
 )
 yaddnsc_production_module(yaddnsc_config_infrastructure)
-# config/config.h exposes glaze types in its interface; the static validator
-# uses the lightweight URI codec for resolver-address checks.
+# Runtime/composition consumers enter through the Glaze-free config/loader.h
+# façade; glaze::glaze and yaddnsc_uri stay PRIVATE to the config module.
 target_link_libraries(yaddnsc_config_infrastructure
-    PUBLIC yaddnsc_domain yaddnsc_uri glaze::glaze yaddnsc_fmt
-    PRIVATE yaddnsc_dns_endpoint spdlog::spdlog
+    PUBLIC yaddnsc_domain
+    PRIVATE yaddnsc_dns_endpoint yaddnsc_uri glaze::glaze yaddnsc_fmt spdlog::spdlog
 )
 
 # System IP-source helpers — live OS interface enumeration (pure domain + OS).
@@ -320,24 +320,23 @@ target_link_libraries(yaddnsc_composition_shared
     PUBLIC
         yaddnsc_domain
         yaddnsc_application
-        yaddnsc_config_infrastructure
-        yaddnsc_dns_codec
         yaddnsc_dns
-        yaddnsc_ip_source_system
         yaddnsc_plugin_infrastructure
-        yaddnsc_logging_adapter
         yaddnsc_net
-        yaddnsc_uri
+        yaddnsc_http
+    PRIVATE
+        yaddnsc_config_infrastructure
+        yaddnsc_dns_bootstrap
+        yaddnsc_logging_adapter
         spdlog::spdlog
-    PRIVATE yaddnsc_fmt
 )
 
 # Long-running process composition — owns signals, the update loop and its lifecycle.
 add_library(yaddnsc_composition_daemon STATIC src/composition/daemon/run.cpp)
 yaddnsc_production_module(yaddnsc_composition_daemon)
 target_link_libraries(yaddnsc_composition_daemon
-    PUBLIC yaddnsc_composition_shared yaddnsc_ip_source
-    PRIVATE spdlog::spdlog yaddnsc_fmt
+    PUBLIC yaddnsc_application
+    PRIVATE yaddnsc_composition_shared yaddnsc_ip_source yaddnsc_config_infrastructure yaddnsc_logging_adapter spdlog::spdlog
 )
 
 # One-shot diagnostic composition — output goes through the CLI presenter,
@@ -350,6 +349,12 @@ add_library(yaddnsc_composition_diagnostics STATIC
 )
 yaddnsc_production_module(yaddnsc_composition_diagnostics)
 target_link_libraries(yaddnsc_composition_diagnostics
-    PUBLIC yaddnsc_composition_shared yaddnsc_cli_adapter
-    PRIVATE yaddnsc_ip_source spdlog::spdlog magic_enum yaddnsc_fmt
+    PUBLIC yaddnsc_application
+    PRIVATE
+        yaddnsc_composition_shared
+        yaddnsc_cli_adapter
+        yaddnsc_config_infrastructure
+        yaddnsc_ip_source
+        yaddnsc_logging_adapter
+        yaddnsc_uri
 )

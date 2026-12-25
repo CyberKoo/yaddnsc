@@ -41,7 +41,7 @@ coro::Task<ConfigValidationOutcome> validate_driver_configs(DriverValidationPort
                     // This command exists to answer "is this configuration
                     // good?"; an unchecked driver is not an answer.
                     outcome.rejection = fmt::format(
-                        "Driver '{}' does not provide yaddnsc_driver_validate; its configuration was not checked",
+                        "Driver '{}' does not support configuration validation; its configuration was not checked",
                         domain_config.driver);
                     co_return outcome;
                 }

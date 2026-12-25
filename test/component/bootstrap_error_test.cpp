@@ -19,7 +19,7 @@
 #include "application/requests.h"
 #include "composition/daemon/run.h"
 #include "composition/diagnostics/runner.h"
-#include "fixtures/cli_test_support.h"
+#include "fixtures/cli_test_support.hpp"
 #include "fixtures/sample_config.h"
 #include "infrastructure/logging/async_logging.h"
 #include "mocks/allocation_fault.h"

@@ -9,11 +9,12 @@
 #include <gtest/gtest.h>
 #include <spdlog/spdlog.h>
 
+#include "application/ports/log_level.h"
 #include "application/services.h"
 #include "application/tasks/main_loop.h"
 #include "composition/daemon/run.h"
 #include "composition/shared/assembly.h"
-#include "composition/shared/process_logging.hpp"
+#include "infrastructure/logging/level_scope.h"
 
 namespace {
 
@@ -37,7 +38,7 @@ private:
 TEST(LogLevelScope, ExplicitLevelIsAppliedAndRestored) {
     const LogLevelBaseline baseline{spdlog::level::info};
     {
-        const Composition::LogLevelScope scope{spdlog::level::warn};
+        const logging::LevelScope scope{app::LogLevel::WARN};
         EXPECT_EQ(spdlog::get_level(), spdlog::level::warn);
     }
     EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
@@ -45,11 +46,13 @@ TEST(LogLevelScope, ExplicitLevelIsAppliedAndRestored) {
 
 TEST(LogLevelScope, DebugAndTraceEnableDebugFlush) {
     const auto previous_flush = spdlog::default_logger()->flush_level();
-    for (const auto level : {spdlog::level::debug, spdlog::level::trace}) {
+    for (const auto& [app_level, spd_level] :
+         std::initializer_list<std::pair<app::LogLevel, spdlog::level::level_enum>>{
+             {app::LogLevel::DEBUG, spdlog::level::debug}, {app::LogLevel::TRACE, spdlog::level::trace}}) {
         const LogLevelBaseline baseline{spdlog::level::info};
         {
-            const Composition::LogLevelScope scope{level};
-            EXPECT_EQ(spdlog::get_level(), level);
+            const logging::LevelScope scope{app_level};
+            EXPECT_EQ(spdlog::get_level(), spd_level);
             EXPECT_EQ(spdlog::default_logger()->flush_level(), spdlog::level::debug);
         }
         EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
@@ -61,7 +64,7 @@ TEST(LogLevelScope, ErrorLevelDoesNotEnableDebugFlush) {
     const auto previous_flush = spdlog::default_logger()->flush_level();
     const LogLevelBaseline baseline{spdlog::level::info};
     {
-        const Composition::LogLevelScope scope{spdlog::level::err};
+        const logging::LevelScope scope{app::LogLevel::ERROR};
         EXPECT_EQ(spdlog::get_level(), spdlog::level::err);
         EXPECT_EQ(spdlog::default_logger()->flush_level(), previous_flush);
     }
@@ -71,7 +74,7 @@ TEST(LogLevelScope, ErrorLevelDoesNotEnableDebugFlush) {
 TEST(LogLevelScope, OffSilencesOnlyTheCurrentScope) {
     const LogLevelBaseline baseline{spdlog::level::info};
     {
-        const Composition::LogLevelScope scope{spdlog::level::off};
+        const auto scope = logging::LevelScope::silent();
         EXPECT_EQ(spdlog::get_level(), spdlog::level::off);
     }
     EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
@@ -80,10 +83,12 @@ TEST(LogLevelScope, OffSilencesOnlyTheCurrentScope) {
 TEST(LogLevelScope, NoRequestedLevelLeavesThePipelineAlone) {
     const LogLevelBaseline baseline{spdlog::level::info};
     {
-        const Composition::LogLevelScope scope{std::nullopt};
+        const logging::LevelScope scope{std::nullopt};
         EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
+        spdlog::set_level(spdlog::level::err);
     }
-    EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
+    // Inactive scope does not clobber changes made while it was alive.
+    EXPECT_EQ(spdlog::get_level(), spdlog::level::err);
 }
 
 TEST(DaemonProcess, ValidationBudgetMatchesTheRunPathPolicy) {
@@ -102,13 +107,14 @@ TEST(DaemonProcess, UpdatePolicyKeepsTheLibraryDefaultsOutsideTheValidationBudge
 }
 
 TEST(DaemonProcess, OnlyGracefulShutdownExitsZero) {
-    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::GracefulShutdown), EXIT_SUCCESS);
-    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::ConfigurationRejected), EXIT_FAILURE);
-    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::UpdateTasksEnded), EXIT_FAILURE);
+    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::GRACEFUL_SHUTDOWN), EXIT_SUCCESS);
+    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::CONFIGURATION_REJECTED), EXIT_FAILURE);
+    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::UPDATE_TASKS_ENDED), EXIT_FAILURE);
 }
 
 TEST(DaemonProcess, EveryNonShutdownOutcomeFailsTheProcess) {
-    for (const auto outcome : {app::MainLoopOutcome::ConfigurationRejected, app::MainLoopOutcome::UpdateTasksEnded}) {
+    for (const auto outcome :
+         {app::MainLoopOutcome::CONFIGURATION_REJECTED, app::MainLoopOutcome::UPDATE_TASKS_ENDED}) {
         SCOPED_TRACE(static_cast<int>(outcome));
         EXPECT_NE(Daemon::internal::run_exit_code(outcome), EXIT_SUCCESS);
     }

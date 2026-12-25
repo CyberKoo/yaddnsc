@@ -21,7 +21,7 @@
 #include "application/ports/log_level.h"
 #include "application/requests.h"
 #include "cli/command.h"
-#include "fixtures/cli_test_support.h"
+#include "fixtures/cli_test_support.hpp"
 #include "fixtures/sample_config.h"
 
 using namespace CliTestSupport;
@@ -47,27 +47,20 @@ template<typename Request>
     return std::get_if<Cli::EarlyExit>(&result);
 }
 
-}  // namespace
-
-TEST(CliParseTest, NoArgs_ReturnsFailureWithoutCommand) {
-    const auto result = parse({"yaddnsc"});
-
-    const auto* exit = as_exit(result);
-    ASSERT_NE(exit, nullptr);
-    EXPECT_NE(exit->code, 0);
+[[nodiscard]] const Cli::ParseError* as_error(const Cli::ParseResult& result) {
+    return std::get_if<Cli::ParseError>(&result);
 }
 
-// The no-subcommand fallback has no presenter entry of its own: it hands the
-// reason to Cli::present_error, so the wording and the exit code stay the one
-// the presenter's "Error: " contract owns.
-TEST(CliParseTest, NoArgs_PrintsThePresentersErrorLine) {
+}  // namespace
+
+TEST(CliParseTest, NoArgs_ReturnsStructuredParseErrorWithoutPrinting) {
     StreamCapture err{STDERR_FILENO};
     const auto result = parse({"yaddnsc"});
 
-    const auto* exit = as_exit(result);
-    ASSERT_NE(exit, nullptr);
-    EXPECT_EQ(exit->code, EXIT_FAILURE);
-    EXPECT_EQ(err.str(), "Error: no subcommand specified. Use --help to see available commands.\n");
+    const auto* error = as_error(result);
+    ASSERT_NE(error, nullptr);
+    EXPECT_EQ(error->message, "no subcommand specified. Use --help to see available commands.");
+    EXPECT_TRUE(err.str().empty());
 }
 
 TEST(CliParseTest, VersionFlag_ExitsZero) {

@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <optional>
+#include <string>
 #include <variant>
 
 #include "application/ports/log_level.h"
@@ -17,21 +18,25 @@ struct Invocation {
     std::optional<app::LogLevel> log_level{};  ///< nullopt keeps the logging backend default
 };
 
-/// Early-exit outcome when parsing handled the request (--help, --version, or rejection).
+/// Early-exit outcome when CLI11 handled the request directly (--help, --version,
+/// or a CLI11 option/argument error).
 struct EarlyExit {
     int code{EXIT_SUCCESS};
 };
 
-/// Result of parsing the command line: either an invocation to execute or an exit code.
-using ParseResult = std::variant<Invocation, EarlyExit>;
+/// Structured parse rejection for caller presentation (e.g. missing subcommand).
+struct ParseError {
+    std::string message;
+};
+
+/// Result of parsing the command line: an invocation to execute, a CLI11 early
+/// exit, or a structured parse error for the entry point to present.
+using ParseResult = std::variant<Invocation, EarlyExit, ParseError>;
 
 /// Parse argv into semantic application requests. Callbacks only fill the
 /// command variant — no configuration loading, plugin loading, DNS or interface
 /// queries and no global log-level changes happen here. The process-wide logging
-/// override is returned separately from the command request. --help/--version and parse errors
-/// print through CLI11; every other rejection — including the no-subcommand
-/// fallback — is presented through Cli::present_error, so the wording and the
-/// exit code stay the presenter's single source.
+/// override is returned separately from the command request.
 [[nodiscard]] ParseResult parse(int argc, char* argv[]);
 
 }  // namespace Cli

@@ -32,7 +32,7 @@
 #include "cli/parser.h"
 #include "composition/daemon/run.h"
 #include "composition/diagnostics/runner.h"
-#include "fixtures/cli_test_support.h"
+#include "fixtures/cli_test_support.hpp"
 #include "fixtures/sample_config.h"
 #include "infrastructure/ip_source/source/system_network_interfaces.h"
 

@@ -4,8 +4,8 @@
 // and the command component tests (test/component/cli_test.cpp).
 // =============================================================================
 
-#ifndef YADDNSC_TEST_FIXTURES_CLI_TEST_SUPPORT_H
-#define YADDNSC_TEST_FIXTURES_CLI_TEST_SUPPORT_H
+#ifndef YADDNSC_TEST_FIXTURES_CLI_TEST_SUPPORT_HPP
+#define YADDNSC_TEST_FIXTURES_CLI_TEST_SUPPORT_HPP
 
 #include <atomic>
 #include <cstdio>
@@ -145,4 +145,4 @@ using StdoutCapture = StreamCapture;
 
 }  // namespace CliTestSupport
 
-#endif  // YADDNSC_TEST_FIXTURES_CLI_TEST_SUPPORT_H
+#endif  // YADDNSC_TEST_FIXTURES_CLI_TEST_SUPPORT_HPP
