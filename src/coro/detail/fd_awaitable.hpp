@@ -145,6 +145,8 @@ public:
 
     static FdAwaitable writable(int fd) noexcept { return FdAwaitable{fd, POLLOUT}; }
 
+    static FdAwaitable read_or_write(int fd) noexcept { return FdAwaitable{fd, static_cast<short>(POLLIN | POLLOUT)}; }
+
     [[nodiscard]] FdAwaiter operator co_await() const noexcept { return FdAwaiter{fd_, events_}; }
 
 private:

@@ -52,6 +52,9 @@ constexpr std::size_t READ_CHUNK = 4096;
             co_return std::unexpected(connection_error(context));
         }
         assert(*read > 0);
+        if (*read == 0) {
+            co_return std::unexpected(connection_error(context));
+        }
         body.append(reinterpret_cast<const char*>(buffer.data()), *read);
     }
     co_return body;
@@ -68,7 +71,11 @@ constexpr std::size_t READ_CHUNK = 4096;
             co_return std::unexpected(Error{ErrorCode::BODY_TOO_LARGE, "response body exceeds limit"});
         }
         std::array<std::uint8_t, READ_CHUNK> buffer{};
-        auto read = co_await stream.read_some(buffer);
+        // Read at most 1 byte beyond max_body_bytes so exact-limit responses
+        // reach EOF without over-reading up to a full READ_CHUNK past the cap.
+        const auto remaining = limits.max_body_bytes - body.size();
+        const auto max_read = std::min<std::size_t>(READ_CHUNK, remaining < READ_CHUNK ? remaining + 1 : READ_CHUNK);
+        auto read = co_await stream.read_some(std::span(buffer.data(), max_read));
         if (!read) {
             if (read.error() == net::IoError::END_OF_STREAM) {
                 co_return body;
@@ -76,6 +83,9 @@ constexpr std::size_t READ_CHUNK = 4096;
             co_return std::unexpected(connection_error(context));
         }
         assert(*read > 0);
+        if (*read == 0) {
+            co_return std::unexpected(connection_error(context));
+        }
         body.append(reinterpret_cast<const char*>(buffer.data()), *read);
     }
 }
@@ -164,6 +174,9 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
                     co_return std::unexpected(connection_error(context));
                 }
                 assert(*read > 0);
+                if (*read == 0) {
+                    co_return std::unexpected(connection_error(context));
+                }
                 window.append(reinterpret_cast<const char*>(read_buffer.data()), *read);
                 break;
             }
@@ -217,12 +230,15 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
     SPDLOG_TRACE("{} \"{}\" -> {} ({} bytes)", method_name(request.method), redacted_url(request.target),
                  headers.status, body->size());
 
+    const bool zero_length_eof =
+        framing == BodyFraming::ZERO_LENGTH && !headers.has_content_length && !headers.is_chunked;
+
     co_return RawResponse{
         .status = headers.status,
         .framing =
             {
                 .version = headers.minor_version == 0 ? HttpVersion::V1_0 : HttpVersion::V1_1,
-                .self_delimiting = framing != BodyFraming::UNTIL_EOF,
+                .self_delimiting = framing != BodyFraming::UNTIL_EOF && !zero_length_eof,
                 .connection_close = headers.connection_close,
                 .keep_alive = headers.connection_keep_alive,
                 .max = headers.keep_alive_max,

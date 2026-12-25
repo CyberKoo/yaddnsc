@@ -148,6 +148,10 @@ struct AsyncHttpPump::State {
         }
 
         for (auto& start : commands.starts) {
+            if (state->is_stopping() || state->cancel_requested) {
+                result.discarded.push_back(start.op_id);
+                continue;
+            }
             const bool explicitly_cancelled =
                 std::find(commands.cancels.begin(), commands.cancels.end(), start.op_id) != commands.cancels.end();
             if (explicitly_cancelled) {
@@ -157,10 +161,6 @@ struct AsyncHttpPump::State {
                     make_error_event(start.op_id, YADDNSC_STATUS_CANCELLED, "the request was cancelled", 0),
                     {}});
                 state->completion_changed.notify();
-                continue;
-            }
-            if (state->is_stopping() || state->cancel_requested) {
-                result.discarded.push_back(start.op_id);
                 continue;
             }
 

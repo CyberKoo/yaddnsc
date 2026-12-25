@@ -54,20 +54,20 @@ bool AsyncDriverSession::finish_step(const detail::AsyncStepOutcome& outcome, co
                                      DriverSessionResult& result, bool& plugin_cancelled,
                                      const std::optional<std::string_view> fqdn) {
     const auto& driver_name = package_->descriptor().name;
-    if (is_cancelled()) {
-        plugin_cancelled = true;
-        return false;
-    }
     if (outcome.status == YADDNSC_STATUS_PENDING || !yaddnsc_async_step_status_is_valid(outcome.status)) {
         result = std::unexpected(detail::invalid_plugin_result(driver_name, entry));
         return false;
     }
-    if (outcome.status == YADDNSC_STATUS_OK) {
-        return true;
-    }
     if (outcome.status == YADDNSC_STATUS_CANCELLED) {
         plugin_cancelled = true;
         return false;
+    }
+    if (outcome.status == YADDNSC_STATUS_OK) {
+        if (is_cancelled()) {
+            plugin_cancelled = true;
+            return false;
+        }
+        return true;
     }
     if (!outcome.error_valid) {
         result = std::unexpected(detail::invalid_plugin_result(driver_name, entry));
@@ -131,6 +131,7 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::deliver_cancel(const std::s
     bool plugin_cancelled = false;
     auto cancel_event = make_cancel_event();
     const auto cancelled = co_await detail::run_async_step([this, cancel_event] { return resume_step(cancel_event); });
+    co_await apply_commands(true);
     if (cancelled.status == YADDNSC_STATUS_PENDING) {
         result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async cancel"));
     } else {
@@ -156,6 +157,10 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
         [[maybe_unused]] const bool begin_finished = finish_step(begin, "async begin", result, plugin_cancelled, fqdn);
         co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
     }
+    if (is_cancelled()) {
+        co_await apply_commands(true);
+        co_return co_await deliver_cancel(fqdn);
+    }
     if (co_await apply_commands(false)) {
         result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async begin"));
         co_return DriverSessionOutcome{std::move(result), false};
@@ -163,11 +168,13 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
 
     for (;;) {
         if (is_cancelled()) {
+            co_await apply_commands(true);
             co_return co_await deliver_cancel(fqdn);
         }
 
         auto completion = co_await pump_->next_completion();
         if (is_cancelled()) {
+            co_await apply_commands(true);
             co_return co_await deliver_cancel(fqdn);
         }
         if (!completion.has_value()) {
@@ -189,6 +196,7 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
             co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
         }
         if (is_cancelled()) {
+            co_await apply_commands(true);
             co_return co_await deliver_cancel(fqdn);
         }
         if (co_await apply_commands(false)) {

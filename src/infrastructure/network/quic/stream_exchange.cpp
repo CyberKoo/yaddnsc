@@ -42,7 +42,11 @@ namespace {
 }  // namespace
 
 std::expected<detail::SslPtr, QuicStreamError> OpenSslQuicConnection::open_stream() {
-    drive_events();
+    // Process pending connection events (such as MAX_STREAMS) locally without
+    // waking the active IoPump leader and all sibling streams on burst opens.
+    if (conn_) {
+        SSL_handle_events(conn_.get());
+    }
     ERR_clear_error();
     detail::SslPtr stream{SSL_new_stream(conn_.get(), 0)};
     if (stream) {

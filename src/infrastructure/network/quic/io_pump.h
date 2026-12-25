@@ -52,7 +52,8 @@ private:
     /// Notify all parked follower streams without cancelling the pump scope.
     void notify_waiters() noexcept;
 
-    [[nodiscard]] coro::Task<std::expected<void, IoError>> pump_once(ssl_st* conn, int fd, std::uint64_t start_gen);
+    [[nodiscard]] coro::Task<std::expected<void, IoError>> pump_once(ssl_st* conn, int fd, std::uint64_t start_gen,
+                                                                     UsableFn is_usable, const void* context);
 
     bool active_{false};
     std::uint64_t generation_{0};

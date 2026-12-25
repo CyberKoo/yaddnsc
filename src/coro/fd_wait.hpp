@@ -49,6 +49,14 @@ namespace coro {
     return detail::FdAwaitable::writable(fd);
 }
 
+/// Suspend until `fd` is either readable or writable (POLLIN | POLLOUT).
+/// Same resolution contract as wait_readable.
+/// Throws std::invalid_argument when `fd` is not a valid descriptor number.
+/// Precondition: awaited inside coro::run (see the header note).
+[[nodiscard]] inline auto wait_read_or_write(int fd) noexcept {
+    return detail::FdAwaitable::read_or_write(fd);
+}
+
 }  // namespace coro
 
 #endif  // YADDNSC_CORO_FD_WAIT_HPP

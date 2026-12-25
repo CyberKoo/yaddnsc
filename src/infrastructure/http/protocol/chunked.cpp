@@ -29,6 +29,9 @@ constexpr std::size_t READ_CHUNK = 4096;
         co_return std::unexpected(connection_error(context));
     }
     assert(*read > 0);
+    if (*read == 0) {
+        co_return std::unexpected(connection_error(context));
+    }
     window.append(reinterpret_cast<const char*>(buffer.data()), *read);
     co_return {};
 }

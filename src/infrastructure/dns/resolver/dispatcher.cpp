@@ -134,9 +134,10 @@ private:
         resolvers.size(), max_concurrent,
         [resolvers, &host, kind](const std::size_t index) { return attempt_one(*resolvers[index], host, kind); },
         [&winner, &errors, &retry, &host](Attempt attempt) -> bool {
+            [[maybe_unused]] const std::string& trace_host = host;
             if (attempt.ok) {
                 SPDLOG_TRACE(R"(Resolver #{} returned {} record(s) for "{}")", attempt.id, attempt.records.size(),
-                             host);
+                             trace_host);
                 winner = std::move(attempt.records);
                 return true;
             }
@@ -144,14 +145,15 @@ private:
             const auto code = attempt.error.code;
             errors.note(attempt);
             if (detail::is_definitive(code)) {
-                SPDLOG_TRACE(R"(Resolver #{} failed for "{}": {})", attempt.id, host, domain::error_to_str(code));
+                SPDLOG_TRACE(R"(Resolver #{} failed for "{}": {})", attempt.id, trace_host, domain::error_to_str(code));
                 return true;
             }
             // NXDOMAIN is a negative answer, not a backend failure, and
             // error_to_str() spells it out verbosely — name it plainly.
             SPDLOG_TRACE(
                 R"(Resolver #{} returned {} for "{}")", attempt.id,
-                code == domain::DnsError::NX_DOMAIN ? std::string_view{"NXDOMAIN"} : domain::error_to_str(code), host);
+                code == domain::DnsError::NX_DOMAIN ? std::string_view{"NXDOMAIN"} : domain::error_to_str(code),
+                trace_host);
             if (code == domain::DnsError::CONNECTION || code == domain::DnsError::RETRY) {
                 retry.push_back(attempt.backend);
             }

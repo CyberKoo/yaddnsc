@@ -25,8 +25,11 @@
 namespace net::quic {
 namespace {
 
-[[nodiscard]] coro::Task<std::error_code> wait_fd_direction(const int fd, const bool write) {
-    if (write) {
+[[nodiscard]] coro::Task<std::error_code> wait_fd_direction(const int fd, const bool want_read, const bool want_write) {
+    if (want_read && want_write) {
+        co_return co_await coro::wait_read_or_write(fd);
+    }
+    if (want_write) {
         co_return co_await coro::wait_writable(fd);
     }
     co_return co_await coro::wait_readable(fd);
@@ -55,7 +58,8 @@ void IoPump::reset() noexcept {
     wake_all();
 }
 
-coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const int fd, const std::uint64_t start_gen) {
+coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const int fd, const std::uint64_t start_gen,
+                                                           const UsableFn is_usable, const void* context) {
     assert(conn != nullptr && fd >= 0);
     const bool want_write = SSL_net_write_desired(conn) != 0;
     const bool want_read = SSL_net_read_desired(conn) != 0;
@@ -97,8 +101,9 @@ coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const i
                     co_return std::expected<void, IoError>{};
                 }
                 if (want_write || want_read) {
-                    const auto outcome = co_await coro::with_timeout(
-                        timeout, [fd, want_write]() { return wait_fd_direction(fd, want_write); });
+                    const auto outcome = co_await coro::with_timeout(timeout, [fd, want_read, want_write]() {
+                        return wait_fd_direction(fd, want_read, want_write);
+                    });
                     if (!outcome.timed_out && *outcome) {
                         SPDLOG_DEBUG("QUIC fd wait failed: {}", outcome->message());
                         co_return std::unexpected(IoError::CONNECTION_FAILED);
@@ -110,7 +115,7 @@ coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const i
             }
 
             if (want_write || want_read) {
-                const std::error_code wait = co_await wait_fd_direction(fd, want_write);
+                const std::error_code wait = co_await wait_fd_direction(fd, want_read, want_write);
                 if (wait) {
                     SPDLOG_DEBUG("QUIC fd wait failed: {}", wait.message());
                     co_return std::unexpected(IoError::CONNECTION_FAILED);
@@ -126,6 +131,9 @@ coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const i
     }
     if (!*scoped) {
         co_return std::unexpected(scoped->error());
+    }
+    if (!is_usable(context)) {
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
     }
     SSL_handle_events(conn);
     co_return std::expected<void, IoError>{};
@@ -154,7 +162,7 @@ coro::Task<std::expected<void, IoError>> IoPump::wait(ssl_st* conn, const int fd
 
         const std::uint64_t start_gen = generation_;
         const ActiveGuard guard{*this};
-        auto pumped = co_await pump_once(conn, fd, start_gen);
+        auto pumped = co_await pump_once(conn, fd, start_gen, is_usable, context);
         if (!pumped) {
             co_return std::unexpected(pumped.error());
         }

@@ -263,3 +263,26 @@ TEST(PollBudget, NewFdRegistration_PollsAheadOfTheFrameBudget) {
     EXPECT_GE(progress.step, 0);
     EXPECT_LE(progress.step, 4) << "a new registration must force a scan ahead of the frame budget";
 }
+
+TEST(FdWait, WaitReadOrWrite_WakesOnReadableOrWritable) {
+    coro::Loop loop;
+    auto [read_end, write_end] = coro::detail::make_pipe();
+    ASSERT_TRUE(read_end);
+    ASSERT_TRUE(write_end);
+
+    const char byte = 'z';
+    ASSERT_EQ(::write(write_end.get(), &byte, 1), 1);
+
+    std::error_code read_ec;
+    std::error_code write_ec;
+    const int rfd = read_end.get();
+    const int wfd = write_end.get();
+    auto task = [&]() -> coro::Task<void> {
+        read_ec = co_await coro::wait_read_or_write(rfd);
+        write_ec = co_await coro::wait_read_or_write(wfd);
+    };
+    coro::run(loop, task());
+
+    EXPECT_FALSE(read_ec);
+    EXPECT_FALSE(write_ec);
+}

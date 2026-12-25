@@ -352,7 +352,7 @@ TEST(HttpExchangeResetContent, closeDelimitedEmptyBodyIsAccepted) {
     ASSERT_TRUE(response.has_value());
     EXPECT_TRUE(response->text().empty());
     EXPECT_TRUE(response->framing.connection_close);
-    EXPECT_TRUE(response->framing.self_delimiting);
+    EXPECT_FALSE(response->framing.self_delimiting);
 }
 
 TEST(HttpExchangeResetContent, closeDelimitedTransportFailureReturnsConnectionLost) {
