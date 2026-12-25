@@ -41,12 +41,13 @@
 #include "coro/cancel_scope.h"
 #include "coro/fwd.h"
 #include "coro/host.h"
-#include "coro/scope.hpp"
 #include "coro/loop.h"
 #include "coro/run.hpp"
+#include "coro/scope.hpp"
 #include "coro/task.hpp"
 #include "coro/with_nursery.hpp"
 #include "infrastructure/http/types.h"
+#include "infrastructure/logging/external_logger.h"
 #include "infrastructure/plugin/sync/bridge.h"
 #include "mocks/allocation_fault.h"
 
@@ -217,7 +218,8 @@ template<typename Mutate>
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                bridge = std::make_unique<plugin::Bridge>(loop, group, http::Options{}, std::chrono::seconds{1});
+                bridge = std::make_unique<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                          http::Options{}, std::chrono::seconds{1});
                 co_return;
             },
             coro::NurseryPolicy::SUPERVISOR);
@@ -229,7 +231,7 @@ template<typename Mutate>
 /// Recording logger that can also fail, so the C-frame firewall around
 /// logging is observable. Mirrors the plugin contract tests, which need the
 /// plain-data source location as well.
-class ArmedRecordingLogger final : public app::LoggerPort {
+class ArmedRecordingLogger final : public logging::ExternalLogger {
 public:
     struct Record {
         app::LogLevel level;
@@ -243,11 +245,7 @@ public:
         return !(disable_debug && level == app::LogLevel::DEBUG);
     }
 
-    void log(app::LogLevel level, std::string_view message, const std::source_location&) const override {
-        log_explicit(level, message, {}, 0, {});
-    }
-
-    void log_explicit(app::LogLevel level, std::string_view message, std::string_view file, int line,
+    void log_external(app::LogLevel level, std::string_view message, std::string_view file, int line,
                       std::string_view function) const override {
         if (armed) {
             throw std::runtime_error("injected logger defect");
@@ -724,4 +722,17 @@ TEST_F(HostServicesTest, SavedServicesTableChecksEveryCurrentPhase) {
     context_->set_phase(plugin::HostServicesContext::Phase::UPDATE);
     session_->cancel();
     EXPECT_EQ(services.http_exchange(services.context, &request, &response, nullptr), YADDNSC_STATUS_CANCELLED);
+}
+
+TEST_F(HostServicesTest, NullContextInAbiCallbacksIsRejectedSafely) {
+    const auto services = context_->make_services();
+    const auto request = valid_request();
+    auto response = sized_response();
+    auto error = sized_error();
+
+    const yaddnsc_string msg{"hello", 5};
+    EXPECT_NO_THROW(services.log(nullptr, YADDNSC_LOG_INFO, msg, nullptr));
+    EXPECT_EQ(services.is_cancelled(nullptr), 0);
+    EXPECT_EQ(services.http_exchange(nullptr, &request, &response, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(error.status, YADDNSC_STATUS_INVALID_ARGUMENT);
 }

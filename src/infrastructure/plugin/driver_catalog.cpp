@@ -12,16 +12,10 @@
 
 #include "domain/driver/capabilities.h"
 #include "domain/error/error.h"
+#include "infrastructure/plugin/driver_loader.h"
 #include "infrastructure/plugin/driver_not_found_exception.h"
 #include "infrastructure/plugin/plugin_package.h"
 #include "support/fmt.hpp"
-
-namespace {
-[[nodiscard]] std::string_view driver_library_name(const std::string_view path) {
-    const auto pos = path.rfind('/');
-    return pos == std::string_view::npos ? path : path.substr(pos + 1);
-}
-}  // namespace
 
 DriverCatalog::DriverCatalog(std::vector<std::shared_ptr<const plugin::PluginPackage>> packages) {
     for (auto& package : packages) {
@@ -34,11 +28,11 @@ void DriverCatalog::register_package(std::shared_ptr<const plugin::PluginPackage
     const std::string path = package->path();
     auto [_, inserted] = modules_.emplace(driver_name, std::move(package));
     if (!inserted) {
-        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", driver_name, driver_library_name(path));
+        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", driver_name, plugin::driver_library_name(path));
         return;
     }
 
-    SPDLOG_DEBUG("Loaded driver '{}' ({})", driver_name, driver_library_name(path));
+    SPDLOG_DEBUG("Loaded driver '{}' ({})", driver_name, plugin::driver_library_name(path));
     [[maybe_unused]] const auto& descriptor = modules_.at(driver_name)->descriptor();
     SPDLOG_TRACE("Driver {} ({}), developed by {}, version: {}", descriptor.name, descriptor.description,
                  descriptor.author, descriptor.version);

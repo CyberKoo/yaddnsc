@@ -14,6 +14,7 @@
 #include "domain/config/runtime_config.h"
 #include "infrastructure/plugin/plugin_error.h"
 #include "infrastructure/plugin/plugin_loader.h"
+#include "infrastructure/plugin/plugin_package.h"
 #include "support/algorithm.hpp"
 #include "support/fmt.hpp"
 
@@ -38,11 +39,6 @@ namespace {
                                                         const std::string& driver) {
     std::filesystem::path path{driver};
     return path.is_relative() ? base_dir / path : path;
-}
-
-[[nodiscard]] std::string_view driver_library_name(const std::string_view path) {
-    const auto pos = path.rfind('/');
-    return pos == std::string_view::npos ? path : path.substr(pos + 1);
 }
 
 /// Length-aware scan for an embedded NUL in a path's native representation.
@@ -78,7 +74,8 @@ template<typename NativeString>
     return {code, path, std::string(error.diagnostic())};
 }
 
-[[nodiscard]] plugin::DriverLoadResult load_one(const std::string& path) {
+[[nodiscard]] std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::DriverLoadError> load_one(
+    const std::string& path) {
     std::error_code exists_error;
     if (!std::filesystem::exists(path, exists_error)) {
         if (exists_error) {
@@ -88,26 +85,14 @@ template<typename NativeString>
         }
         return std::unexpected(
             make_error(plugin::DriverLoadError::Code::LOAD_FAILED, path,
-                       fmt::format("Driver library '{}' not found at {}", driver_library_name(path), path)));
+                       fmt::format("Driver library '{}' not found at {}", plugin::driver_library_name(path), path)));
     }
 
     auto loaded = PluginLoader::load(path);
     if (!loaded) {
         return std::unexpected(translate_error(loaded.error(), path));
     }
-
-    plugin::DriverLoadReport report;
-    report.packages.push_back(std::move(*loaded));
-    return report;
-}
-
-void append_one(plugin::DriverLoadReport& destination, plugin::DriverLoadReport&& source) {
-    destination.packages.insert(destination.packages.end(), std::make_move_iterator(source.packages.begin()),
-                                std::make_move_iterator(source.packages.end()));
-    destination.skipped.insert(destination.skipped.end(), std::make_move_iterator(source.skipped.begin()),
-                               std::make_move_iterator(source.skipped.end()));
-    destination.warnings.insert(destination.warnings.end(), std::make_move_iterator(source.warnings.begin()),
-                                std::make_move_iterator(source.warnings.end()));
+    return std::move(*loaded);
 }
 
 [[nodiscard]] plugin::DriverLoadResult load_auto_discover(const domain::DriverSettings& settings,
@@ -150,7 +135,7 @@ void append_one(plugin::DriverLoadReport& destination, plugin::DriverLoadReport&
                 report.skipped.push_back(std::move(loaded.error()));
                 continue;
             }
-            append_one(report, std::move(*loaded));
+            report.packages.push_back(std::move(*loaded));
         }
     } catch (const std::filesystem::filesystem_error& exception) {
         report.warnings.push_back(
@@ -193,7 +178,7 @@ plugin::DriverLoadResult DriverLoader::load(const domain::DriverSettings& settin
         if (!loaded) {
             return std::unexpected(loaded.error());
         }
-        append_one(report, std::move(*loaded));
+        report.packages.push_back(std::move(*loaded));
     }
     return report;
 }

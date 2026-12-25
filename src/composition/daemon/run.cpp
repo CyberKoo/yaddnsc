@@ -55,7 +55,7 @@ int execute(const app::DaemonRequest& request, const coro::StopSignals& signals)
             return EXIT_SUCCESS;
         }
 
-        const SpdlogLogger logger;
+        const logging::SpdlogLogger logger;
         const ipsource::SystemNetworkInterfaces interfaces;
         const auto runtime = std::make_shared<const domain::RuntimeConfig>(std::move(runtime_config));
         auto driver_catalog = Composition::internal::load_catalog(*runtime);

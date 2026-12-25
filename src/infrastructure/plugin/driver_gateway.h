@@ -13,32 +13,27 @@
 
 class DriverCatalog;
 
-namespace app {
-class LoggerPort;
-}
-
-namespace coro {
-class Loop;
-class Nursery;
-}  // namespace coro
+namespace logging {
+class ExternalLogger;
+}  // namespace logging
 
 namespace plugin {
 struct SessionDependencies;
 
 /// Application-port adapter over immutable driver packages and their protocol
-/// sessions. Capability checks happen here; protocol and delivery lifecycle
-/// live in DriverSession and CycleRunner respectively.
+/// sessions. Capability checks and cycle-level error mapping happen here;
+/// protocol and delivery lifecycle live in DriverSession and CycleRunner.
 class DriverGateway final : public app::GatewayPort {
 public:
     struct Options {
         http::Options http{};
-        std::chrono::milliseconds bridge_wait_budget{5000};
+        std::chrono::milliseconds exchange_budget{5000};
     };
 
-    DriverGateway(const DriverCatalog& catalog, const app::LoggerPort& logger, coro::Loop& loop,
-                  coro::Nursery& cycle_nursery);
-    DriverGateway(const DriverCatalog& catalog, const app::LoggerPort& logger, coro::Loop& loop,
-                  coro::Nursery& cycle_nursery, Options options);
+    DriverGateway(const DriverCatalog& catalog, const logging::ExternalLogger& logger, coro::LoopPoster poster,
+                  coro::NurseryToken cycle_nursery);
+    DriverGateway(const DriverCatalog& catalog, const logging::ExternalLogger& logger, coro::LoopPoster poster,
+                  coro::NurseryToken cycle_nursery, Options options);
 
     DriverGateway(const DriverGateway&) = delete;
     DriverGateway& operator=(const DriverGateway&) = delete;
@@ -57,10 +52,9 @@ private:
     [[nodiscard]] SessionDependencies dependencies() const;
 
     const DriverCatalog& catalog_;
-    const app::LoggerPort& logger_;
-    coro::Loop& loop_;
-    coro::Nursery& cycle_nursery_;
-    coro::NurseryToken cycle_nursery_token_;
+    const logging::ExternalLogger& logger_;
+    coro::LoopPoster poster_;
+    coro::NurseryToken cycle_nursery_;
     Options options_;
 };
 

@@ -27,12 +27,29 @@ void initialize();
 /// Drain the pipeline and report dropped records, then release it.
 ///
 /// Writes a WARN carrying the pool's combined drop count (discard plus overrun
-/// counters) directly to the sinks when it is non-zero — a queued WARN could
-/// itself be discarded while a backlog is still draining — then shuts spdlog
-/// down, which flushes every logger and joins the drain thread after the queue
-/// is emptied — so even a fatal record enqueued at the top-level boundary is
-/// written before this returns. Never throws.
+/// counters) directly to the sinks when it is non-zero and WARN is enabled — a
+/// queued WARN could itself be discarded while a backlog is still draining —
+/// then shuts spdlog down, which flushes every logger and joins the drain
+/// thread after the queue is emptied — so even a fatal record enqueued at the
+/// top-level boundary is written before this returns. Never throws.
 void shutdown() noexcept;
+
+/// RAII owner of the asynchronous logging pipeline lifecycle.
+///
+/// Construction installs the async pipeline via initialize(); destruction drains
+/// and tears it down via shutdown(). Prefer Session over calling initialize()
+/// and shutdown() manually so every exit path drains cleanly.
+class Session {
+public:
+    Session() { initialize(); }
+
+    ~Session() noexcept { shutdown(); }
+
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+    Session(Session&&) = delete;
+    Session& operator=(Session&&) = delete;
+};
 
 }  // namespace logging
 

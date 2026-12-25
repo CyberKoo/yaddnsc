@@ -16,8 +16,9 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
-#include "logging_pattern.h"
 #include "support/fmt.hpp"
+
+#include "logging_pattern.h"
 
 namespace logging {
 namespace {
@@ -48,15 +49,27 @@ constexpr std::size_t LOG_DRAIN_THREADS = 1;
 
 void initialize() {
     // Take the sinks the process already logs through (the default logger's
-    // coloured stdout sink), so the output target and format stay unchanged.
+    // coloured stdout sink), falling back to a fresh stdout sink if no default
+    // logger is currently installed.
     const auto existing = spdlog::default_logger();
-    const std::vector<spdlog::sink_ptr> sinks = existing->sinks();
+    std::string logger_name;
+    std::vector<spdlog::sink_ptr> sinks;
+    auto level = spdlog::level::info;
+    auto flush_level = spdlog::level::off;
+    if (existing != nullptr) {
+        logger_name = existing->name();
+        sinks = existing->sinks();
+        level = existing->level();
+        flush_level = existing->flush_level();
+    } else {
+        sinks.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
+    }
 
     spdlog::init_thread_pool(LOG_QUEUE_CAPACITY, LOG_DRAIN_THREADS);
-    auto async = std::make_shared<spdlog::async_logger>(existing->name(), sinks.begin(), sinks.end(),
+    auto async = std::make_shared<spdlog::async_logger>(std::move(logger_name), sinks.begin(), sinks.end(),
                                                         spdlog::thread_pool(), OVERFLOW_POLICY);
-    async->set_level(existing->level());
-    async->flush_on(existing->flush_level());
+    async->set_level(level);
+    async->flush_on(flush_level);
 
     // set_default_logger also registers it under the same name, so later
     // global spdlog::set_level/set_pattern calls (-d run, config test -q) reach
@@ -85,11 +98,11 @@ void shutdown() noexcept {
             }
         }
         if (dropped > 0) {
-            // Write the warning straight to the sinks: the queue may still be
-            // draining a backlog, and a queued WARN could itself be discarded
-            // by the very overflow it reports.
+            // Write the warning straight to the sinks when WARN is enabled: the
+            // queue may still be draining a backlog, and a queued WARN could
+            // itself be discarded by the very overflow it reports.
             const auto logger = spdlog::default_logger();
-            if (logger != nullptr) {
+            if (logger != nullptr && logger->should_log(spdlog::level::warn)) {
                 const std::string text = fmt::format("Log queue overflowed: {} record(s) discarded", dropped);
                 const spdlog::details::log_msg record(spdlog::source_loc{}, logger->name(), spdlog::level::warn,
                                                       std::string_view{text});

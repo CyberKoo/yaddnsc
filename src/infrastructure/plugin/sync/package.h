@@ -10,16 +10,24 @@
 
 namespace plugin {
 
-/// Immutable synchronous protocol package. The ABI trampolines are internal to
-/// the sync session; application consumers use only PluginPackage.
+/// Immutable synchronous protocol package. Always owned through shared_ptr via
+/// create() so session leases via shared_from_this() are always valid.
 class SyncPluginPackage final : public PluginPackage {
+private:
+    struct CreateKey {
+        explicit CreateKey() = default;
+    };
+
 public:
-    SyncPluginPackage(std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
-                      domain::DriverCapabilities capabilities, SyncEntryPoints entries);
+    [[nodiscard]] static std::shared_ptr<const SyncPluginPackage> create(std::shared_ptr<SharedLibrary> library,
+                                                                         PluginDescriptor descriptor,
+                                                                         domain::DriverCapabilities capabilities,
+                                                                         detail::SyncEntryPoints entries);
+
+    SyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+                      domain::DriverCapabilities capabilities, detail::SyncEntryPoints entries);
 
     [[nodiscard]] bool supports_validate() const noexcept override { return entries_.validate != nullptr; }
-
-    [[nodiscard]] std::string_view validation_entry_name() const noexcept override { return "yaddnsc_driver_validate"; }
 
     [[nodiscard]] std::unique_ptr<DriverSession> create_update_session(domain::DriverUpdateCommand command,
                                                                        SessionDependencies dependencies) const override;
@@ -35,7 +43,7 @@ public:
                                           yaddnsc_error& out_error) const;
 
 private:
-    SyncEntryPoints entries_;
+    detail::SyncEntryPoints entries_;
 };
 
 }  // namespace plugin

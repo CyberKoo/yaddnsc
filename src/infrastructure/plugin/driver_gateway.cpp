@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
 
 #include "coro/scope.hpp"
@@ -34,17 +35,17 @@ namespace {
 
 }  // namespace
 
-DriverGateway::DriverGateway(const DriverCatalog& catalog, const app::LoggerPort& logger, coro::Loop& loop,
-                             coro::Nursery& cycle_nursery)
-    : DriverGateway(catalog, logger, loop, cycle_nursery, Options{}) {}
+DriverGateway::DriverGateway(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
+                             const coro::LoopPoster poster, coro::NurseryToken cycle_nursery)
+    : DriverGateway(catalog, logger, poster, std::move(cycle_nursery), Options{}) {}
 
-DriverGateway::DriverGateway(const DriverCatalog& catalog, const app::LoggerPort& logger, coro::Loop& loop,
-                             coro::Nursery& cycle_nursery, Options options)
-    : catalog_(catalog), logger_(logger), loop_(loop), cycle_nursery_(cycle_nursery),
-      cycle_nursery_token_(coro::nursery_token(cycle_nursery)), options_(std::move(options)) {}
+DriverGateway::DriverGateway(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
+                             const coro::LoopPoster poster, coro::NurseryToken cycle_nursery, Options options)
+    : catalog_(catalog), logger_(logger), poster_(poster), cycle_nursery_(std::move(cycle_nursery)),
+      options_(std::move(options)) {}
 
 SessionDependencies DriverGateway::dependencies() const {
-    return {logger_, loop_, cycle_nursery_, options_.http, options_.bridge_wait_budget};
+    return {logger_, poster_, cycle_nursery_, options_.http, options_.exchange_budget};
 }
 
 coro::Task<std::expected<void, domain::DriverError>> DriverGateway::update(std::string driver_name,
@@ -61,9 +62,17 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::update(std::
     const std::string fqdn = command.fqdn;
     auto session = package->create_update_session(std::move(command), dependencies());
     auto& scope = co_await coro::current_scope();
-    plugin::CycleRunner runner{scope, std::move(session), cycle_nursery_token_, driver_name, fqdn};
-    co_await runner.result_ready().wait();
-    co_return runner.take_result();
+    plugin::CycleRunner runner{scope, std::move(session), cycle_nursery_};
+    co_await runner.wait_ready();
+    auto outcome = runner.take_result();
+    if (outcome.plugin_cancelled) {
+        SPDLOG_WARN(R"(Driver '{}' reported cancellation for "{}"; the cycle fails and retries on schedule)",
+                    driver_name, fqdn);
+        co_return std::unexpected(
+            domain::DriverError{domain::DriverError::Code::UPDATE_FAILED,
+                                fmt::format("Driver '{}' reported cancellation for {}", driver_name, fqdn), 0});
+    }
+    co_return std::move(outcome.result);
 }
 
 bool DriverGateway::supports_validate(const std::string_view driver_name) const {
@@ -79,18 +88,24 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::validate_con
                                                       fmt::format("Driver '{}' is not loaded", driver_name)});
     }
     if (!package->supports_validate()) {
-        co_return std::unexpected(
-            domain::DriverError{domain::DriverError::Code::UNKNOWN,
-                                fmt::format("Driver '{}' does not provide {}; its configuration was not checked",
-                                            driver_name, package->validation_entry_name()),
-                                0});
+        co_return std::unexpected(domain::DriverError{
+            domain::DriverError::Code::UNKNOWN,
+            fmt::format("Driver '{}' does not support configuration validation; its configuration was not checked",
+                        driver_name),
+            0});
     }
 
     auto session = package->create_validation_session(std::move(driver_param_json), dependencies());
     auto& scope = co_await coro::current_scope();
-    plugin::CycleRunner runner{scope, std::move(session), cycle_nursery_token_, driver_name};
-    co_await runner.result_ready().wait();
-    co_return runner.take_result();
+    plugin::CycleRunner runner{scope, std::move(session), cycle_nursery_};
+    co_await runner.wait_ready();
+    auto outcome = runner.take_result();
+    if (outcome.plugin_cancelled) {
+        co_return std::unexpected(domain::DriverError{
+            domain::DriverError::Code::UNKNOWN,
+            fmt::format("Driver '{}' reported cancellation during configuration validation", driver_name), 0});
+    }
+    co_return std::move(outcome.result);
 }
 
 }  // namespace plugin

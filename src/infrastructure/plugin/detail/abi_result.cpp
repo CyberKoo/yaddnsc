@@ -29,8 +29,6 @@ domain::DriverError map_error(yaddnsc_status status, std::string_view plugin_mes
     switch (status) {
         case YADDNSC_STATUS_RATE_LIMITED:
             return {Code::RATE_LIMITED, message, retry};
-        case YADDNSC_STATUS_CANCELLED:
-            throw AbiCancelled{};
         case YADDNSC_STATUS_INVALID_CONFIG:
         case YADDNSC_STATUS_INTERNAL_ERROR:
             return {Code::UNKNOWN, message, retry};
@@ -51,11 +49,7 @@ domain::DriverError invalid_plugin_result(std::string_view driver_name, std::str
             fmt::format("Driver '{}' returned an invalid {} ABI error report", driver_name, entry), 0};
 }
 
-domain::DriverError map_validate_error(yaddnsc_status status, std::string_view plugin_message,
-                                       std::string_view driver_name) {
-    if (status == YADDNSC_STATUS_CANCELLED) {
-        throw AbiCancelled{};
-    }
+domain::DriverError map_validate_error(yaddnsc_status, std::string_view plugin_message, std::string_view driver_name) {
     const std::string message = !plugin_message.empty()
                                     ? std::string(plugin_message)
                                     : fmt::format("Driver '{}' rejected its driver_params configuration", driver_name);

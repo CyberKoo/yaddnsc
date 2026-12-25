@@ -41,6 +41,7 @@
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_not_found_exception.h"
 #include "infrastructure/plugin/plugin_package.h"
+#include "infrastructure/plugin/shared_library.h"
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -447,4 +448,11 @@ TEST(DriverCatalogTest, Describe_LoadedDriver_ReturnsOwnedDescription) {
 
     catalog.unload_driver("simple");
     EXPECT_EQ(result->name, "simple");
+}
+
+TEST(SharedLibraryTest, UnloadedHandle_DoesNotResolveProcessGlobals) {
+    const SharedLibrary empty;
+    EXPECT_FALSE(empty.loaded());
+    EXPECT_EQ(empty.resolve("printf"), nullptr);
+    EXPECT_EQ(empty.resolve(nullptr), nullptr);
 }

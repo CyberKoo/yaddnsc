@@ -7,8 +7,9 @@
 #include <vector>
 
 #include "application/ports/log.h"
+#include "infrastructure/logging/external_logger.h"
 
-/// Single-threaded log capture. Uses the port's default log_explicit().
+/// Single-threaded log capture for app::LoggerPort.
 class RecordingLogger : public app::LoggerPort {
 public:
     struct Record {
@@ -33,9 +34,11 @@ protected:
 };
 
 /// Plugin contract tests preserve plain-data source locations as well.
-class ExplicitRecordingLogger final : public RecordingLogger {
+class ExplicitRecordingLogger final : public RecordingLogger, public logging::ExternalLogger {
 public:
-    void log_explicit(app::LogLevel level, std::string_view message, std::string_view file, int line,
+    [[nodiscard]] bool is_enabled(app::LogLevel level) const override { return RecordingLogger::is_enabled(level); }
+
+    void log_external(app::LogLevel level, std::string_view message, std::string_view file, int line,
                       std::string_view function) const override {
         records_.push_back(Record{level, std::string(message), std::string(file), line, std::string(function)});
     }

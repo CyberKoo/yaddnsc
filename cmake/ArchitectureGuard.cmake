@@ -367,6 +367,12 @@ guard_check("host code must not include the plugin-side SDK helper driver.hpp"
     ${PROJECT_SOURCE_DIR}/src/*.hpp
     ${PROJECT_SOURCE_DIR}/src/*.cpp)
 
+guard_check("plugin host must use coro/host.h instead of coro/loop.h"
+    "${INC_RE}[<\"]coro/loop\\.h[\">]"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/plugin/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/plugin/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/plugin/*.cpp)
+
 # ------------------------------------------------------------------------------
 # 7. no -rdynamic / export-dynamic backfill: plugins must not resolve host
 #    symbols (comment lines are ignored)

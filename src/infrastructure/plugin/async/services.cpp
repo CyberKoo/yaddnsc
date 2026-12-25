@@ -11,7 +11,7 @@
 
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "application/ports/log.h"
+#include "infrastructure/logging/external_logger.h"
 #include "infrastructure/plugin/detail/abi_string.h"
 #include "infrastructure/plugin/detail/host_services.h"
 
@@ -19,55 +19,11 @@ namespace plugin {
 
 namespace {
 
-using detail::to_http_method;
 using detail::write_error;
-
-[[nodiscard]] bool valid_request(const yaddnsc_http_request& request) noexcept {
-    // Never read a field outside the provider's declared prefix.
-    if (request.struct_size < YADDNSC_HTTP_REQUEST_MIN_SIZE) {
-        return false;
-    }
-    if (!yaddnsc_string_is_valid(request.url) || request.url.size == 0) {
-        return false;
-    }
-    if (!to_http_method(request.method).has_value()) {
-        return false;
-    }
-    if (!yaddnsc_http_header_array_is_valid(request.headers, request.header_count)) {
-        return false;
-    }
-    if (!yaddnsc_string_is_valid(request.content_type) || !yaddnsc_bytes_is_valid(request.body)) {
-        return false;
-    }
-    for (size_t i = 0; i < request.header_count; ++i) {
-        if (!yaddnsc_http_header_is_valid(request.headers[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-[[nodiscard]] bool copy_request(const yaddnsc_http_request& request, AsyncStartCommand& command) {
-    const auto method = to_http_method(request.method);
-    if (!method.has_value()) {
-        return false;
-    }
-    command.url = std::string(detail::to_view(request.url));
-    command.request.method = *method;
-    for (size_t i = 0; i < request.header_count; ++i) {
-        command.request.headers.emplace(std::string(detail::to_view(request.headers[i].name)),
-                                        std::string(detail::to_view(request.headers[i].value)));
-    }
-    if (request.body.data != nullptr) {
-        command.request.set_body(std::span<const std::uint8_t>(request.body.data, request.body.size));
-    }
-    command.request.content_type = std::string(detail::to_view(request.content_type));
-    return true;
-}
 
 }  // namespace
 
-HostAsyncServicesContext::HostAsyncServicesContext(const app::LoggerPort& logger,
+HostAsyncServicesContext::HostAsyncServicesContext(const logging::ExternalLogger& logger,
                                                    std::shared_ptr<AsyncCancellation> cancellation)
     : logger_(logger), cancellation_(std::move(cancellation)) {
     services_ = yaddnsc_async_services{
@@ -93,11 +49,7 @@ void HostAsyncServicesContext::log(yaddnsc_log_level level, yaddnsc_string messa
 }
 
 std::int32_t HostAsyncServicesContext::log_enabled(yaddnsc_log_level level) const noexcept {
-    try {
-        return logger_.is_enabled(detail::to_log_level(level)) ? 1 : 0;
-    } catch (...) {
-        return 1;
-    }
+    return detail::query_log_enabled(logger_, level);
 }
 
 yaddnsc_status HostAsyncServicesContext::http_start(const yaddnsc_http_request& request, uint64_t* out_op_id,
@@ -116,8 +68,9 @@ yaddnsc_status HostAsyncServicesContext::http_start(const yaddnsc_http_request& 
                     "http_start is only available during async begin/resume");
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
-    if (!valid_request(request)) {
-        write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "invalid async HTTP request");
+    const auto method = detail::validate_http_request(request);
+    if (!method.has_value()) {
+        write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, method.error());
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
     if (is_cancelled() != 0) {
@@ -127,10 +80,9 @@ yaddnsc_status HostAsyncServicesContext::http_start(const yaddnsc_http_request& 
 
     AsyncStartCommand command;
     try {
-        if (!copy_request(request, command)) {
-            write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "invalid async HTTP request");
-            return YADDNSC_STATUS_INVALID_ARGUMENT;
-        }
+        auto [url, copied] = detail::copy_http_request(request, *method);
+        command.url = std::move(url);
+        command.request = std::move(copied);
     } catch (...) {
         write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async HTTP request copy failed");
         return YADDNSC_STATUS_INTERNAL_ERROR;
@@ -181,6 +133,9 @@ yaddnsc_status HostAsyncServicesContext::http_cancel(uint64_t op_id, yaddnsc_err
 
 void HostAsyncServicesContext::log_entry(void* context, yaddnsc_log_level level, yaddnsc_string message,
                                          const yaddnsc_source_location* location) noexcept {
+    if (context == nullptr) {
+        return;
+    }
     try {
         static_cast<HostAsyncServicesContext*>(context)->log(level, message, location);
     } catch (...) {

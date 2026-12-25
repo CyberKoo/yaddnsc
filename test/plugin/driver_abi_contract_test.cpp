@@ -35,7 +35,7 @@
 #include "infrastructure/plugin/shared_library.h"
 #include "infrastructure/plugin/sync/package.h"
 #include "mocks/recording_logger.h"
-#include "plugin/plugin_test_doubles.h"
+#include "plugin/plugin_test_doubles.hpp"
 
 namespace {
 

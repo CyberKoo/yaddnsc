@@ -6,34 +6,18 @@
 #include <exception>
 #include <memory>
 #include <optional>
-#include <string>
-#include <utility>
 #include <vector>
-
-#include <yaddnsc/sdk/driver_abi.h>
 
 #include "coro/task.hpp"
 #include "infrastructure/http/types.h"
+#include "infrastructure/plugin/async/event_packet.h"
 #include "infrastructure/plugin/async/services.h"
 
 namespace plugin {
 
-/// Owned storage for one ABI event delivered to the async protocol session.
-struct AsyncEventPacket {
-    yaddnsc_event event{};
-    yaddnsc_http_response response{};
-    yaddnsc_error error{};
-    std::vector<std::pair<std::string, std::string>> header_storage;
-    std::vector<yaddnsc_http_header> headers;
-    std::string body;
-    std::string error_message;
-
-    AsyncEventPacket();
-};
-
 struct AsyncHttpCompletion {
     std::uint64_t op_id{0};
-    std::shared_ptr<AsyncEventPacket> packet;
+    std::shared_ptr<const AsyncEventPacket> packet;
     std::exception_ptr defect;
 };
 
@@ -41,7 +25,7 @@ struct AsyncHttpCompletion {
 /// queue entry. ABI protocol code submits commands and consumes events; HTTP
 /// tasks only publish immutable completions back to this actor. Every method is
 /// loop-thread only; the owning session serializes calls on that thread.
-class AsyncHttpPump : public std::enable_shared_from_this<AsyncHttpPump> {
+class AsyncHttpPump {
 public:
     struct ApplyResult {
         std::vector<std::uint64_t> discarded;
@@ -49,6 +33,12 @@ public:
     };
 
     AsyncHttpPump(http::Options options, std::chrono::milliseconds budget);
+    ~AsyncHttpPump();
+
+    AsyncHttpPump(const AsyncHttpPump&) = delete;
+    AsyncHttpPump& operator=(const AsyncHttpPump&) = delete;
+    AsyncHttpPump(AsyncHttpPump&&) = delete;
+    AsyncHttpPump& operator=(AsyncHttpPump&&) = delete;
 
     /// Start the actor once and keep this task joined in the owning nursery for
     /// the pump's whole lifetime. A retired run task must not be restarted.
@@ -64,13 +54,10 @@ public:
     /// Consume completions in order. Only one consumer may wait at a time.
     [[nodiscard]] coro::Task<std::optional<AsyncHttpCompletion>> next_completion();
 
-    struct State;
-
 private:
+    struct State;
     std::shared_ptr<State> state_;
 };
-
-[[nodiscard]] std::shared_ptr<AsyncEventPacket> make_cancel_event();
 
 }  // namespace plugin
 

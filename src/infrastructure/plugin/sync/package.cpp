@@ -1,76 +1,47 @@
 #include "package.h"
 
-#include <cstdint>
 #include <exception>
 #include <memory>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
-#include "infrastructure/plugin/detail/entry_error.h"
+#include "infrastructure/plugin/detail/entry_error.hpp"
+#include "infrastructure/plugin/sync/session.h"
 
 namespace plugin {
 
-SyncPluginPackage::SyncPluginPackage(std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
-                                     domain::DriverCapabilities capabilities, const SyncEntryPoints entries)
+std::shared_ptr<const SyncPluginPackage> SyncPluginPackage::create(std::shared_ptr<SharedLibrary> library,
+                                                                   PluginDescriptor descriptor,
+                                                                   domain::DriverCapabilities capabilities,
+                                                                   const detail::SyncEntryPoints entries) {
+    return std::make_shared<const SyncPluginPackage>(CreateKey{}, std::move(library), std::move(descriptor),
+                                                     std::move(capabilities), entries);
+}
+
+SyncPluginPackage::SyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+                                     domain::DriverCapabilities capabilities, const detail::SyncEntryPoints entries)
     : PluginPackage(std::move(library), std::move(descriptor), std::move(capabilities)), entries_(entries) {}
+
+std::unique_ptr<DriverSession> SyncPluginPackage::create_update_session(domain::DriverUpdateCommand command,
+                                                                        SessionDependencies dependencies) const {
+    auto self = std::static_pointer_cast<const SyncPluginPackage>(shared_from_this());
+    return std::make_unique<SyncDriverSession>(std::move(self), std::move(command), std::move(dependencies));
+}
+
+std::unique_ptr<DriverSession> SyncPluginPackage::create_validation_session(std::string driver_param_json,
+                                                                            SessionDependencies dependencies) const {
+    auto self = std::static_pointer_cast<const SyncPluginPackage>(shared_from_this());
+    return std::make_unique<SyncDriverSession>(std::move(self), std::move(driver_param_json), std::move(dependencies));
+}
 
 yaddnsc_status SyncPluginPackage::create(const yaddnsc_host_services& services, yaddnsc_driver** out_driver,
                                          yaddnsc_error& out_error) const {
-    if (out_driver == nullptr) {
-        detail::write_entry_error(out_error, "out_driver must not be null", YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-    *out_driver = nullptr;
-    if (entries_.create == nullptr) {
-        detail::write_entry_error(out_error, "driver is not loaded with a sync create entry",
-                                  YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-
-    const std::uint32_t error_capacity = out_error.struct_size;
-    yaddnsc_status status;
-    try {
-        status = entries_.create(&services, out_driver, &out_error);
-    } catch (const std::exception& error) {
-        out_error.struct_size = error_capacity;
-        detail::write_entry_error(out_error, error.what());
-        status = YADDNSC_STATUS_INTERNAL_ERROR;
-    } catch (...) {
-        out_error.struct_size = error_capacity;
-        detail::write_entry_error(out_error, "unknown exception from plugin create");
-        status = YADDNSC_STATUS_INTERNAL_ERROR;
-    }
-
-    if (status != YADDNSC_STATUS_OK) {
-        if (*out_driver != nullptr) {
-            const auto cleanup = [this](yaddnsc_driver* driver) noexcept { destroy(driver); };
-            std::unique_ptr<yaddnsc_driver, decltype(cleanup)> failed_driver(std::exchange(*out_driver, nullptr),
-                                                                             cleanup);
-            const detail::CreateErrorSnapshot snapshot(status, out_error, error_capacity);
-            failed_driver.reset();
-            try {
-                SPDLOG_ERROR(
-                    "Driver '{}' ({}) violated the create contract: failure after storing a handle; destroyed it",
-                    descriptor().name, path());
-            } catch (...) {
-            }
-
-            if (snapshot.valid) {
-                out_error.struct_size = error_capacity;
-                detail::write_entry_error(out_error, {snapshot.message.data(), snapshot.size}, status);
-                out_error.retry_after_seconds = snapshot.retry;
-            } else {
-                out_error = {};
-            }
-        }
-        return status;
-    }
-    if (*out_driver == nullptr) {
-        detail::write_entry_error(out_error, "create returned OK with a null handle");
-        return YADDNSC_STATUS_INTERNAL_ERROR;
-    }
-    return status;
+    return detail::invoke_create_entry<yaddnsc_driver>(
+        entries_.create, [this](yaddnsc_driver* driver) noexcept { destroy(driver); }, out_driver, out_error,
+        descriptor().name, path(), "create", "driver is not loaded with a sync create entry",
+        "unknown exception from plugin create", "create returned OK with a null handle",
+        [&] { return entries_.create(&services, out_driver, &out_error); });
 }
 
 void SyncPluginPackage::destroy(yaddnsc_driver* driver) const noexcept {
@@ -101,37 +72,17 @@ void SyncPluginPackage::destroy(yaddnsc_driver* driver) const noexcept {
 
 yaddnsc_status SyncPluginPackage::update(yaddnsc_driver* driver, const yaddnsc_update_request& request,
                                          yaddnsc_error& out_error) const {
-    if (entries_.update == nullptr) {
-        detail::write_entry_error(out_error, "driver is not loaded with a sync update entry",
-                                  YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-    try {
-        return entries_.update(driver, &request, &out_error);
-    } catch (const std::exception& error) {
-        detail::write_entry_error(out_error, error.what());
-    } catch (...) {
-        detail::write_entry_error(out_error, "unknown exception from plugin update");
-    }
-    return YADDNSC_STATUS_INTERNAL_ERROR;
+    return detail::invoke_entry(entries_.update, "driver is not loaded with a sync update entry",
+                                YADDNSC_STATUS_INVALID_ARGUMENT, "unknown exception from plugin update", out_error,
+                                [&] { return entries_.update(driver, &request, &out_error); });
 }
 
 yaddnsc_status SyncPluginPackage::validate(yaddnsc_driver* driver, const yaddnsc_string driver_param_json,
                                            yaddnsc_error& out_error) const {
-    if (entries_.validate == nullptr) {
-        detail::write_entry_error(out_error,
-                                  "plugin does not export yaddnsc_driver_validate; driver_params was not checked",
-                                  YADDNSC_STATUS_INVALID_CONFIG);
-        return YADDNSC_STATUS_INVALID_CONFIG;
-    }
-    try {
-        return entries_.validate(driver, driver_param_json, &out_error);
-    } catch (const std::exception& error) {
-        detail::write_entry_error(out_error, error.what());
-    } catch (...) {
-        detail::write_entry_error(out_error, "unknown exception from plugin validate");
-    }
-    return YADDNSC_STATUS_INTERNAL_ERROR;
+    return detail::invoke_entry(entries_.validate,
+                                "plugin does not export yaddnsc_driver_validate; driver_params was not checked",
+                                YADDNSC_STATUS_INVALID_CONFIG, "unknown exception from plugin validate", out_error,
+                                [&] { return entries_.validate(driver, driver_param_json, &out_error); });
 }
 
 }  // namespace plugin

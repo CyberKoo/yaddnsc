@@ -2,8 +2,6 @@
 #define YADDNSC_INFRASTRUCTURE_PLUGIN_DETAIL_CYCLE_RUNNER_H
 
 #include <memory>
-#include <optional>
-#include <string_view>
 
 #include "coro/host.h"
 #include "coro/notification.hpp"
@@ -20,8 +18,7 @@ namespace plugin {
 /// cancellation and scheduling semantics without an additional Task layer.
 class CycleRunner {
 public:
-    CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<DriverSession> session, coro::NurseryToken nursery,
-                std::string_view driver_name, std::optional<std::string_view> fqdn = std::nullopt);
+    CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<DriverSession> session, coro::NurseryToken nursery);
     ~CycleRunner();
 
     CycleRunner(const CycleRunner&) = delete;
@@ -30,9 +27,12 @@ public:
     CycleRunner& operator=(CycleRunner&&) = delete;
 
     /// One live wait for result publication. Await as
-    /// `co_await runner.result_ready().wait()` inside the caller's frame.
-    [[nodiscard]] coro::Notification& result_ready() noexcept;
-    [[nodiscard]] DriverSessionResult take_result();
+    /// `co_await runner.wait_ready()` inside the caller's frame.
+    [[nodiscard]] coro::Notification::Waiter wait_ready() noexcept;
+
+    /// Consume the completed session outcome exactly once. Rethrows any
+    /// captured host defect or caller cancellation.
+    [[nodiscard]] DriverSessionOutcome take_result();
 
 private:
     struct Impl;

@@ -27,6 +27,10 @@ class Loop;
 class Nursery;
 }  // namespace coro
 
+namespace logging {
+class ExternalLogger;
+}  // namespace logging
+
 namespace app {
 class LoggerPort;
 }  // namespace app
@@ -69,7 +73,7 @@ inline constexpr app::UpdatePolicy UPDATE_POLICY{
 /// shared HTTP policy. `cycle_nursery` owns the gateway's cycle children, so
 /// the returned owner must live at least as long as that nursery.
 [[nodiscard]] std::unique_ptr<plugin::DriverGateway> make_driver_gateway(const DriverCatalog& catalog,
-                                                                         const app::LoggerPort& logger,
+                                                                         const logging::ExternalLogger& logger,
                                                                          coro::Loop& loop, coro::Nursery& cycle_nursery,
                                                                          const http::Options& http_options);
 }  // namespace Composition::internal

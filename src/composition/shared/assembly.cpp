@@ -14,6 +14,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "coro/host.h"
 #include "coro/loop.h"
 #include "domain/error/error.h"
 #include "infrastructure/config/config.h"
@@ -109,7 +110,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 /// Shared driver-gateway options for the daemon and config test's
 /// validation loop.
 [[nodiscard]] plugin::DriverGateway::Options make_gateway_options(const http::Options& http_options) {
-    return {.http = http_options, .bridge_wait_budget = std::chrono::seconds(5)};
+    return {.http = http_options, .exchange_budget = std::chrono::seconds(5)};
 }
 
 [[nodiscard]] std::unique_ptr<dns::Dispatcher> make_dispatcher(
@@ -142,10 +143,11 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 }
 
 [[nodiscard]] std::unique_ptr<plugin::DriverGateway> make_driver_gateway(const DriverCatalog& catalog,
-                                                                         const app::LoggerPort& logger,
+                                                                         const logging::ExternalLogger& logger,
                                                                          coro::Loop& loop, coro::Nursery& cycle_nursery,
                                                                          const http::Options& http_options) {
-    return std::make_unique<plugin::DriverGateway>(catalog, logger, loop, cycle_nursery,
+    return std::make_unique<plugin::DriverGateway>(catalog, logger, coro::loop_poster(loop),
+                                                   coro::nursery_token(cycle_nursery),
                                                    make_gateway_options(http_options));
 }
 

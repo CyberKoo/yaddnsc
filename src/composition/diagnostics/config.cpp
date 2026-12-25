@@ -55,7 +55,7 @@ int run_config_test(const app::ConfigTestRequest& request) {
         // the configuration. The plugin can still be loaded for updates.
         // The coroutine gateway needs a loop and a bridge group, so the check
         // runs in a one-shot loop whose group owns the bridge coroutines.
-        const SpdlogLogger logger;
+        const logging::SpdlogLogger logger;
         // validate_config runs in the VALIDATE phase, so the plugin cannot
         // reach http_exchange here and no TLS context is needed.
         const auto http_options = internal::make_coro_http_options(config.resolver, nullptr);

@@ -15,7 +15,7 @@
 
 #include "coro/run.hpp"
 #include "coro/scope_outcome.hpp"
-#include "infrastructure/plugin/async/step.h"
+#include "infrastructure/plugin/async/step.hpp"
 
 namespace {
 

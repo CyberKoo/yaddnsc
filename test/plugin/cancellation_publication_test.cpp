@@ -26,6 +26,7 @@
 #include "domain/network/inet_address.h"
 #include "domain/update/driver_update_command.h"
 #include "infrastructure/http/types.h"
+#include "infrastructure/logging/external_logger.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
 #include "infrastructure/plugin/plugin_loader.h"
@@ -34,7 +35,7 @@
 #include "infrastructure/plugin/sync/host_services.h"
 #include "mocks/allocation_fault.h"
 #include "mocks/null_logger.h"
-#include "plugin/plugin_test_doubles.h"
+#include "plugin/plugin_test_doubles.hpp"
 
 namespace {
 thread_local bool stop_at_allocation = false;
@@ -81,7 +82,8 @@ TEST(PluginCancellationPublication, CancelDuringRequestCopy_LoopRejectsLateAdmis
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
-            auto bridge = std::make_shared<plugin::Bridge>(loop, group, http::Options{}, std::chrono::seconds{5});
+            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                           http::Options{}, std::chrono::seconds{5});
             {
                 auto worker = coro::offload_joined([&] {
                     plugin::HostServicesContext context{*bridge, logger, session};
@@ -122,10 +124,9 @@ TEST(PluginAllocationFailure, PostAllocationFailure_ReportsWorkerDefectWithoutRe
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
-            auto bridge = std::make_shared<plugin::Bridge>(loop, group, http::Options{}, std::chrono::seconds{5});
-            auto call = std::make_shared<plugin::BridgeCall>();
-            call->session = session;
-            call->url = "http://127.0.0.1/";
+            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                           http::Options{}, std::chrono::seconds{5});
+            auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{}, session);
             const std::weak_ptr<plugin::BridgeCall> weak = call;
             auto response = co_await coro::offload_joined([bridge, call = std::move(call)] {
                 // Fail the first worker-thread allocation inside exchange(): the
@@ -154,10 +155,9 @@ TEST(PluginAllocationFailure, LoopAdmissionAllocationFailure_CompletesPromiseAnd
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
             auto session = std::make_shared<test::TestBridgeSession>(coro::nursery_token(group));
-            auto bridge = std::make_shared<plugin::Bridge>(loop, group, http::Options{}, std::chrono::seconds{5});
-            auto call = std::make_shared<plugin::BridgeCall>();
-            call->session = session;
-            call->url = "http://127.0.0.1/";
+            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                           http::Options{}, std::chrono::seconds{5});
+            auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{}, session);
             const std::weak_ptr<plugin::BridgeCall> weak = call;
             const auto response = co_await coro::offload_joined([&loop, bridge, call = std::move(call)] {
                 // Arm after the offload state (including stop_source) exists,
@@ -184,13 +184,11 @@ TEST(PluginAllocationFailure, LoopAdmissionAllocationFailure_CompletesPromiseAnd
 }
 
 namespace {
-class AllocationFaultLogger final : public app::LoggerPort {
+class AllocationFaultLogger final : public logging::ExternalLogger {
 public:
     [[nodiscard]] bool is_enabled(app::LogLevel) const override { return true; }
 
-    void log(app::LogLevel, std::string_view, const std::source_location&) const override {}
-
-    void log_explicit(app::LogLevel, std::string_view message, std::string_view, int, std::string_view) const override {
+    void log_external(app::LogLevel, std::string_view message, std::string_view, int, std::string_view) const override {
         if (message == "inject host request allocation failure") {
             failure_size = bridge_call_allocation_size;
             allocations_before_failure = 0;
@@ -215,7 +213,8 @@ TEST(PluginAllocationFailure, Gateway_HostRequestCopyFailure_RethrownAfterActual
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, loop, group));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog, logger, coro::loop_poster(loop), coro::nursery_token(group)));
                 {
                     domain::DriverUpdateCommand command{
                         .driver_params = R"({"op":"log_then_exchange","url":"http://127.0.0.1/"})",

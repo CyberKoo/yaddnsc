@@ -10,18 +10,24 @@
 
 namespace plugin {
 
-/// Immutable asynchronous protocol package. Its ABI trampolines are used only
-/// by the async session and never escape into application-facing contracts.
+/// Immutable asynchronous protocol package. Always owned through shared_ptr via
+/// create() so session leases via shared_from_this() are always valid.
 class AsyncPluginPackage final : public PluginPackage {
+private:
+    struct CreateKey {
+        explicit CreateKey() = default;
+    };
+
 public:
-    AsyncPluginPackage(std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
-                       domain::DriverCapabilities capabilities, AsyncEntryPoints entries);
+    [[nodiscard]] static std::shared_ptr<const AsyncPluginPackage> create(std::shared_ptr<SharedLibrary> library,
+                                                                          PluginDescriptor descriptor,
+                                                                          domain::DriverCapabilities capabilities,
+                                                                          detail::AsyncEntryPoints entries);
+
+    AsyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+                       domain::DriverCapabilities capabilities, detail::AsyncEntryPoints entries);
 
     [[nodiscard]] bool supports_validate() const noexcept override { return entries_.validate != nullptr; }
-
-    [[nodiscard]] std::string_view validation_entry_name() const noexcept override {
-        return "yaddnsc_driver_async_validate";
-    }
 
     [[nodiscard]] std::unique_ptr<DriverSession> create_update_session(domain::DriverUpdateCommand command,
                                                                        SessionDependencies dependencies) const override;
@@ -39,7 +45,7 @@ public:
                                                 yaddnsc_error& out_error) const;
 
 private:
-    AsyncEntryPoints entries_;
+    detail::AsyncEntryPoints entries_;
 };
 
 }  // namespace plugin

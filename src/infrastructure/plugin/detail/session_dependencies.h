@@ -3,25 +3,21 @@
 
 #include <chrono>
 
+#include "coro/host.h"
 #include "infrastructure/http/types.h"
 
-namespace app {
-class LoggerPort;
-}
-
-namespace coro {
-class Loop;
-class Nursery;
-}  // namespace coro
+namespace logging {
+class ExternalLogger;
+}  // namespace logging
 
 namespace plugin {
 
 /// Concrete loop-side capabilities used to create one driver session. The
-/// logger, loop and nursery are borrowed and must outlive the session drain.
+/// logger and loop poster are borrowed and must outlive the session.
 struct SessionDependencies {
-    const app::LoggerPort& logger;
-    coro::Loop& loop;
-    coro::Nursery& cycle_nursery;
+    const logging::ExternalLogger& logger;
+    coro::LoopPoster poster;
+    coro::NurseryToken cycle_nursery;
     http::Options http;
     std::chrono::milliseconds exchange_budget;
 };

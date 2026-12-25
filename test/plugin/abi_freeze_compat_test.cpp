@@ -23,7 +23,7 @@
 #include "infrastructure/plugin/plugin_loader.h"
 #include "infrastructure/plugin/sync/package.h"
 #include "mocks/recording_logger.h"
-#include "plugin/plugin_test_doubles.h"
+#include "plugin/plugin_test_doubles.hpp"
 
 namespace {
 
@@ -38,8 +38,6 @@ TEST(AbiFreezeCompat, FrozenV10PluginLoadsAgainstCurrentHost) {
     const auto& descriptor = (*module)->descriptor();
     EXPECT_EQ(descriptor.name, "frozen_v1_0");
     EXPECT_EQ(descriptor.version, "1.0.0");
-    EXPECT_EQ(descriptor.abi_major, UINT16_C(1));
-    EXPECT_EQ(descriptor.abi_minor, UINT16_C(0));
     EXPECT_TRUE((*module)->capabilities().supports(domain::RecordKind::A));
     EXPECT_TRUE((*module)->capabilities().supports(domain::RecordKind::AAAA));
     EXPECT_TRUE((*module)->supports_validate());

@@ -18,9 +18,9 @@
 
 #include "infrastructure/plugin/sync/bridge.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 
-namespace app {
-class LoggerPort;
-}
+namespace logging {
+class ExternalLogger;
+}  // namespace logging
 
 namespace plugin {
 
@@ -40,7 +40,16 @@ public:
     /// @param bridge Host-service HTTP bridge, owned by the SyncDriverSession.
     /// @param logger Log port receiving plugin log records.
     /// @param session Per-session cancellation and bridge registration state.
-    HostServicesContext(Bridge& bridge, const app::LoggerPort& logger, std::shared_ptr<BridgeSession> session);
+    HostServicesContext(Bridge& bridge, const logging::ExternalLogger& logger, std::shared_ptr<BridgeSession> session);
+
+    /// Nullable bridge overload for validation-only cycles where HTTP is
+    /// disallowed by phase.
+    HostServicesContext(Bridge* bridge, const logging::ExternalLogger& logger, std::shared_ptr<BridgeSession> session);
+
+    HostServicesContext(const HostServicesContext&) = delete;
+    HostServicesContext& operator=(const HostServicesContext&) = delete;
+    HostServicesContext(HostServicesContext&&) = delete;
+    HostServicesContext& operator=(HostServicesContext&&) = delete;
 
     /// Build the services table bound to this context. The returned table
     /// copies no state; it must not outlive the context.
@@ -82,14 +91,11 @@ public:
     /// the service table observe the same phase through their context pointer.
     void set_phase(Phase phase) noexcept { phase_ = phase; }
 
-    // Trampoline bodies (called through the C function pointers above).
-    void log(yaddnsc_log_level level, yaddnsc_string message, const yaddnsc_source_location* location);
-    yaddnsc_status http_exchange(const yaddnsc_http_request& request, yaddnsc_http_response* out_response,
-                                 yaddnsc_error* out_error);
-
     /// 0 while this cycle is active; non-zero once it was cancelled (either the
     /// caller or root scope cancelled it). Operation timeouts remain separate.
-    [[nodiscard]] std::int32_t is_cancelled() const noexcept { return session_->cancelled() ? 1 : 0; }
+    [[nodiscard]] std::int32_t is_cancelled() const noexcept {
+        return session_ != nullptr && session_->cancelled() ? 1 : 0;
+    }
 
     /// Preserve a host defect inside this worker until the plugin entry has
     /// returned and its handle can be destroyed safely.
@@ -106,6 +112,11 @@ public:
     }
 
 private:
+    /// Trampoline bodies (called through the C function pointers above).
+    void log(yaddnsc_log_level level, yaddnsc_string message, const yaddnsc_source_location* location);
+    yaddnsc_status http_exchange(const yaddnsc_http_request& request, yaddnsc_http_response* out_response,
+                                 yaddnsc_error* out_error);
+
     /// Arena-owning copy of a string; the returned view stays valid until the
     /// context is destroyed.
     [[nodiscard]] std::string_view arena_copy(std::string_view value);
@@ -118,15 +129,15 @@ private:
     static std::int32_t log_enabled_entry(void* context, yaddnsc_log_level level) noexcept;
 
     static yaddnsc_status http_exchange_entry(void* context, const yaddnsc_http_request* request,
-                                              yaddnsc_http_response* out_response, yaddnsc_error* out_error);
+                                              yaddnsc_http_response* out_response, yaddnsc_error* out_error) noexcept;
 
     static std::int32_t is_cancelled_entry(void* context) noexcept {
-        return static_cast<HostServicesContext*>(context)->is_cancelled();
+        return context == nullptr ? 0 : static_cast<HostServicesContext*>(context)->is_cancelled();
     }
 
     Phase phase_ = Phase::CREATE;
-    Bridge& bridge_;
-    const app::LoggerPort& logger_;
+    Bridge* bridge_;
+    const logging::ExternalLogger& logger_;
     std::shared_ptr<BridgeSession> session_;
     std::exception_ptr defect_;
 

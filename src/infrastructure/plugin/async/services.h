@@ -15,9 +15,9 @@
 
 #include "infrastructure/http/types.h"
 
-namespace app {
-class LoggerPort;
-}
+namespace logging {
+class ExternalLogger;
+}  // namespace logging
 
 namespace plugin {
 
@@ -57,10 +57,36 @@ class HostAsyncServicesContext {
 public:
     enum class Phase { CREATE, BEGIN, RESUME, VALIDATE, DESTROY };
 
-    HostAsyncServicesContext(const app::LoggerPort& logger, std::shared_ptr<AsyncCancellation> cancellation);
+    HostAsyncServicesContext(const logging::ExternalLogger& logger, std::shared_ptr<AsyncCancellation> cancellation);
 
     HostAsyncServicesContext(const HostAsyncServicesContext&) = delete;
     HostAsyncServicesContext& operator=(const HostAsyncServicesContext&) = delete;
+    HostAsyncServicesContext(HostAsyncServicesContext&&) = delete;
+    HostAsyncServicesContext& operator=(HostAsyncServicesContext&&) = delete;
+
+    /// RAII guard binding the active phase and command sink for one plugin step,
+    /// guaranteeing the command pointer is cleared even on early return/unwind.
+    class StepScope {
+    public:
+        StepScope(HostAsyncServicesContext& context, Phase phase, AsyncStepCommands* commands = nullptr) noexcept
+            : context_(context) {
+            if (commands != nullptr) {
+                commands->clear();
+            }
+            context_.set_phase(phase);
+            context_.set_commands(commands);
+        }
+
+        ~StepScope() noexcept { context_.clear_commands(); }
+
+        StepScope(const StepScope&) = delete;
+        StepScope& operator=(const StepScope&) = delete;
+        StepScope(StepScope&&) = delete;
+        StepScope& operator=(StepScope&&) = delete;
+
+    private:
+        HostAsyncServicesContext& context_;
+    };
 
     /// The stable table passed to async_create. It lives as long as this
     /// context, which the cycle keeps through async_destroy.
@@ -91,7 +117,7 @@ private:
                                            yaddnsc_error* out_error) noexcept;
     static yaddnsc_status http_cancel_entry(void* context, uint64_t op_id, yaddnsc_error* out_error) noexcept;
 
-    const app::LoggerPort& logger_;
+    const logging::ExternalLogger& logger_;
     std::shared_ptr<AsyncCancellation> cancellation_;
     yaddnsc_async_services services_{};
     Phase phase_ = Phase::CREATE;

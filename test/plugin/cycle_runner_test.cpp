@@ -57,7 +57,7 @@ struct SessionState {
     coro::Notification cancel_seen;
     int run_calls{0};
     int cancel_calls{0};
-    int drain_calls{0};
+    bool run_completed{false};
 };
 
 class FakeSession final : public plugin::DriverSession {
@@ -66,6 +66,13 @@ public:
 
     [[nodiscard]] coro::Task<plugin::DriverSessionOutcome> run() override {
         ++state_->run_calls;
+
+        struct CompleteGuard {
+            SessionState& state;
+
+            ~CompleteGuard() noexcept { state.run_completed = true; }
+        } guard{*state_};
+
         if (state_->mode == SessionState::Mode::DEFECT) {
             throw std::runtime_error("session defect");
         }
@@ -84,11 +91,6 @@ public:
         state_->cancel_seen.notify();
     }
 
-    [[nodiscard]] coro::Task<void> drain() override {
-        ++state_->drain_calls;
-        co_return;
-    }
-
 private:
     std::shared_ptr<SessionState> state_;
 };
@@ -97,65 +99,75 @@ std::unique_ptr<plugin::DriverSession> make_session(const std::shared_ptr<Sessio
     return std::make_unique<FakeSession>(state);
 }
 
-coro::Task<plugin::DriverSessionResult> run_cycle(const std::shared_ptr<SessionState>& state, coro::Nursery& root,
-                                                  std::string_view driver_name,
-                                                  std::optional<std::string_view> fqdn = std::nullopt) {
+coro::Task<plugin::DriverSessionOutcome> run_cycle(const std::shared_ptr<SessionState>& state, coro::Nursery& root) {
     auto& scope = co_await coro::current_scope();
-    plugin::CycleRunner runner{scope, make_session(state), coro::nursery_token(root), driver_name, fqdn};
-    co_await runner.result_ready().wait();
+    plugin::CycleRunner runner{scope, make_session(state), coro::nursery_token(root)};
+    co_await runner.wait_ready();
     co_return runner.take_result();
 }
 
-TEST(CycleRunnerTest, ResultIsPublishedOnlyAfterDrain) {
+TEST(CycleRunnerTest, ResultIsPublishedOnlyAfterRunCompletes) {
     const auto state = std::make_shared<SessionState>();
     coro::Loop loop;
     coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
-                  const auto result = co_await run_cycle(state, root, "fake", "www.example.com");
-                  EXPECT_TRUE(result.has_value());
-                  EXPECT_EQ(state->drain_calls, 1);
+                  const auto outcome = co_await run_cycle(state, root);
+                  EXPECT_FALSE(outcome.plugin_cancelled);
+                  EXPECT_TRUE(outcome.result.has_value());
+                  EXPECT_TRUE(state->run_completed);
               }));
     EXPECT_EQ(state->run_calls, 1);
 }
 
-TEST(CycleRunnerTest, PluginCancellationBecomesDriverError) {
+TEST(CycleRunnerTest, PluginCancellationIsReportedInOutcome) {
     const auto state = std::make_shared<SessionState>();
     state->mode = SessionState::Mode::PLUGIN_CANCEL;
     coro::Loop loop;
     coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
-                  const auto result = co_await run_cycle(state, root, "fake", "www.example.com");
-                  EXPECT_FALSE(result.has_value());
-                  EXPECT_EQ(result.error().code, domain::DriverError::Code::UPDATE_FAILED);
-                  EXPECT_NE(result.error().message.find("reported cancellation"), std::string::npos);
+                  const auto outcome = co_await run_cycle(state, root);
+                  EXPECT_TRUE(outcome.plugin_cancelled);
               }));
-    EXPECT_EQ(state->drain_calls, 1);
+    EXPECT_TRUE(state->run_completed);
 }
 
-TEST(CycleRunnerTest, ActiveCallerReceivesDefectAfterDrain) {
+TEST(CycleRunnerTest, TakeResultCanBeConsumedOnlyOnce) {
+    const auto state = std::make_shared<SessionState>();
+    coro::Loop loop;
+    coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
+                  auto& scope = co_await coro::current_scope();
+                  plugin::CycleRunner runner{scope, make_session(state), coro::nursery_token(root)};
+                  co_await runner.wait_ready();
+                  const auto first = runner.take_result();
+                  EXPECT_TRUE(first.result.has_value());
+                  EXPECT_THROW([[maybe_unused]] const auto second = runner.take_result(), std::logic_error);
+              }));
+}
+
+TEST(CycleRunnerTest, ActiveCallerReceivesDefectAfterRunCompletes) {
     const auto state = std::make_shared<SessionState>();
     state->mode = SessionState::Mode::DEFECT;
     coro::Loop loop;
     coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
                   try {
-                      [[maybe_unused]] const auto result = co_await run_cycle(state, root, "fake");
+                      [[maybe_unused]] const auto outcome = co_await run_cycle(state, root);
                       ADD_FAILURE() << "the session defect should escape";
                   } catch (const std::runtime_error& error) {
                       EXPECT_STREQ(error.what(), "session defect");
                   }
-                  EXPECT_EQ(state->drain_calls, 1);
+                  EXPECT_TRUE(state->run_completed);
               }));
 }
 
-TEST(CycleRunnerTest, CallerCancellationStillRunsCancelAndDrain) {
+TEST(CycleRunnerTest, CallerCancellationStillRunsCancelAndRetiresSession) {
     const auto state = std::make_shared<SessionState>();
     state->mode = SessionState::Mode::WAIT_FOR_CANCEL;
     coro::Loop loop;
     coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
-                  const auto outcome = co_await coro::with_timeout(5ms, [&] { return run_cycle(state, root, "fake"); });
+                  const auto outcome = co_await coro::with_timeout(5ms, [&] { return run_cycle(state, root); });
                   EXPECT_TRUE(outcome.timed_out);
               }));
     EXPECT_EQ(state->run_calls, 1);
     EXPECT_EQ(state->cancel_calls, 1);
-    EXPECT_EQ(state->drain_calls, 1);
+    EXPECT_TRUE(state->run_completed);
 }
 
 TEST(CycleRunnerTest, AbandonedCallerLeavesDefectForRootBoundary) {
@@ -165,8 +177,7 @@ TEST(CycleRunnerTest, AbandonedCallerLeavesDefectForRootBoundary) {
     bool observed = false;
     try {
         coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
-                      const auto outcome =
-                          co_await coro::with_timeout(5ms, [&] { return run_cycle(state, root, "fake"); });
+                      const auto outcome = co_await coro::with_timeout(5ms, [&] { return run_cycle(state, root); });
                       EXPECT_TRUE(outcome.timed_out);
                   }));
     } catch (const std::runtime_error& error) {
@@ -175,26 +186,28 @@ TEST(CycleRunnerTest, AbandonedCallerLeavesDefectForRootBoundary) {
     }
     EXPECT_TRUE(observed);
     EXPECT_EQ(state->cancel_calls, 1);
-    EXPECT_EQ(state->drain_calls, 1);
+    EXPECT_TRUE(state->run_completed);
 }
 
-TEST(CycleRunnerTest, PreProtocolAllocationFailureStillDrainsExactlyOnce) {
+TEST(CycleRunnerTest, PreProtocolAllocationFailurePropagatesCleanly) {
     const auto state = std::make_shared<SessionState>();
     coro::Loop loop;
     bool caught = false;
     try {
         coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
                       auto& scope = co_await coro::current_scope();
-                      plugin::CycleRunner runner{scope, make_session(state), coro::nursery_token(root), "fake"};
+                      plugin::CycleRunner runner{scope, make_session(state), coro::nursery_token(root)};
                       const FailNextAllocation failure{2};
-                      co_await runner.result_ready().wait();
-                      [[maybe_unused]] const auto result = runner.take_result();
+                      co_await runner.wait_ready();
+                      [[maybe_unused]] const auto outcome = runner.take_result();
                   }));
     } catch (const std::bad_alloc&) {
         caught = true;
     }
     EXPECT_TRUE(caught);
-    EXPECT_EQ(state->drain_calls, 1);
+    EXPECT_EQ(state->run_calls, 0);
+    EXPECT_EQ(state->cancel_calls, 0);
+    EXPECT_FALSE(state->run_completed);
 }
 
 }  // namespace

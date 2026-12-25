@@ -41,9 +41,9 @@
 #include "infrastructure/plugin/shared_library.h"
 #include "mocks/null_logger.h"
 
-namespace app {
-class LoggerPort;
-}  // namespace app
+namespace logging {
+class ExternalLogger;
+}  // namespace logging
 
 namespace {
 
@@ -114,18 +114,19 @@ private:
 
 [[nodiscard]] plugin::DriverGateway::Options default_options() {
     plugin::DriverGateway::Options options;
-    options.bridge_wait_budget = 3000ms;
+    options.exchange_budget = 3000ms;
     return options;
 }
 
 /// Run one update cycle of the gateway over the loaded catalog.
-void run_update(const DriverCatalog& catalog, const app::LoggerPort& logger,
+void run_update(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
                 std::expected<void, domain::DriverError>& result) {
     coro::Loop loop;
     coro::run(loop, [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::DriverGateway gateway(catalog, logger, loop, group, default_options());
+                plugin::DriverGateway gateway(catalog, logger, coro::loop_poster(loop), coro::nursery_token(group),
+                                              default_options());
                 result = co_await gateway.update(DRIVER_NAME, make_command());
                 co_return;
             },
@@ -135,13 +136,14 @@ void run_update(const DriverCatalog& catalog, const app::LoggerPort& logger,
 }
 
 /// Run one validate_config cycle of the gateway over the loaded catalog.
-void run_validate(const DriverCatalog& catalog, const app::LoggerPort& logger,
+void run_validate(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
                   std::expected<void, domain::DriverError>& result) {
     coro::Loop loop;
     coro::run(loop, [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                plugin::DriverGateway gateway(catalog, logger, loop, group, default_options());
+                plugin::DriverGateway gateway(catalog, logger, coro::loop_poster(loop), coro::nursery_token(group),
+                                              default_options());
                 result = co_await gateway.validate_config(DRIVER_NAME, R"({"key":"value"})");
                 co_return;
             },

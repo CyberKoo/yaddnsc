@@ -80,7 +80,7 @@ TEST(CompositionAssembly, MakeGatewayOptions_KeepsHttpPolicyAndSetsTheBridgeBudg
 
     EXPECT_EQ(options.http.user_agent, "yaddnsc/unit-test");
     EXPECT_EQ(options.http.max_redirects, 3);
-    EXPECT_EQ(options.bridge_wait_budget, std::chrono::seconds(5));
+    EXPECT_EQ(options.exchange_budget, std::chrono::seconds(5));
 }
 
 // ===========================================================================

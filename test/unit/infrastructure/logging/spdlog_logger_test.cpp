@@ -81,7 +81,7 @@ private:
 
 TEST(SpdlogLoggerTest, ForwardsEveryLevelWithSourceLocation) {
     ScopedRecordingLogger env;
-    const SpdlogLogger logger;
+    const logging::SpdlogLogger logger;
 
     logger.log(app::LogLevel::TRACE, "t", std::source_location::current());
     logger.log(app::LogLevel::DEBUG, "d", std::source_location::current());
@@ -104,26 +104,44 @@ TEST(SpdlogLoggerTest, ForwardsEveryLevelWithSourceLocation) {
     }
 }
 
-TEST(SpdlogLoggerTest, LogExplicitForwardsExplicitSourceLocation) {
+TEST(SpdlogLoggerTest, LogExternalForwardsExplicitSourceLocation) {
     ScopedRecordingLogger env;
-    const SpdlogLogger logger;
+    const logging::SpdlogLogger logger;
 
     // The plugin Host Services path: location arrives as plain data.
-    logger.log_explicit(app::LogLevel::WARN, "via explicit", "plugin.cpp", 42, "update");
+    logger.log_external(app::LogLevel::WARN, "via external", "plugin.cpp", 42, "update");
 
     const auto& records = env.records();
     ASSERT_EQ(records.size(), 1u);
     EXPECT_EQ(records[0].level, spdlog::level::warn);
-    EXPECT_EQ(records[0].message, "via explicit");
+    EXPECT_EQ(records[0].message, "via external");
     EXPECT_EQ(records[0].file, "plugin.cpp");
     EXPECT_EQ(records[0].line, 42);
     EXPECT_EQ(records[0].function, "update");
 }
 
+TEST(SpdlogLoggerTest, LogExternalHandlesEmptyAndOverlongLocationsSafely) {
+    ScopedRecordingLogger env;
+    const logging::SpdlogLogger logger;
+
+    logger.log_external(app::LogLevel::INFO, "no-loc", {}, 99, {});
+    const std::string huge_file(512, 'x');
+    logger.log_external(app::LogLevel::INFO, "overlong", huge_file, 17, huge_file);
+
+    const auto& records = env.records();
+    ASSERT_EQ(records.size(), 2u);
+    EXPECT_TRUE(records[0].file.empty());
+    EXPECT_EQ(records[0].line, 0);
+    EXPECT_TRUE(records[0].function.empty());
+    EXPECT_EQ(records[1].file, "<plugin>");
+    EXPECT_EQ(records[1].line, 17);
+    EXPECT_TRUE(records[1].function.empty());
+}
+
 TEST(SpdlogLoggerTest, IsEnabledFollowsTheActiveSpdlogLevel) {
     ScopedRecordingLogger env;
     spdlog::default_logger()->set_level(spdlog::level::info);
-    const SpdlogLogger logger;
+    const logging::SpdlogLogger logger;
 
     EXPECT_FALSE(logger.is_enabled(app::LogLevel::TRACE));
     EXPECT_FALSE(logger.is_enabled(app::LogLevel::DEBUG));

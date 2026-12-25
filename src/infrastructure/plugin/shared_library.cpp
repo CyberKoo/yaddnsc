@@ -65,6 +65,9 @@ SharedLibrary& SharedLibrary::operator=(SharedLibrary&& other) noexcept {
 }
 
 void* SharedLibrary::resolve(const char* name) const noexcept {
+    if (handle_ == nullptr || name == nullptr) {
+        return nullptr;
+    }
     ::dlerror();  // clear any stale error before calling dlsym
     void* symbol = ::dlsym(handle_, name);
     return ::dlerror() != nullptr ? nullptr : symbol;

@@ -39,7 +39,7 @@
 #include "infrastructure/plugin/sync/driver_instance.h"
 #include "infrastructure/plugin/sync/package.h"
 #include "mocks/allocation_fault.h"
-#include "plugin/plugin_test_doubles.h"
+#include "plugin/plugin_test_doubles.hpp"
 
 namespace {
 
@@ -90,8 +90,6 @@ TEST(PluginLifecycle, DescriptorIsCopiedIntoHostStorage) {
     EXPECT_TRUE(package->capabilities().supports(domain::RecordKind::A));
     EXPECT_TRUE(package->capabilities().supports(domain::RecordKind::AAAA));
     EXPECT_FALSE(package->capabilities().supports(domain::RecordKind::TXT));
-    EXPECT_EQ(descriptor.abi_major, YADDNSC_DRIVER_ABI_MAJOR);
-    EXPECT_EQ(descriptor.abi_minor, UINT16_C(0));  // the whiteboard plugin declares its minimum as ABI 1.0
 }
 
 TEST(PluginLifecycle, CreateUpdateDestroyOrdering) {
@@ -177,7 +175,7 @@ TEST(PluginLifecycle, InstanceLeaseKeepsModuleAliveAfterCatalogRemoval) {
 
     // The instance holds the only remaining lease after the catalog entry is
     // removed; the plugin code must stay mapped until destroy() has run.
-    DriverInstance instance(package, handle);
+    plugin::DriverInstance instance(package, handle);
     ASSERT_NO_THROW(catalog.unload_driver("test_driver_plugin"));
     EXPECT_TRUE(catalog.loaded_drivers().empty());
 
@@ -218,7 +216,7 @@ TEST(PluginLifecycle, DestroyRunsAfterFailedUpdate) {
         // The instance holds the only remaining lease once the catalog entry
         // is gone; a failed update must not skip destroy(), and destroy()
         // must still run before the module is dlclose'd.
-        DriverInstance instance(package, handle);
+        plugin::DriverInstance instance(package, handle);
         package.reset();
         ASSERT_NO_THROW(catalog.unload_driver("test_driver_plugin"));
         EXPECT_TRUE(catalog.loaded_drivers().empty());

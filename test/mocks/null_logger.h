@@ -12,12 +12,15 @@
 #include <string_view>
 
 #include "application/ports/log.h"
+#include "infrastructure/logging/external_logger.h"
 
-class NullLogger final : public app::LoggerPort {
+class NullLogger final : public app::LoggerPort, public logging::ExternalLogger {
 public:
     [[nodiscard]] bool is_enabled(app::LogLevel) const override { return false; }
 
     void log(app::LogLevel, std::string_view, const std::source_location&) const override {}
+
+    void log_external(app::LogLevel, std::string_view, std::string_view, int, std::string_view) const override {}
 };
 
 #endif  // YADDNSC_TEST_MOCKS_NULL_LOGGER_H

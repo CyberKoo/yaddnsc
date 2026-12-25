@@ -62,7 +62,7 @@
 #include "infrastructure/plugin/shared_library.h"
 #include "infrastructure/plugin/sync/bridge.h"
 #include "mocks/null_logger.h"
-#include "plugin/plugin_test_doubles.h"
+#include "plugin/plugin_test_doubles.hpp"
 #include "support/fmt.hpp"
 #include "support/platform/fd.hpp"
 
@@ -339,7 +339,7 @@ void register_driver(DriverCatalog& catalog, const std::string& path) {
 
 [[nodiscard]] plugin::DriverGateway::Options default_options(std::chrono::milliseconds budget = 3000ms) {
     plugin::DriverGateway::Options options;
-    options.bridge_wait_budget = budget;
+    options.exchange_budget = budget;
     return options;
 }
 
@@ -374,12 +374,12 @@ TEST(Bridge, SubmissionAfterGroupClosure_RejectsWithoutTouchingDeadGroup) {
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                bridge = std::make_shared<plugin::Bridge>(loop, group, http::Options{}, 100ms);
+                bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                          http::Options{}, 100ms);
                 co_return;
             },
             coro::NurseryPolicy::SUPERVISOR);
-        auto call = std::make_shared<plugin::BridgeCall>();
-        call->url = "http://127.0.0.1:1/";
+        auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/", http::Request{});
         auto result = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
         EXPECT_FALSE(result.has_value());
         EXPECT_EQ(result.error().code, YADDNSC_STATUS_CANCELLED);
@@ -662,12 +662,11 @@ TEST(Bridge, ManualClock_RemainingBudgetUsesLoopEpoch) {
     options.factory = factory;
     options.connect_timeout = 0ms;
     auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
-    auto call = std::make_shared<plugin::BridgeCall>();
-    call->url = "http://127.0.0.1/";
+    auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
     // Dispatch has already consumed all but 1s of the original 5s budget.
     // The real-time margin tolerates a descheduled runner; fake I/O is virtual.
-    call->worker_deadline = std::chrono::steady_clock::now() + 1s;
-    auto result = call->promise.get_future();
+    call->set_worker_deadline(std::chrono::steady_clock::now() + 1s);
+    auto result = call->get_future();
     const coro::TimePoint start{10s};
     coro::ManualClock clock{start};
     coro::Loop loop{clock};
@@ -678,7 +677,7 @@ TEST(Bridge, ManualClock_RemainingBudgetUsesLoopEpoch) {
     EXPECT_GT(clock.now(), start);
     EXPECT_LE(clock.now() - start, 1s);
     EXPECT_EQ(factory->calls_, 1);
-    EXPECT_EQ(call->live_scope, nullptr);
+    EXPECT_FALSE(call->has_live_scope());
 }
 
 TEST(Bridge, ExpiredWorkerBudget_DoesNotStartHttp) {
@@ -686,10 +685,9 @@ TEST(Bridge, ExpiredWorkerBudget_DoesNotStartHttp) {
     http::Options options;
     options.factory = factory;
     auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
-    auto call = std::make_shared<plugin::BridgeCall>();
-    call->url = "http://127.0.0.1/";
-    call->worker_deadline = std::chrono::steady_clock::now() - 1ms;
-    auto result = call->promise.get_future();
+    auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
+    call->set_worker_deadline(std::chrono::steady_clock::now() - 1ms);
+    auto result = call->get_future();
     coro::ManualClock clock;
     coro::Loop loop{clock};
     coro::run(loop, plugin::detail::serve_exchange(state, call));
@@ -705,10 +703,9 @@ TEST(Bridge, ManualClock_ResponseBeforeDeadlineCompletes) {
     http::Options options;
     options.factory = factory;
     auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
-    auto call = std::make_shared<plugin::BridgeCall>();
-    call->url = "http://127.0.0.1/";
-    call->worker_deadline = std::chrono::steady_clock::now() + 5s;
-    auto result = call->promise.get_future();
+    auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
+    call->set_worker_deadline(std::chrono::steady_clock::now() + 5s);
+    auto result = call->get_future();
     coro::ManualClock clock;
     coro::Loop loop{clock};
     coro::run(loop, plugin::detail::serve_exchange(state, call));
@@ -716,7 +713,7 @@ TEST(Bridge, ManualClock_ResponseBeforeDeadlineCompletes) {
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status(), 204);
     EXPECT_EQ(clock.now(), coro::TimePoint{1ms});
-    EXPECT_EQ(call->live_scope, nullptr);
+    EXPECT_FALSE(call->has_live_scope());
 }
 
 TEST(Bridge, CancelBeforeScopePublication_DoesNotStartHttp) {
@@ -724,10 +721,9 @@ TEST(Bridge, CancelBeforeScopePublication_DoesNotStartHttp) {
     http::Options options;
     options.factory = factory;
     auto state = std::make_shared<const plugin::detail::BridgeState>(plugin::detail::BridgeState{options, 5s});
-    auto call = std::make_shared<plugin::BridgeCall>();
-    call->url = "http://127.0.0.1/";
-    call->worker_deadline = std::chrono::steady_clock::now() + 5s;
-    auto result = call->promise.get_future();
+    auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
+    call->set_worker_deadline(std::chrono::steady_clock::now() + 5s);
+    auto result = call->get_future();
     coro::ManualClock clock;
     coro::Loop loop{clock};
     auto task = [&]() -> coro::Task<void> {
@@ -737,8 +733,8 @@ TEST(Bridge, CancelBeforeScopePublication_DoesNotStartHttp) {
                 co_await coro::checkpoint();
                 // serve_exchange has passed its entry check, but with_cancel_scope
                 // has not published live_scope yet. Mirror cancel's latched flag.
-                EXPECT_EQ(call->live_scope, nullptr);
-                call->cancelled.store(true, std::memory_order_release);
+                EXPECT_FALSE(call->has_live_scope());
+                call->mark_cancelled();
                 co_await serving;
             },
             coro::NurseryPolicy::SUPERVISOR);
@@ -748,7 +744,7 @@ TEST(Bridge, CancelBeforeScopePublication_DoesNotStartHttp) {
     ASSERT_FALSE(response.has_value());
     EXPECT_EQ(response.error().code, YADDNSC_STATUS_CANCELLED);
     EXPECT_EQ(factory->calls_, 0);
-    EXPECT_EQ(call->live_scope, nullptr);
+    EXPECT_FALSE(call->has_live_scope());
 }
 
 /// Releases the worker on every exit, including a failed assertion path.
@@ -775,13 +771,13 @@ TEST(Bridge, WorkerDeadline_CancelsAndDrainsWithoutAResponse) {
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                auto bridge = std::make_shared<plugin::Bridge>(loop, group, options, 30ms);
-                auto call = std::make_shared<plugin::BridgeCall>();
-                call->url = "http://127.0.0.1:1/";
+                auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                               options, 30ms);
+                auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/", http::Request{});
                 auto result = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
                 EXPECT_FALSE(result.has_value());
                 EXPECT_EQ(result.error().code, YADDNSC_STATUS_NETWORK_ERROR);
-                EXPECT_TRUE(call->cancelled.load(std::memory_order_acquire));
+                EXPECT_TRUE(call->is_cancelled());
             },
             coro::NurseryPolicy::SUPERVISOR);
         // Only the worker's real deadline can expire: loop time is paused and
@@ -804,8 +800,9 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverCompletesThroughTheGateway) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 const std::string url = fmt::format("http://127.0.0.1:{}", server.port());
                 result = co_await gateway.update("async_fixture", make_command(url));
                 co_return;
@@ -832,8 +829,8 @@ TEST_F(CoroDriverGatewayTest, AsyncSdkDriverCancellationDrainsTheRequest) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 co_await coro::with_nursery(
                     [&](coro::Nursery& cycle) -> coro::Task<void> {
                         cycle.spawn(gateway.update("async_sdk_driver", make_command(url)));
@@ -876,8 +873,8 @@ TEST_F(CoroDriverGatewayTest, AsyncWaitDoesNotBlockTheOnlyWorkerAndSyncModeCoexi
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 co_await coro::with_nursery(
                     [&](coro::Nursery& cycle) -> coro::Task<void> {
                         cycle.spawn_discard(async_update(gateway));
@@ -955,8 +952,8 @@ TEST_F(CoroDriverGatewayTest, CancellationStopsHttpBeforeSlowResumeReturnsAndDes
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 auto outcome = co_await coro::with_cancel_scope([&](coro::CancelScope& caller) -> coro::Task<void> {
                     caller_scope = &caller;
                     ScopeBorrow scope_borrow{caller_scope};
@@ -991,8 +988,9 @@ TEST_F(CoroDriverGatewayTest, AsyncStartCancelInOneStepDoesNotSend) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.update("async_fixture", make_command(params));
                 co_return;
             },
@@ -1016,8 +1014,9 @@ TEST_F(CoroDriverGatewayTest, AsyncSdkDriverCompletesThroughTheGateway) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 const std::string url = fmt::format("http://127.0.0.1:{}", server.port());
                 update_result = co_await gateway.update("async_sdk_driver", make_command(url));
                 valid = co_await gateway.validate_config("async_sdk_driver", "{}");
@@ -1044,8 +1043,9 @@ TEST_F(CoroDriverGatewayTest, AsyncSdkDriverWhenAllRunsRequestsConcurrently) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group,
-                                                                                  default_options(30s)));
+                auto& gateway = *(
+                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                    coro::nursery_token(group), default_options(30s)));
                 const std::string params =
                     fmt::format("all:http://127.0.0.1:{0}/first|http://127.0.0.1:{0}/second", server.port());
                 result = co_await gateway.update("async_sdk_driver", make_command(params));
@@ -1073,8 +1073,8 @@ TEST_F(CoroDriverGatewayTest, AsyncSdkDriverWhenAllCancellationDrainsRequests) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 co_await coro::with_nursery(
                     [&](coro::Nursery& cycle) -> coro::Task<void> {
                         cycle.spawn(gateway.update(
@@ -1111,8 +1111,8 @@ TEST_F(CoroDriverGatewayTest, AsyncSdkDriverWhenAnyCancelsAndDrainsLoser) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 result = co_await gateway.update(
                     "async_sdk_driver", make_command("any:http://127.0.0.1:1/loser|http://127.0.0.1:2/winner"));
                 co_return;
@@ -1137,8 +1137,9 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverPropagatesHttpFailure) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.update("async_fixture", make_command("http://127.0.0.1:1/"));
                 co_return;
             },
@@ -1160,8 +1161,9 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverPreservesAndClampsRetryAfter) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 limited = co_await gateway.update("async_fixture", make_command("rate-limited"));
                 overflowing = co_await gateway.update("async_fixture", make_command("rate-limited-overflow"));
                 co_return;
@@ -1188,8 +1190,9 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverValidatesThroughTheGateway) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 valid = co_await gateway.validate_config("async_fixture", "{}");
                 invalid = co_await gateway.validate_config("async_fixture", "");
                 co_return;
@@ -1212,8 +1215,9 @@ TEST_F(CoroDriverGatewayTest, AsyncValidatePublishesCreateFailureWithoutHanging)
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.validate_config("async_create_fails", "{}");
                 completed = true;
                 co_return;
@@ -1241,8 +1245,8 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverCancellationDrainsTheRequest) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 co_await coro::with_nursery(
                     [&](coro::Nursery& cycle) -> coro::Task<void> {
                         cycle.spawn(gateway.update("async_fixture", make_command(url)));
@@ -1275,8 +1279,9 @@ TEST_F(CoroDriverGatewayTest, HttpExchangeRoundTripsThroughTheBridge) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.update(DRIVER_NAME, make_command(params));
                 co_return;
             },
@@ -1303,8 +1308,8 @@ TEST_F(CoroDriverGatewayTest, ExchangeFailureObservationRecordsWorkerDeadlineAnd
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 // An already-expired worker budget exercises the fallback
                 // status deterministically, without waiting on a real timer.
                 result = co_await gateway.update(DRIVER_NAME, make_command(exchange_params(1)));
@@ -1344,8 +1349,9 @@ TEST_F(CoroDriverGatewayTest, ConcurrentCyclesOfOneDriverRunInParallel) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group,
-                                                                                  default_options(30s)));
+                auto& gateway = *(
+                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                    coro::nursery_token(group), default_options(30s)));
                 {
                     auto first = group.spawn(gateway.update(DRIVER_NAME, make_command(params)));
                     second_result = co_await gateway.update(DRIVER_NAME, make_command(params));
@@ -1394,8 +1400,8 @@ TEST_F(CoroDriverGatewayTest, AbandonedCycleCancelsItsInFlightExchange) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 // A nested group scopes the abandon to this one update; the outer
                 // scope, and with it the gateway's bridge, stay live.
                 co_await coro::with_nursery(
@@ -1450,8 +1456,8 @@ TEST_F(CoroDriverGatewayTest, AbandonedCycleWindsDownAndFreesTheNextUpdate) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 // A nested group scopes the abandon to this one update; the outer
                 // scope, and with it the gateway's bridge, stay live. Spawning the
                 // member coroutine directly keeps its frame off GCC's elision
@@ -1515,8 +1521,8 @@ TEST_F(CoroDriverGatewayTest, AbandonedQueuedCycle_DoesNotEnterTheDriver) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 auto first = group.spawn(gateway.update(DRIVER_NAME, make_command(exchange_params(1))));
                 co_await held.entered.wait();
                 // The first worker stays behind the response gate until this
@@ -1570,7 +1576,8 @@ TEST(CoroDriverGatewayFirewall, EntryPointExceptionsBecomeDriverErrors) {
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
                 auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, loop, group, default_options()));
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.update("throwing", make_command(R"({})"));
                 co_return;
             },
@@ -1605,8 +1612,8 @@ TEST_F(CoroDriverGatewayTest, ShutdownCancelsInFlightBridgeExchange) {
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 {
                     group.spawn(gateway.update(DRIVER_NAME, make_command(params)));
                     // Cancel bridge I/O, then drain before gateway is destroyed.
@@ -1636,8 +1643,9 @@ TEST_F(CoroDriverGatewayTest, PluginCancelledStatus_BecomesAnErrorValueOnALiveSc
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.update(DRIVER_NAME, make_command(R"({"op":"fail","status":"cancelled"})"));
                 co_return;
             },
@@ -1662,8 +1670,9 @@ TEST_F(CoroDriverGatewayTest, ValidationCancelledStatus_IsFailureValueWithoutCan
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(
-                    owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, default_options()));
+                auto& gateway =
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 {
                     auto result = co_await gateway.validate_config(DRIVER_NAME, R"({"op":"cancel_validate"})");
                     EXPECT_FALSE(result.has_value());
@@ -1689,7 +1698,8 @@ TEST(CoroDriverGatewayValidate, MissingValidateEntryFailsConfigTest) {
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
                 auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, loop, group, default_options()));
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 result = co_await gateway.validate_config("no_validate", R"({"anything":true})");
                 co_return;
             },
@@ -1702,7 +1712,7 @@ TEST(CoroDriverGatewayValidate, MissingValidateEntryFailsConfigTest) {
     // plugin rejected anything.
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DriverError::Code::UNKNOWN);
-    EXPECT_THAT(result.error().message, ::testing::HasSubstr("does not provide yaddnsc_driver_validate"));
+    EXPECT_THAT(result.error().message, ::testing::HasSubstr("does not support configuration validation"));
 }
 
 TEST_F(CoroDriverGatewayTest, HostDefect_WithActiveCaller_IsRethrownAfterCycleDrain) {
@@ -1716,8 +1726,8 @@ TEST_F(CoroDriverGatewayTest, HostDefect_WithActiveCaller_IsRethrownAfterCycleDr
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 {
                     EXPECT_THROW(co_await gateway.update(DRIVER_NAME, make_command(exchange_params(1, 1))),
                                  std::runtime_error);
@@ -1741,8 +1751,8 @@ TEST_F(CoroDriverGatewayTest, HostDefect_AfterCallerCancellation_ReachesRootErro
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 {
                     co_await coro::with_nursery(
                         [&](coro::Nursery& callers) -> coro::Task<void> {
@@ -1766,12 +1776,12 @@ TEST(Bridge, UnboundCycle_RejectsWithoutStartingHttp) {
     yaddnsc_status status = YADDNSC_STATUS_OK;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-            auto bridge = std::make_shared<plugin::Bridge>(loop, group, http::Options{}, 100ms);
-            auto call = std::make_shared<plugin::BridgeCall>();
+            auto bridge = std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group),
+                                                           http::Options{}, 100ms);
             // A session that was never bound to a nursery: its admission token
             // resolves to no group, so the call must be rejected on the loop.
-            call->session = std::make_shared<test::TestBridgeSession>();
-            call->url = "http://127.0.0.1:1/never-admit";
+            auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1:1/never-admit", http::Request{},
+                                                             std::make_shared<test::TestBridgeSession>());
             auto response = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
             EXPECT_FALSE(response.has_value());
             status = response ? YADDNSC_STATUS_OK : response.error().code;
@@ -1789,7 +1799,8 @@ TEST_F(CoroDriverGatewayTest, UpdateAndValidation_CreateEntryAndDestroyRemainOnO
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group)));
                 {
                     EXPECT_TRUE(co_await gateway.update(DRIVER_NAME, make_command(R"({"op":"success"})")));
                     EXPECT_TRUE(co_await gateway.validate_config(DRIVER_NAME, R"({"op":"success"})"));
@@ -1810,7 +1821,8 @@ TEST_F(CoroDriverGatewayTest, Validation_HostCancellationReturnsBeforeUncooperat
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group)));
                 {
                     const auto outcome =
                         co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
@@ -1852,7 +1864,8 @@ TEST_F(CoroDriverGatewayTest, CompletionPublishedBeforeCallerResumes_Cancellatio
                 std::unique_ptr<plugin::DriverGateway>{},
                 [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
                     auto& gateway =
-                        *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                        *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, coro::loop_poster(loop),
+                                                                          coro::nursery_token(group), options));
                     {
                         const auto outcome =
                             co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
@@ -1902,8 +1915,8 @@ TEST_F(CoroDriverGatewayTest, OneCycle_TimedOutHttpRemainsOwnedWhileSecondExchan
         co_await coro::with_nursery(
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
-                auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog_, logger_, loop, group, options));
+                auto& gateway = *(owner = std::make_unique<plugin::DriverGateway>(
+                                      catalog_, logger_, coro::loop_poster(loop), coro::nursery_token(group), options));
                 {
                     const auto outcome =
                         co_await coro::with_cancel_scope([&](coro::CancelScope& scope) -> coro::Task<void> {
@@ -1941,9 +1954,9 @@ TEST(Bridge, WithoutCycle_HostDefectIsReportedToGroupAndWorker) {
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
-                auto bridge = std::make_shared<plugin::Bridge>(loop, group, options, 5s);
-                auto call = std::make_shared<plugin::BridgeCall>();
-                call->url = "http://127.0.0.1/";
+                auto bridge =
+                    std::make_shared<plugin::Bridge>(coro::loop_poster(loop), coro::nursery_token(group), options, 5s);
+                auto call = std::make_shared<plugin::BridgeCall>("http://127.0.0.1/", http::Request{});
                 const auto response = co_await coro::offload_joined([bridge, call] { return bridge->exchange(call); });
                 EXPECT_FALSE(response);
                 if (!response) {
@@ -1958,8 +1971,7 @@ TEST(Bridge, WithoutCycle_HostDefectIsReportedToGroupAndWorker) {
 
 TEST(Bridge, SessionLiveSet_DoesNotKeepRequestOrSessionAliveWithoutRetirementErase) {
     auto session = std::make_shared<test::TestBridgeSession>();
-    auto call = std::make_shared<plugin::BridgeCall>();
-    call->session = session;
+    auto call = std::make_shared<plugin::BridgeCall>("", http::Request{}, session);
     session->register_call(call);
     const std::weak_ptr<test::TestBridgeSession> owner = session;
     const std::weak_ptr<plugin::BridgeCall> request = call;
@@ -1985,7 +1997,8 @@ TEST(CoroDriverGatewayPhases, SavedServicesRejectHttpDuringCreateValidateDestroy
             std::unique_ptr<plugin::DriverGateway>{},
             [&](coro::Nursery& group, std::unique_ptr<plugin::DriverGateway>& owner) -> coro::Task<void> {
                 auto& gateway =
-                    *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, loop, group, default_options()));
+                    *(owner = std::make_unique<plugin::DriverGateway>(catalog, logger, coro::loop_poster(loop),
+                                                                      coro::nursery_token(group), default_options()));
                 {
                     const auto update = co_await gateway.update(
                         "phase_http", make_command(fmt::format("http://127.0.0.1:{}/", server.port())));

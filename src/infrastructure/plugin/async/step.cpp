@@ -1,9 +1,9 @@
-#include "step.h"
+#include "step.hpp"
 
 #include <string_view>
 #include <utility>
 
-#include "infrastructure/plugin/async/cleanup.h"
+#include "infrastructure/plugin/async/cleanup.hpp"
 #include "infrastructure/plugin/detail/abi_result.h"
 
 namespace plugin::detail {

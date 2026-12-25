@@ -4,6 +4,7 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace domain {
@@ -12,6 +13,12 @@ struct DriverSettings;
 
 namespace plugin {
 class PluginPackage;
+
+/// Return the filename component of a driver library path for diagnostics.
+[[nodiscard]] constexpr std::string_view driver_library_name(const std::string_view path) noexcept {
+    const auto pos = path.rfind('/');
+    return pos == std::string_view::npos ? path : path.substr(pos + 1);
+}
 
 struct DriverLoadError {
     enum class Code {

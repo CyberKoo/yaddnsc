@@ -1,9 +1,8 @@
 #ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_SHARED_LIBRARY_H
 #define YADDNSC_INFRASTRUCTURE_PLUGIN_SHARED_LIBRARY_H
 
-#include <string>
-
 #include <expected>
+#include <string>
 
 /// SharedLibrary — move-only RAII wrapper over dlopen/dlclose.
 ///
@@ -26,8 +25,11 @@ public:
     SharedLibrary(const SharedLibrary&) = delete;
     SharedLibrary& operator=(const SharedLibrary&) = delete;
 
-    /// Resolve a symbol. Returns nullptr when the symbol is absent.
+    /// Resolve a symbol in this loaded library. Returns nullptr if the library
+    /// is not loaded, @p name is null, or the symbol is absent.
     [[nodiscard]] void* resolve(const char* name) const noexcept;
+
+    [[nodiscard]] bool loaded() const noexcept { return handle_ != nullptr; }
 
     [[nodiscard]] const std::string& path() const noexcept { return path_; }
 

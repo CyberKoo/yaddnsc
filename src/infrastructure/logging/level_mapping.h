@@ -3,7 +3,7 @@
 
 #include <spdlog/common.h>
 
-#include "application/ports/log.h"
+#include "application/ports/log_level.h"
 
 namespace logging {
 

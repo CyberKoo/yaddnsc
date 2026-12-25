@@ -2,8 +2,8 @@
 // plugin — fatal policy for unprovable async cleanup.
 //
 
-#ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_CLEANUP_H
-#define YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_CLEANUP_H
+#ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_CLEANUP_HPP
+#define YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_CLEANUP_HPP
 
 #include <cstdlib>
 #include <string_view>
@@ -30,4 +30,4 @@ namespace plugin {
 
 }  // namespace plugin
 
-#endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_CLEANUP_H
+#endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_CLEANUP_HPP

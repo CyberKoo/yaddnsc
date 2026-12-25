@@ -1,5 +1,5 @@
-#ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_STEP_H
-#define YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_STEP_H
+#ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_STEP_HPP
+#define YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_STEP_HPP
 
 #include <cassert>
 #include <cstdint>
@@ -81,4 +81,4 @@ coro::Task<AsyncStepOutcome> run_async_destroy_step(std::string_view driver, std
 
 }  // namespace plugin::detail
 
-#endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_STEP_H
+#endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_ASYNC_STEP_HPP

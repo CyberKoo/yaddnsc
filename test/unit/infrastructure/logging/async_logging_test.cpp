@@ -88,7 +88,7 @@ TEST(AsyncLogging, FacadeAndSpdlogMacroShareTheAsyncPipeline) {
     }
 
     SPDLOG_INFO("direct-spdlog-message");
-    const SpdlogLogger facade;
+    const logging::SpdlogLogger facade;
     facade.log(app::LogLevel::INFO, "facade-message", std::source_location::current());
 
     // Drains the queue and joins the drain thread, so the sink is stable.

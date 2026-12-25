@@ -8,11 +8,13 @@
 
 #include "infrastructure/plugin/sync/package.h"
 
+namespace plugin {
+
 /// One live synchronous driver instance plus a lease on its package. The
 /// package outlives the matching destroy call even if the catalog is changed.
 class DriverInstance {
 public:
-    DriverInstance(std::shared_ptr<const plugin::SyncPluginPackage> package, yaddnsc_driver* handle) noexcept
+    DriverInstance(std::shared_ptr<const SyncPluginPackage> package, yaddnsc_driver* handle) noexcept
         : package_(std::move(package)), handle_(handle) {}
 
     ~DriverInstance() noexcept;
@@ -31,8 +33,10 @@ public:
     }
 
 private:
-    std::shared_ptr<const plugin::SyncPluginPackage> package_;
+    std::shared_ptr<const SyncPluginPackage> package_;
     yaddnsc_driver* handle_;
 };
+
+}  // namespace plugin
 
 #endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_SYNC_DRIVER_INSTANCE_H

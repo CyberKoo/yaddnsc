@@ -1,10 +1,8 @@
 #ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_PLUGIN_PACKAGE_H
 #define YADDNSC_INFRASTRUCTURE_PLUGIN_PLUGIN_PACKAGE_H
 
-#include <cstdint>
 #include <memory>
 #include <string>
-#include <string_view>
 
 #include "domain/driver/capabilities.h"
 
@@ -24,13 +22,11 @@ struct PluginDescriptor {
     std::string version;
     std::string author;
     std::string description;
-    std::uint16_t abi_major{0};
-    std::uint16_t abi_minor{0};
 };
 
 /// An immutable, validated driver image. Catalog and gateway consumers see no
 /// raw ABI capability bits or loading state. Concrete packages create their
-/// protocol sessions and keep the image alive through every session drain.
+/// protocol sessions and keep the image alive through every session retirement.
 class PluginPackage : public std::enable_shared_from_this<PluginPackage> {
 public:
     virtual ~PluginPackage();
@@ -45,7 +41,6 @@ public:
     [[nodiscard]] const std::string& path() const noexcept;
 
     [[nodiscard]] virtual bool supports_validate() const noexcept = 0;
-    [[nodiscard]] virtual std::string_view validation_entry_name() const noexcept = 0;
 
     [[nodiscard]] virtual std::unique_ptr<DriverSession> create_update_session(
         domain::DriverUpdateCommand command, SessionDependencies dependencies) const = 0;

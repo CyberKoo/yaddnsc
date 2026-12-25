@@ -1,77 +1,46 @@
 #include "package.h"
 
-#include <cstdint>
 #include <exception>
 #include <memory>
 #include <utility>
 
-#include <spdlog/spdlog.h>
-
-#include "infrastructure/plugin/async/cleanup.h"
-#include "infrastructure/plugin/detail/entry_error.h"
+#include "infrastructure/plugin/async/cleanup.hpp"
+#include "infrastructure/plugin/async/session.h"
+#include "infrastructure/plugin/detail/entry_error.hpp"
 
 namespace plugin {
 
-AsyncPluginPackage::AsyncPluginPackage(std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
-                                       domain::DriverCapabilities capabilities, const AsyncEntryPoints entries)
+std::shared_ptr<const AsyncPluginPackage> AsyncPluginPackage::create(std::shared_ptr<SharedLibrary> library,
+                                                                     PluginDescriptor descriptor,
+                                                                     domain::DriverCapabilities capabilities,
+                                                                     const detail::AsyncEntryPoints entries) {
+    return std::make_shared<const AsyncPluginPackage>(CreateKey{}, std::move(library), std::move(descriptor),
+                                                      std::move(capabilities), entries);
+}
+
+AsyncPluginPackage::AsyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+                                       domain::DriverCapabilities capabilities, const detail::AsyncEntryPoints entries)
     : PluginPackage(std::move(library), std::move(descriptor), std::move(capabilities)), entries_(entries) {}
+
+std::unique_ptr<DriverSession> AsyncPluginPackage::create_update_session(domain::DriverUpdateCommand command,
+                                                                         SessionDependencies dependencies) const {
+    auto self = std::static_pointer_cast<const AsyncPluginPackage>(shared_from_this());
+    return std::make_unique<AsyncDriverSession>(std::move(self), std::move(command), std::move(dependencies));
+}
+
+std::unique_ptr<DriverSession> AsyncPluginPackage::create_validation_session(std::string driver_param_json,
+                                                                             SessionDependencies dependencies) const {
+    auto self = std::static_pointer_cast<const AsyncPluginPackage>(shared_from_this());
+    return std::make_unique<AsyncDriverSession>(std::move(self), std::move(driver_param_json), std::move(dependencies));
+}
 
 yaddnsc_status AsyncPluginPackage::async_create(const yaddnsc_async_services& services,
                                                 yaddnsc_async_driver** out_driver, yaddnsc_error& out_error) const {
-    if (out_driver == nullptr) {
-        detail::write_entry_error(out_error, "out_driver must not be null", YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-    *out_driver = nullptr;
-    if (entries_.create == nullptr) {
-        detail::write_entry_error(out_error, "driver is not loaded with an async create entry",
-                                  YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-
-    const std::uint32_t error_capacity = out_error.struct_size;
-    yaddnsc_status status;
-    try {
-        status = entries_.create(&services, out_driver, &out_error);
-    } catch (const std::exception& error) {
-        out_error.struct_size = error_capacity;
-        detail::write_entry_error(out_error, error.what());
-        status = YADDNSC_STATUS_INTERNAL_ERROR;
-    } catch (...) {
-        out_error.struct_size = error_capacity;
-        detail::write_entry_error(out_error, "unknown exception from plugin async_create");
-        status = YADDNSC_STATUS_INTERNAL_ERROR;
-    }
-
-    if (status != YADDNSC_STATUS_OK) {
-        if (*out_driver != nullptr) {
-            const auto cleanup = [this](yaddnsc_async_driver* driver) noexcept { async_destroy(driver); };
-            std::unique_ptr<yaddnsc_async_driver, decltype(cleanup)> failed_driver(std::exchange(*out_driver, nullptr),
-                                                                                   cleanup);
-            const detail::CreateErrorSnapshot snapshot(status, out_error, error_capacity);
-            failed_driver.reset();
-            try {
-                SPDLOG_ERROR(
-                    "Driver '{}' ({}) violated the async create contract: failure after storing a handle; destroyed it",
-                    descriptor().name, path());
-            } catch (...) {
-            }
-
-            if (snapshot.valid) {
-                out_error.struct_size = error_capacity;
-                detail::write_entry_error(out_error, {snapshot.message.data(), snapshot.size}, status);
-                out_error.retry_after_seconds = snapshot.retry;
-            } else {
-                out_error = {};
-            }
-        }
-        return status;
-    }
-    if (*out_driver == nullptr) {
-        detail::write_entry_error(out_error, "async_create returned OK with a null handle");
-        return YADDNSC_STATUS_INTERNAL_ERROR;
-    }
-    return status;
+    return detail::invoke_create_entry<yaddnsc_async_driver>(
+        entries_.create, [this](yaddnsc_async_driver* driver) noexcept { async_destroy(driver); }, out_driver,
+        out_error, descriptor().name, path(), "async create", "driver is not loaded with an async create entry",
+        "unknown exception from plugin async_create", "async_create returned OK with a null handle",
+        [&] { return entries_.create(&services, out_driver, &out_error); });
 }
 
 void AsyncPluginPackage::async_destroy(yaddnsc_async_driver* driver) const noexcept {
@@ -92,54 +61,24 @@ void AsyncPluginPackage::async_destroy(yaddnsc_async_driver* driver) const noexc
 
 yaddnsc_status AsyncPluginPackage::async_begin(yaddnsc_async_driver* driver, const yaddnsc_update_request& request,
                                                yaddnsc_error& out_error) const {
-    if (entries_.begin == nullptr) {
-        detail::write_entry_error(out_error, "driver is not loaded with an async begin entry",
-                                  YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-    try {
-        return entries_.begin(driver, &request, &out_error);
-    } catch (const std::exception& error) {
-        detail::write_entry_error(out_error, error.what());
-    } catch (...) {
-        detail::write_entry_error(out_error, "unknown exception from plugin async begin");
-    }
-    return YADDNSC_STATUS_INTERNAL_ERROR;
+    return detail::invoke_entry(entries_.begin, "driver is not loaded with an async begin entry",
+                                YADDNSC_STATUS_INVALID_ARGUMENT, "unknown exception from plugin async begin", out_error,
+                                [&] { return entries_.begin(driver, &request, &out_error); });
 }
 
 yaddnsc_status AsyncPluginPackage::async_resume(yaddnsc_async_driver* driver, const yaddnsc_event& event,
                                                 yaddnsc_error& out_error) const {
-    if (entries_.resume == nullptr) {
-        detail::write_entry_error(out_error, "driver is not loaded with an async resume entry",
-                                  YADDNSC_STATUS_INVALID_ARGUMENT);
-        return YADDNSC_STATUS_INVALID_ARGUMENT;
-    }
-    try {
-        return entries_.resume(driver, &event, &out_error);
-    } catch (const std::exception& error) {
-        detail::write_entry_error(out_error, error.what());
-    } catch (...) {
-        detail::write_entry_error(out_error, "unknown exception from plugin async resume");
-    }
-    return YADDNSC_STATUS_INTERNAL_ERROR;
+    return detail::invoke_entry(entries_.resume, "driver is not loaded with an async resume entry",
+                                YADDNSC_STATUS_INVALID_ARGUMENT, "unknown exception from plugin async resume",
+                                out_error, [&] { return entries_.resume(driver, &event, &out_error); });
 }
 
 yaddnsc_status AsyncPluginPackage::async_validate(yaddnsc_async_driver* driver, const yaddnsc_string driver_param_json,
                                                   yaddnsc_error& out_error) const {
-    if (entries_.validate == nullptr) {
-        detail::write_entry_error(out_error,
-                                  "plugin does not export yaddnsc_driver_async_validate; driver_params was not checked",
-                                  YADDNSC_STATUS_INVALID_CONFIG);
-        return YADDNSC_STATUS_INVALID_CONFIG;
-    }
-    try {
-        return entries_.validate(driver, driver_param_json, &out_error);
-    } catch (const std::exception& error) {
-        detail::write_entry_error(out_error, error.what());
-    } catch (...) {
-        detail::write_entry_error(out_error, "unknown exception from plugin async validate");
-    }
-    return YADDNSC_STATUS_INTERNAL_ERROR;
+    return detail::invoke_entry(entries_.validate,
+                                "plugin does not export yaddnsc_driver_async_validate; driver_params was not checked",
+                                YADDNSC_STATUS_INVALID_CONFIG, "unknown exception from plugin async validate",
+                                out_error, [&] { return entries_.validate(driver, driver_param_json, &out_error); });
 }
 
 }  // namespace plugin

@@ -217,8 +217,8 @@ TEST(AsyncHttpPump, FinishCancelsAndJoinsInFlightHttp) {
                     EXPECT_EQ(completion->defect, nullptr);
                     EXPECT_NE(completion->packet, nullptr);
                     if (completion->packet != nullptr) {
-                        EXPECT_EQ(completion->packet->event.status, YADDNSC_STATUS_CANCELLED);
-                        cancelled_completion = completion->packet->event.status == YADDNSC_STATUS_CANCELLED;
+                        EXPECT_EQ(completion->packet->event().status, YADDNSC_STATUS_CANCELLED);
+                        cancelled_completion = completion->packet->event().status == YADDNSC_STATUS_CANCELLED;
                     }
                 }
                 const auto next = co_await pump.next_completion();

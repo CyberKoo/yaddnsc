@@ -26,6 +26,7 @@
 
 #include "application/ports/log.h"
 #include "infrastructure/http/types.h"
+#include "infrastructure/logging/external_logger.h"
 #include "infrastructure/plugin/async/services.h"
 
 namespace {
@@ -35,7 +36,7 @@ constexpr std::string_view kContentType{"application/json"};
 
 /// A logger that records what the host forwarded, so the level mapping and
 /// the source location the plugin sent are observable.
-class RecordingLogger final : public app::LoggerPort {
+class RecordingLogger final : public logging::ExternalLogger {
 public:
     struct Record {
         app::LogLevel level;
@@ -50,11 +51,7 @@ public:
 
     [[nodiscard]] bool is_enabled(app::LogLevel) const override { return enabled; }
 
-    void log(app::LogLevel level, std::string_view message, const std::source_location&) const override {
-        records.push_back({level, std::string(message), {}, 0, {}});
-    }
-
-    void log_explicit(app::LogLevel level, std::string_view message, std::string_view file, int line,
+    void log_external(app::LogLevel level, std::string_view message, std::string_view file, int line,
                       std::string_view function) const override {
         records.push_back({level, std::string(message), std::string(file), line, std::string(function)});
     }
@@ -237,26 +234,26 @@ TEST(AsyncServicesHost, HttpStartRejectsAMalformedRequest) {
         auto request = make_request();
         request.struct_size = YADDNSC_HTTP_REQUEST_MIN_SIZE - 1;
         EXPECT_EQ(fixture.start(request, &op_id, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(message_of(error), "invalid async HTTP request");
+        EXPECT_EQ(message_of(error), "http request struct_size too small");
     }
     {
         auto request = make_request();
         request.url = {kUrl.data(), 0};
         EXPECT_EQ(fixture.start(request, &op_id, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(message_of(error), "invalid async HTTP request");
+        EXPECT_EQ(message_of(error), "request url must not be empty");
     }
     {
         auto request = make_request();
         request.method = 99;
         EXPECT_EQ(fixture.start(request, &op_id, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(message_of(error), "invalid async HTTP request");
+        EXPECT_EQ(message_of(error), "unknown http method");
     }
     {
         auto request = make_request();
         request.header_count = 1;
         request.headers = nullptr;
         EXPECT_EQ(fixture.start(request, &op_id, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(message_of(error), "invalid async HTTP request");
+        EXPECT_EQ(message_of(error), "header_count > 0 with null headers");
     }
     {
         yaddnsc_http_header header{};
@@ -265,13 +262,13 @@ TEST(AsyncServicesHost, HttpStartRejectsAMalformedRequest) {
         request.header_count = 1;
         request.headers = &header;
         EXPECT_EQ(fixture.start(request, &op_id, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(message_of(error), "invalid async HTTP request");
+        EXPECT_EQ(message_of(error), "invalid HTTP header view");
     }
     {
         auto request = make_request();
         request.body = {nullptr, 4};
         EXPECT_EQ(fixture.start(request, &op_id, &error), YADDNSC_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(message_of(error), "invalid async HTTP request");
+        EXPECT_EQ(message_of(error), "body size > 0 with null body data");
     }
     EXPECT_TRUE(fixture.commands.starts.empty());
 }

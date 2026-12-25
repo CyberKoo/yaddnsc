@@ -253,11 +253,13 @@ add_library(yaddnsc_plugin_infrastructure STATIC
     src/infrastructure/plugin/driver_loader.cpp
     src/infrastructure/plugin/driver_gateway.cpp
     src/infrastructure/plugin/detail/abi_result.cpp
+    src/infrastructure/plugin/detail/driver_http.cpp
     src/infrastructure/plugin/detail/host_services.cpp
     src/infrastructure/plugin/detail/cycle_runner.cpp
     src/infrastructure/plugin/sync/bridge.cpp
     src/infrastructure/plugin/sync/host_services.cpp
     src/infrastructure/plugin/sync/session.cpp
+    src/infrastructure/plugin/async/event_packet.cpp
     src/infrastructure/plugin/async/services.cpp
     src/infrastructure/plugin/async/step.cpp
     src/infrastructure/plugin/async/http.cpp
@@ -288,6 +290,7 @@ target_link_libraries(yaddnsc_ip_source
 
 add_library(yaddnsc_logging_adapter STATIC
     src/infrastructure/logging/async_logging.cpp
+    src/infrastructure/logging/level_scope.cpp
     src/infrastructure/logging/spdlog_logger.cpp
 )
 yaddnsc_production_module(yaddnsc_logging_adapter)

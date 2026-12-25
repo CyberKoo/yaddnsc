@@ -10,14 +10,12 @@
 
 namespace plugin::detail {
 
-/// Worker-to-loop cancellation marker; never crosses the plugin C ABI.
-struct AbiCancelled {};
-
 /// Error reports must match the returned completion status and cover all views.
 [[nodiscard]] bool has_valid_plugin_error(const yaddnsc_error& error, yaddnsc_status returned_status) noexcept;
 
-/// Translate an update/validation failure. CANCELLED throws AbiCancelled;
-/// allocation failures propagate. The caller copies borrowed plugin text before
+/// Translate a non-cancelled update/validation failure. Callers handle
+/// YADDNSC_STATUS_CANCELLED explicitly before invoking these helpers.
+/// Allocation failures propagate. The caller copies borrowed plugin text before
 /// the next ABI entry. Retry hints are preserved with saturation to int.
 /// These helpers perform no logging or recovery.
 [[nodiscard]] domain::DriverError map_error(yaddnsc_status status, std::string_view plugin_message,

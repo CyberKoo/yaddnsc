@@ -1,5 +1,5 @@
-#ifndef YADDNSC_TEST_PLUGIN_PLUGIN_TEST_DOUBLES_H
-#define YADDNSC_TEST_PLUGIN_PLUGIN_TEST_DOUBLES_H
+#ifndef YADDNSC_TEST_PLUGIN_PLUGIN_TEST_DOUBLES_HPP
+#define YADDNSC_TEST_PLUGIN_PLUGIN_TEST_DOUBLES_HPP
 
 /// Shared test doubles for the v1 plugin contract tests.
 ///
@@ -282,7 +282,7 @@ private:
                                      : level == YADDNSC_LOG_ERROR ? app::LogLevel::ERROR
                                                                   : app::LogLevel::INFO;
         try {
-            self->logger_.log_explicit(mapped, to_view(message), file, line, function);
+            self->logger_.log_external(mapped, to_view(message), file, line, function);
         } catch (...) {
         }
     }
@@ -463,4 +463,4 @@ struct SyncCycleResult {
     return result;
 }
 
-#endif  // YADDNSC_TEST_PLUGIN_PLUGIN_TEST_DOUBLES_H
+#endif  // YADDNSC_TEST_PLUGIN_PLUGIN_TEST_DOUBLES_HPP
