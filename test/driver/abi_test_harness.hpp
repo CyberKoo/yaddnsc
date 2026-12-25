@@ -1,5 +1,5 @@
-#ifndef YADDNSC_TEST_DRIVER_ABI_TEST_HARNESS_H
-#define YADDNSC_TEST_DRIVER_ABI_TEST_HARNESS_H
+#ifndef YADDNSC_TEST_DRIVER_ABI_TEST_HARNESS_HPP
+#define YADDNSC_TEST_DRIVER_ABI_TEST_HARNESS_HPP
 
 /// Shared async harness for driver tests on the v1.1 ABI.
 ///
@@ -166,8 +166,8 @@ private:
 
     static std::int32_t log_enabled_entry(void*, yaddnsc_log_level) noexcept { return 1; }
 
-    static yaddnsc_status http_start_entry(void* context, const yaddnsc_http_request* request,
-                                           uint64_t* out_op_id, yaddnsc_error* out_error) {
+    static yaddnsc_status http_start_entry(void* context, const yaddnsc_http_request* request, uint64_t* out_op_id,
+                                           yaddnsc_error* out_error) {
         auto& self = *static_cast<FakeHostServices*>(context);
         if (request == nullptr || out_op_id == nullptr) {
             return write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "request and out_op_id must not be null");
@@ -313,4 +313,4 @@ struct AbiValidateResult {
     return result;
 }
 
-#endif  // YADDNSC_TEST_DRIVER_ABI_TEST_HARNESS_H
+#endif  // YADDNSC_TEST_DRIVER_ABI_TEST_HARNESS_HPP

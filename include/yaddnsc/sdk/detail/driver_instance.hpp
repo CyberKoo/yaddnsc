@@ -17,7 +17,7 @@
 #include <type_traits>
 #include <utility>
 
-#include <yaddnsc/sdk/driver.hpp>
+#include <yaddnsc/sdk/detail/driver_types.hpp>
 
 namespace yaddnsc::sdk::detail {
 
@@ -85,24 +85,15 @@ inline yaddnsc_status update_driver(yaddnsc_driver* driver, const yaddnsc_update
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
     auto* instance = reinterpret_cast<DriverInstance*>(driver);  // NOLINT
-    try {
-        const UpdateRequest update_request{to_view(request->ip_address), to_view(request->record_type),
-                                           to_view(request->domain),     to_view(request->subdomain),
-                                           to_view(request->fqdn),       to_view(request->driver_param_json)};
-        UpdateContext context{update_request, &instance->services.base, instance->services.log_enabled};
-        return translate_result(instance->driver->update(context), instance->error_storage, out_error);
-    } catch (const ConfigParseError& e) {
-        write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), "invalid driver configuration"),
-                    0);
-        return YADDNSC_STATUS_INVALID_CONFIG;
-    } catch (const std::exception& e) {
-        write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded(e.what(), "unknown exception during update"),
-                    0);
-        return YADDNSC_STATUS_INTERNAL_ERROR;
-    } catch (...) {
-        write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded({}, "unknown exception during update"), 0);
-        return YADDNSC_STATUS_INTERNAL_ERROR;
-    }
+    return invoke_abi_guard(
+        out_error, "invalid driver configuration", "unknown exception during update", []() noexcept {},
+        [&] {
+            const UpdateRequest update_request{to_view(request->ip_address), to_view(request->record_type),
+                                               to_view(request->domain),     to_view(request->subdomain),
+                                               to_view(request->fqdn),       to_view(request->driver_param_json)};
+            UpdateContext context{update_request, &instance->services.base, instance->services.log_enabled};
+            return translate_result(instance->driver->update(context), instance->error_storage, out_error);
+        });
 }
 
 inline yaddnsc_status validate_driver(yaddnsc_driver* driver, yaddnsc_string driver_param_json,
@@ -116,21 +107,12 @@ inline yaddnsc_status validate_driver(yaddnsc_driver* driver, yaddnsc_string dri
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
     auto* instance = reinterpret_cast<DriverInstance*>(driver);  // NOLINT
-    try {
-        return translate_result(instance->driver->validate(to_view(driver_param_json)), instance->error_storage,
-                                out_error);
-    } catch (const ConfigParseError& e) {
-        write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), "invalid driver configuration"),
-                    0);
-        return YADDNSC_STATUS_INVALID_CONFIG;
-    } catch (const std::exception& e) {
-        write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR,
-                    copy_bounded(e.what(), "unknown exception during validate"), 0);
-        return YADDNSC_STATUS_INTERNAL_ERROR;
-    } catch (...) {
-        write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded({}, "unknown exception during validate"), 0);
-        return YADDNSC_STATUS_INTERNAL_ERROR;
-    }
+    return invoke_abi_guard(
+        out_error, "invalid driver configuration", "unknown exception during validate", []() noexcept {},
+        [&] {
+            return translate_result(instance->driver->validate(to_view(driver_param_json)), instance->error_storage,
+                                    out_error);
+        });
 }
 
 }  // namespace yaddnsc::sdk::detail

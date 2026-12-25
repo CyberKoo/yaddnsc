@@ -287,7 +287,7 @@ TEST_F(SdkAsyncGroupTest, UnstartedGroupReleasesEveryReservation) {
         }
         return value;
     };
-    sdk::AsyncServices api(&services_, instance_.get());
+    auto api = sdk::detail::AsyncSdkAccess::make_services(&services_, instance_.get());
 
     {
         auto operation = api.when_all(requests(sdk::MAX_ASYNC_EXCHANGES_PER_INSTANCE));
@@ -304,7 +304,7 @@ TEST_F(SdkAsyncGroupTest, UnstartedGroupReleasesEveryReservation) {
 }
 
 TEST_F(SdkAsyncGroupTest, PartialGroupReservationRollsBackBeforeReturningError) {
-    sdk::AsyncServices api(&services_, instance_.get());
+    auto api = sdk::detail::AsyncSdkAccess::make_services(&services_, instance_.get());
     std::vector<sdk::HttpRequest> requests(sdk::MAX_ASYNC_EXCHANGES_PER_INSTANCE);
 
     {

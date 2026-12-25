@@ -54,7 +54,7 @@ constexpr std::string_view HMAC_SHA1_EXPECTED = "de7c9b85b8b78aa6bc8a7a36f70a907
 // =============================================================================
 
 TEST(SigningTest, Sha256_EmptyInput) {
-    auto digest = Signing::sha256({});
+    auto digest = yaddnsc::sdk::signing::sha256({});
     EXPECT_FALSE(digest.empty());
     EXPECT_EQ(digest.size(), 32u);  // SHA-256 produces 32 bytes
 }
@@ -62,14 +62,14 @@ TEST(SigningTest, Sha256_EmptyInput) {
 TEST(SigningTest, Sha256_KnownDigest) {
     std::string input = "abc";
     auto data = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(input.data()), input.size());
-    auto digest = Signing::sha256(data);
-    auto hex = Signing::hex_encode(digest);
+    auto digest = yaddnsc::sdk::signing::sha256(data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(digest);
     EXPECT_EQ(hex, ABC_SHA256_HEX);
 }
 
 TEST(SigningTest, Sha256_DifferentInputsProduceDifferentDigests) {
-    auto d1 = Signing::sha256(std::span(reinterpret_cast<const std::uint8_t*>("a"), 1));
-    auto d2 = Signing::sha256(std::span(reinterpret_cast<const std::uint8_t*>("b"), 1));
+    auto d1 = yaddnsc::sdk::signing::sha256(std::span(reinterpret_cast<const std::uint8_t*>("a"), 1));
+    auto d2 = yaddnsc::sdk::signing::sha256(std::span(reinterpret_cast<const std::uint8_t*>("b"), 1));
     EXPECT_NE(d1, d2);
 }
 
@@ -78,7 +78,7 @@ TEST(SigningTest, Sha256_DifferentInputsProduceDifferentDigests) {
 // =============================================================================
 
 TEST(SigningTest, Sha1_EmptyInput) {
-    auto digest = Signing::sha1({});
+    auto digest = yaddnsc::sdk::signing::sha1({});
     EXPECT_FALSE(digest.empty());
     EXPECT_EQ(digest.size(), 20u);  // SHA-1 produces 20 bytes
 }
@@ -86,8 +86,8 @@ TEST(SigningTest, Sha1_EmptyInput) {
 TEST(SigningTest, Sha1_KnownDigest) {
     std::string input = "abc";
     auto data = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(input.data()), input.size());
-    auto digest = Signing::sha1(data);
-    auto hex = Signing::hex_encode(digest);
+    auto digest = yaddnsc::sdk::signing::sha1(data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(digest);
     EXPECT_EQ(hex, ABC_SHA1_HEX);
 }
 
@@ -96,7 +96,7 @@ TEST(SigningTest, Sha1_KnownDigest) {
 // =============================================================================
 
 TEST(SigningTest, Sha256Hex_EmptyInput) {
-    auto hex = Signing::sha256_hex("");
+    auto hex = yaddnsc::sdk::signing::sha256_hex("");
     // SHA-256 of empty string:
     // e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     EXPECT_EQ(hex.size(), 64u);
@@ -104,7 +104,7 @@ TEST(SigningTest, Sha256Hex_EmptyInput) {
 }
 
 TEST(SigningTest, Sha256Hex_KnownDigest) {
-    auto hex = Signing::sha256_hex("abc");
+    auto hex = yaddnsc::sdk::signing::sha256_hex("abc");
     EXPECT_EQ(hex, ABC_SHA256_HEX);
 }
 
@@ -119,8 +119,8 @@ TEST(SigningTest, HmacSha256_KnownTestVector) {
     auto key = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(key_str.data()), key_str.size());
     auto data = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(data_str.data()), data_str.size());
 
-    auto hmac = Signing::hmac_sha256(key, data);
-    auto hex = Signing::hex_encode(hmac);
+    auto hmac = yaddnsc::sdk::signing::hmac_sha256(key, data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(hmac);
     EXPECT_EQ(hex, HMAC_SHA256_EXPECTED);
 }
 
@@ -128,14 +128,14 @@ TEST(SigningTest, HmacSha256_EmptyKey) {
     // An empty key causes EVP_PKEY_new_mac_key to fail — function returns empty.
     std::string data_str = "data";
     auto data = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(data_str.data()), data_str.size());
-    auto hmac = Signing::hmac_sha256({}, data);
+    auto hmac = yaddnsc::sdk::signing::hmac_sha256({}, data);
     EXPECT_TRUE(hmac.empty());
 }
 
 TEST(SigningTest, HmacSha256_EmptyData) {
     std::string key_str = "key";
     auto key = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(key_str.data()), key_str.size());
-    auto hmac = Signing::hmac_sha256(key, {});
+    auto hmac = yaddnsc::sdk::signing::hmac_sha256(key, {});
     EXPECT_FALSE(hmac.empty());
 }
 
@@ -150,8 +150,8 @@ TEST(SigningTest, HmacSha1_KnownTestVector) {
     auto key = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(key_str.data()), key_str.size());
     auto data = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(data_str.data()), data_str.size());
 
-    auto hmac = Signing::hmac_sha1(key, data);
-    auto hex = Signing::hex_encode(hmac);
+    auto hmac = yaddnsc::sdk::signing::hmac_sha1(key, data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(hmac);
     EXPECT_EQ(hex, HMAC_SHA1_EXPECTED);
 }
 
@@ -160,13 +160,13 @@ TEST(SigningTest, HmacSha1_KnownTestVector) {
 // =============================================================================
 
 TEST(SigningTest, AsBytes_EmptyView) {
-    const auto bytes = Signing::as_bytes(std::string_view{});
+    const auto bytes = yaddnsc::sdk::signing::as_bytes(std::string_view{});
     EXPECT_TRUE(bytes.empty());
 }
 
 TEST(SigningTest, AsBytes_ViewsTextAsRawBytes) {
     const std::string text = "AWS4secret";
-    const auto bytes = Signing::as_bytes(text);
+    const auto bytes = yaddnsc::sdk::signing::as_bytes(text);
     ASSERT_EQ(bytes.size(), text.size());
     for (std::size_t i = 0; i < text.size(); ++i)
         EXPECT_EQ(bytes[i], static_cast<std::uint8_t>(text[i]));
@@ -174,7 +174,9 @@ TEST(SigningTest, AsBytes_ViewsTextAsRawBytes) {
 
 TEST(SigningTest, AsBytes_HashesTheSameBytes) {
     const std::string payload = "ChangeResourceRecordSets";
-    EXPECT_EQ(Signing::sha256_hex(payload), Signing::hex_encode(Signing::sha256(Signing::as_bytes(payload))));
+    EXPECT_EQ(
+        yaddnsc::sdk::signing::sha256_hex(payload),
+        yaddnsc::sdk::signing::hex_encode(yaddnsc::sdk::signing::sha256(yaddnsc::sdk::signing::as_bytes(payload))));
 }
 
 // =============================================================================
@@ -182,31 +184,31 @@ TEST(SigningTest, AsBytes_HashesTheSameBytes) {
 // =============================================================================
 
 TEST(SigningTest, HexEncode_EmptyInput) {
-    auto hex = Signing::hex_encode({});
+    auto hex = yaddnsc::sdk::signing::hex_encode({});
     EXPECT_TRUE(hex.empty());
 }
 
 TEST(SigningTest, HexEncode_SingleByte) {
     std::array<std::uint8_t, 1> data{0xAB};
-    auto hex = Signing::hex_encode(data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(data);
     EXPECT_EQ(hex, "ab");
 }
 
 TEST(SigningTest, HexEncode_MultipleBytes) {
     std::array<std::uint8_t, 4> data{0xDE, 0xAD, 0xBE, 0xEF};
-    auto hex = Signing::hex_encode(data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(data);
     EXPECT_EQ(hex, "deadbeef");
 }
 
 TEST(SigningTest, HexEncode_AllZeros) {
     std::array<std::uint8_t, 3> data{0x00, 0x00, 0x00};
-    auto hex = Signing::hex_encode(data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(data);
     EXPECT_EQ(hex, "000000");
 }
 
 TEST(SigningTest, HexEncode_AllOnes) {
     std::array<std::uint8_t, 2> data{0xFF, 0xFF};
-    auto hex = Signing::hex_encode(data);
+    auto hex = yaddnsc::sdk::signing::hex_encode(data);
     EXPECT_EQ(hex, "ffff");
 }
 
@@ -215,35 +217,35 @@ TEST(SigningTest, HexEncode_AllOnes) {
 // =============================================================================
 
 TEST(SigningTest, Base64Encode_EmptyInput) {
-    auto b64 = Signing::base64_encode({});
+    auto b64 = yaddnsc::sdk::signing::base64_encode({});
     EXPECT_TRUE(b64.empty());
 }
 
 TEST(SigningTest, Base64Encode_1Byte) {
     // "f" (0x66) → base64: "Zg" (RFC 4648 test vector)
     std::array<std::uint8_t, 1> data{'f'};
-    auto b64 = Signing::base64_encode(data);
+    auto b64 = yaddnsc::sdk::signing::base64_encode(data);
     EXPECT_EQ(b64, "Zg");
 }
 
 TEST(SigningTest, Base64Encode_2Bytes) {
     // "fo" (0x66 0x6F) → base64: "Zm8" (RFC 4648 test vector)
     std::array<std::uint8_t, 2> data{'f', 'o'};
-    auto b64 = Signing::base64_encode(data);
+    auto b64 = yaddnsc::sdk::signing::base64_encode(data);
     EXPECT_EQ(b64, "Zm8");
 }
 
 TEST(SigningTest, Base64Encode_3Bytes) {
     // "foo" (0x66 0x6F 0x6F) → base64: "Zm9v" (RFC 4648)
     std::array<std::uint8_t, 3> data{'f', 'o', 'o'};
-    auto b64 = Signing::base64_encode(data);
+    auto b64 = yaddnsc::sdk::signing::base64_encode(data);
     EXPECT_EQ(b64, "Zm9v");
 }
 
 TEST(SigningTest, Base64Encode_4Bytes) {
     // "foob" (0x66 0x6F 0x6F 0x62) → base64: "Zm9vYg" (RFC 4648)
     std::array<std::uint8_t, 4> data{'f', 'o', 'o', 'b'};
-    auto b64 = Signing::base64_encode(data);
+    auto b64 = yaddnsc::sdk::signing::base64_encode(data);
     EXPECT_EQ(b64, "Zm9vYg");
 }
 
@@ -253,7 +255,7 @@ TEST(SigningTest, Base64Encode_LongerInput) {
         "lust of the mind, that by a perseverance of delight in the continued and indefatigable generation of "
         "knowledge, exceeds the short vehemence of any carnal pleasure.";
     auto data = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(input.data()), input.size());
-    auto b64 = Signing::base64_encode(data);
+    auto b64 = yaddnsc::sdk::signing::base64_encode(data);
 
     // Expected from RFC 4648 §10 (no padding).
     constexpr std::string_view EXPECTED =
@@ -267,7 +269,7 @@ TEST(SigningTest, Base64Encode_LongerInput) {
 
 TEST(SigningTest, Base64Encode_BinaryData) {
     std::array<std::uint8_t, 3> data{0x00, 0x01, 0x02};
-    auto b64 = Signing::base64_encode(data);
+    auto b64 = yaddnsc::sdk::signing::base64_encode(data);
     EXPECT_EQ(b64, "AAEC");
 }
 
@@ -276,7 +278,7 @@ TEST(SigningTest, Base64Encode_BinaryData) {
 // =============================================================================
 
 TEST(SigningTest, Iso8601_Timestamp_Format) {
-    auto ts = Signing::iso8601_timestamp();
+    auto ts = yaddnsc::sdk::signing::iso8601_timestamp();
     // Expected format: "YYYYMMDDTHHmmSSZ" (16 characters)
     EXPECT_EQ(ts.size(), 16u);
     EXPECT_EQ(ts[8], 'T');
@@ -289,7 +291,7 @@ TEST(SigningTest, Iso8601_Timestamp_Format) {
 }
 
 TEST(SigningTest, Iso8601_Date_Format) {
-    auto date = Signing::iso8601_date();
+    auto date = yaddnsc::sdk::signing::iso8601_date();
     // Expected format: "YYYYMMDD" (8 characters)
     EXPECT_EQ(date.size(), 8u);
     // All should be digits
@@ -300,8 +302,8 @@ TEST(SigningTest, Iso8601_Date_Format) {
 }
 
 TEST(SigningTest, Iso8601_TimestampAndDate_AreConsistent) {
-    auto ts = Signing::iso8601_timestamp();
-    auto date = Signing::iso8601_date();
+    auto ts = yaddnsc::sdk::signing::iso8601_timestamp();
+    auto date = yaddnsc::sdk::signing::iso8601_date();
     // The first 8 chars of the timestamp should match the date.
     EXPECT_EQ(ts.substr(0, 8), date);
 }
@@ -323,20 +325,20 @@ TEST(SigningTest, SigV4LikeSigningChain) {
 
     // This is a simplified check — ensure the chain doesn't crash and
     // produces non-empty results.
-    auto k_date =
-        Signing::hmac_sha256(std::span(reinterpret_cast<const std::uint8_t*>(k_date_str.data()), k_date_str.size()),
-                             std::span(reinterpret_cast<const std::uint8_t*>(date_str.data()), date_str.size()));
+    auto k_date = yaddnsc::sdk::signing::hmac_sha256(
+        std::span(reinterpret_cast<const std::uint8_t*>(k_date_str.data()), k_date_str.size()),
+        std::span(reinterpret_cast<const std::uint8_t*>(date_str.data()), date_str.size()));
     EXPECT_FALSE(k_date.empty());
 
-    auto k_region = Signing::hmac_sha256(
+    auto k_region = yaddnsc::sdk::signing::hmac_sha256(
         std::span(k_date), std::span(reinterpret_cast<const std::uint8_t*>(region.data()), region.size()));
     EXPECT_FALSE(k_region.empty());
 
-    auto k_service = Signing::hmac_sha256(
+    auto k_service = yaddnsc::sdk::signing::hmac_sha256(
         std::span(k_region), std::span(reinterpret_cast<const std::uint8_t*>(service.data()), service.size()));
     EXPECT_FALSE(k_service.empty());
 
-    auto k_signing = Signing::hmac_sha256(std::span(k_service),
-                                          std::span(reinterpret_cast<const std::uint8_t*>("aws4_request"), 12));
+    auto k_signing = yaddnsc::sdk::signing::hmac_sha256(
+        std::span(k_service), std::span(reinterpret_cast<const std::uint8_t*>("aws4_request"), 12));
     EXPECT_FALSE(k_signing.empty());
 }

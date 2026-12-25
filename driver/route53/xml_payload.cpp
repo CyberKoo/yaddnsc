@@ -30,7 +30,7 @@ constexpr const char* NS_PREFIX = "r53";
 std::string build_change_body(const std::string& fqdn, std::string_view rd_type, std::string_view ip_addr, int ttl) {
     // Build the UPSERT XML document using libxml2's tree API.
     // This ensures proper XML escaping, namespace handling, and encoding.
-    xml_raii::UniqueXmlDoc doc(xmlNewDoc(BAD_CAST "1.0"));
+    yaddnsc::sdk::xml::UniqueXmlDoc doc(xmlNewDoc(BAD_CAST "1.0"));
     if (!doc)
         return {};
 
@@ -82,7 +82,7 @@ std::string build_change_body(const std::string& fqdn, std::string_view rd_type,
 }
 
 ChangeResponse parse_change_response(std::string_view body) {
-    const auto doc = xml_raii::XmlDocument::parse(body);
+    const auto doc = yaddnsc::sdk::xml::XmlDocument::parse(body);
     if (!doc)
         return {};
 
@@ -93,7 +93,7 @@ ChangeResponse parse_change_response(std::string_view body) {
 }
 
 std::vector<ApiError> parse_error_response(std::string_view body) {
-    const auto doc = xml_raii::XmlDocument::parse(body);
+    const auto doc = yaddnsc::sdk::xml::XmlDocument::parse(body);
     if (!doc || !doc->register_ns(NS_PREFIX, R53_XMLNS))
         return {};
 

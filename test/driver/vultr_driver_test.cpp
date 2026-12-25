@@ -25,7 +25,7 @@
 #include <gtest/gtest.h>
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "abi_test_harness.h"
+#include "abi_test_harness.hpp"
 
 // ── Shared fixtures ──────────────────────────────────────────────────────────
 

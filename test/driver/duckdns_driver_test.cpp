@@ -23,7 +23,7 @@
 #include <gtest/gtest.h>
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "abi_test_harness.h"
+#include "abi_test_harness.hpp"
 
 namespace {
 constexpr std::string_view CONFIG = R"({"token": "my-token"})";
@@ -59,6 +59,18 @@ TEST(DuckDnsDriverTest, Update_BasicARecord) {
     EXPECT_EQ(request.url, "https://www.duckdns.org/update?domains=mydomain&token=my-token&ip=1.2.3.4");
     EXPECT_EQ(request.method, YADDNSC_HTTP_GET);
     EXPECT_FALSE(request.body.has_value());
+}
+
+TEST(DuckDnsDriverTest, Update_UrlEncodesQueryParameters) {
+    FakeHostServices fake;
+    fake.queue_response(200, "OK");
+
+    const auto result = run_abi_update(fake, R"({"token": "tok&en=1#2+3 4"})", "1.2.3.4", "A", "duckdns.org",
+                                       "my&domain", "my&domain.duckdns.org");
+    ASSERT_EQ(result.status, YADDNSC_STATUS_OK) << result.error_message;
+    ASSERT_EQ(fake.requests.size(), 1u);
+    EXPECT_EQ(fake.requests[0].url,
+              "https://www.duckdns.org/update?domains=my%26domain&token=tok%26en%3D1%232%2B3%204&ip=1.2.3.4");
 }
 
 TEST(DuckDnsDriverTest, Update_AAAARecord_UsesIpv6Param) {

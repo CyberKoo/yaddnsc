@@ -43,13 +43,25 @@ using AsyncLogTarget = BasicLogTarget<yaddnsc_async_services>;
     return {nullptr, nullptr};
 }
 
+struct LogTargetAccess {
+    template<typename Services>
+    [[nodiscard]] static auto get(const Services& services) noexcept {
+        return services.get();
+    }
+
+    template<typename Services>
+    [[nodiscard]] static auto log_enabled(const Services& services) noexcept {
+        return services.log_enabled_fn();
+    }
+};
+
 template<typename Services>
     requires(!std::is_pointer_v<Services> && !std::is_null_pointer_v<Services>)
 [[nodiscard]] inline auto to_log_target(const Services& services) noexcept {
     if constexpr (requires { services.services(); })
         return to_log_target(services.services());
     else
-        return BasicLogTarget{services.get(), services.log_enabled_fn()};
+        return BasicLogTarget{LogTargetAccess::get(services), LogTargetAccess::log_enabled(services)};
 }
 
 template<typename Table, typename... Args>

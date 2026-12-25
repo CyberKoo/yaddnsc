@@ -9,10 +9,12 @@
 #include <yaddnsc/sdk/async_driver.hpp>
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/sdk/driver_common.hpp>
+#include <yaddnsc/sdk/form_encode.hpp>
 #include <yaddnsc/sdk/format.hpp>
 #include <yaddnsc/sdk/log.hpp>
 #include <yaddnsc/sdk/run_update.hpp>
 #include <yaddnsc/sdk/upstream_failure.hpp>
+#include <yaddnsc/sdk/url_encode.hpp>
 #include <yaddnsc/sdk/xml_raii.hpp>
 
 #include "config.hpp"
@@ -35,8 +37,8 @@ constexpr std::string_view DRIVER_NAME = "namecheap";
 constexpr std::string_view REJECTION_SUBJECT = "Namecheap API request";
 }  // namespace
 
-YADDNSC_DEFINE_ASYNC_DRIVER(NamecheapDriver, "namecheap", "Updates DNS records via the Namecheap Dynamic DNS API", "Kotarou",
-                      "1.1.0", YADDNSC_DRIVER_CAPABILITY_A)
+YADDNSC_DEFINE_ASYNC_DRIVER(NamecheapDriver, "namecheap", "Updates DNS records via the Namecheap Dynamic DNS API",
+                            "Kotarou", "1.1.0", YADDNSC_DRIVER_CAPABILITY_A)
 
 // =============================================================================
 //  NamecheapDriver::update
@@ -84,8 +86,10 @@ HttpRequest NamecheapDriver::generate_request(const NamecheapParams& cfg, const 
     // The `host` parameter uses the subdomain label directly.
     // For a bare-domain (apex) record the configuration should pass "@".
     HttpRequest request{};
-    request.url = fmt::format("{}?host={}&domain={}&password={}&ip={}", API_URL, params.subdomain, params.domain,
-                              cfg.password, params.ip_address);
+    request.url =
+        fmt::format("{}?host={}&domain={}&password={}&ip={}", API_URL,
+                    yaddnsc::sdk::encode_form_component(params.subdomain), yaddnsc::sdk::url_encode(params.domain),
+                    yaddnsc::sdk::url_encode(cfg.password), yaddnsc::sdk::url_encode(params.ip_address));
     request.method = Method::GET;
     return request;
 }
@@ -97,7 +101,7 @@ HttpRequest NamecheapDriver::generate_request(const NamecheapParams& cfg, const 
 Result NamecheapDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
     yaddnsc::sdk::log_response_body(services, response);
 
-    const auto doc = xml_raii::XmlDocument::parse(response.body);
+    const auto doc = yaddnsc::sdk::xml::XmlDocument::parse(response.body);
 
     // Extract <ErrCount> — "0" means success.
     const auto count = doc ? doc->first_text("//ErrCount/text()") : std::nullopt;
@@ -114,33 +118,21 @@ Result NamecheapDriver::check_response(const AsyncHttpResponse& response, const 
     }
 
     if (!doc) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse Namecheap API response XML");
-        return std::unexpected(
-            yaddnsc::sdk::upstream_rejection(response, "Failed to parse Namecheap API response XML"));
+        return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse Namecheap API response XML");
     }
 
     if (!count) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Namecheap API response missing <ErrCount> element");
-        return std::unexpected(
-            yaddnsc::sdk::upstream_rejection(response, "Namecheap API response missing <ErrCount> element"));
+        return yaddnsc::sdk::reject_with_error(services, response, "Namecheap API response missing <ErrCount> element");
     }
 
     // Error — extract error messages from <errors> children.
     const auto messages = doc->all_text("//errors/*/text()");
-    if (messages.empty()) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Namecheap API returned ErrCount {} without an error message", *count);
-    }
-    std::string detail;
+    std::vector<std::string> errors;
+    errors.reserve(messages.size());
     for (const auto& message : messages) {
-        const auto text = fmt::format("Namecheap API error: {}", message);
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        if (!detail.empty()) {
-            detail += "; ";
-        }
-        detail += text;
+        errors.push_back(fmt::format("Namecheap API error: {}", message));
     }
-    if (detail.empty()) {
-        detail = fmt::format("Namecheap API returned ErrCount {} without an error message", *count);
-    }
-    return std::unexpected(yaddnsc::sdk::upstream_rejection(response, detail));
+    return yaddnsc::sdk::reject_with_errors(
+        services, response, errors, fmt::format("Namecheap API returned ErrCount {} without an error message", *count),
+        /*log_fallback=*/true);
 }

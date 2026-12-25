@@ -7,7 +7,7 @@
 /// logs in plain text. Every log site that formats an HttpRequest (or a URL)
 /// is protected by default. This header is the SDK-side implementation; the
 /// host's own redaction (config show) lives in
-/// src/infrastructure/config/config.cpp.
+/// src/infrastructure/config/redaction.cpp.
 
 #include <algorithm>
 #include <optional>
@@ -21,13 +21,21 @@
 namespace yaddnsc::sdk::redact {
 
 /// Whether an HTTP header key carries credentials (case-insensitive).
+/// Exact match first, then a suffix fallback so custom headers ending in
+/// -key / -secret / -token / -password (or underscore variants) are covered.
 [[nodiscard]] inline bool is_sensitive_header(std::string_view key) {
     static constexpr std::string_view SENSITIVE_HEADERS[] = {
-        "authorization", "proxy-authorization", "cookie",      "x-api-key",
-        "x-auth-token",  "x-access-token",      "x-api-token", "x-amz-security-token",
+        "authorization",  "proxy-authorization", "cookie",
+        "x-api-key",      "x-secret-api-key",    "x-auth-token",
+        "x-access-token", "x-api-token",         "x-amz-security-token",
     };
     const auto lower = util::to_lower_copy(key);
-    return std::ranges::find(SENSITIVE_HEADERS, lower) != std::end(SENSITIVE_HEADERS);
+    if (std::ranges::find(SENSITIVE_HEADERS, lower) != std::end(SENSITIVE_HEADERS)) {
+        return true;
+    }
+    return lower.ends_with("-secret") || lower.ends_with("-token") || lower.ends_with("-password") ||
+           lower.ends_with("-key") || lower.ends_with("_secret") || lower.ends_with("_token") ||
+           lower.ends_with("_password") || lower.ends_with("_key");
 }
 
 /// Whether a parameter key (form body, URL query, JSON key) carries
@@ -72,16 +80,6 @@ namespace yaddnsc::sdk::redact {
 /// Character that may appear inside a key.
 [[nodiscard]] inline bool is_key_char(char c) noexcept {
     return is_key_start_char(c) || (c >= '0' && c <= '9') || c == '.' || c == '-';
-}
-
-/// Whether a key may start at @p pos (beginning of input or right after
-/// a separator: '&', ',', ' ', '\n', '\r').
-[[nodiscard]] inline bool is_key_position(std::string_view s, std::size_t pos) noexcept {
-    if (pos == 0) {
-        return true;
-    }
-    const char prev = s[pos - 1];
-    return prev == '&' || prev == ',' || prev == ' ' || prev == '\n' || prev == '\r';
 }
 
 namespace detail {

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22...3.31 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.28...3.31 FATAL_ERROR)
 
 # ==============================================================================
 # Driver modules
@@ -46,9 +46,10 @@ foreach (DRIVER_NAME ${YADDNSC_DRIVERS})
       # -----------------------------------------------------------------------
       # Target properties
       # -----------------------------------------------------------------------
-      # LTO is incompatible with musl (auto-detected in root FeatureCheck)
+      # LTO is incompatible with musl (auto-detected in root FeatureCheck),
+      # and only enabled for Release builds to keep Debug/Sanitizer builds fast.
       if (NOT LIBC_MUSL)
-        set_target_properties(${DRIVER_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
+        set_target_properties(${DRIVER_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
       endif ()
 
       # -----------------------------------------------------------------------

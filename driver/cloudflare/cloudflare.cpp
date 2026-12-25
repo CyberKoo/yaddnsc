@@ -88,27 +88,19 @@ Result CloudflareDriver::check_response(const AsyncHttpResponse& response, const
     }
 
     if (!resp) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse Cloudflare API response");
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, "Failed to parse Cloudflare API response"));
+        return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse Cloudflare API response");
     }
 
-    std::string detail;
+    std::vector<std::string> errors;
+    errors.reserve(resp->errors.size());
     for (const auto& error : resp->errors) {
-        const auto text =
+        errors.push_back(
             error.source.has_value()
                 ? fmt::format("Cloudflare API error {} at {}: {}", error.code, error.source->pointer, error.message)
-                : fmt::format("Cloudflare API error {}: {}", error.code, error.message);
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        if (!detail.empty()) {
-            detail += "; ";
-        }
-        detail += text;
+                : fmt::format("Cloudflare API error {}: {}", error.code, error.message));
     }
-
-    if (detail.empty()) {
-        detail = yaddnsc::sdk::rejection_message(REJECTION_SUBJECT, response);
-    }
-    return std::unexpected(yaddnsc::sdk::upstream_rejection(response, detail));
+    return yaddnsc::sdk::reject_with_errors(services, response, errors,
+                                            yaddnsc::sdk::rejection_message(REJECTION_SUBJECT, response));
 }
 
 std::string CloudflareDriver::generate_body(const CloudflareParams& cfg, const UpdateRequest& request) {

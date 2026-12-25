@@ -122,7 +122,4 @@ private:
 
 }  // namespace yaddnsc::sdk::xml
 
-/// Compatibility alias for existing driver sources.
-namespace xml_raii = yaddnsc::sdk::xml;
-
 #endif  // YADDNSC_SDK_XML_RAII_HPP

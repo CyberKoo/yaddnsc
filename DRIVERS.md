@@ -187,10 +187,10 @@ Records: A, AAAA. Uses the [AWS Route 53 API](https://docs.aws.amazon.com/Route5
 | `secret_access_key` | Yes | — | AWS secret access key |
 | `hosted_zone_id` | Yes | — | Hosted zone ID |
 | `region` | Yes | — | AWS region used for request signing |
-| `record_name` | Yes | — | Record name; see note below |
+| `record_name` | No | — | Deprecated and ignored; see note below |
 | `ttl` | No | 300 | TTL in seconds |
 
-The driver issues an UPSERT: the record is created when it does not exist. The record acted upon is always the fully qualified name formed by the configured domain and subdomain; `record_name` must be present for validation but its value is not used — setting it to that same name avoids confusion. This driver is built only when libxml2 is available at build time.
+The driver issues an UPSERT: the record is created when it does not exist. The record acted upon is always the fully qualified name formed by the configured domain and subdomain; `record_name` is accepted only for backward compatibility with older configurations and is ignored. This driver is built only when libxml2 is available at build time.
 
 ## Simple (`simple`)
 

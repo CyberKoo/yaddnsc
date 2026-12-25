@@ -49,8 +49,8 @@ constexpr std::string_view REJECTION_SUBJECT = "Route 53 API request";
 
 }  // anonymous namespace
 
-YADDNSC_DEFINE_ASYNC_DRIVER(Route53Driver, "route53", "Updates DNS records via the AWS Route 53 API", "Kotarou", "1.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+YADDNSC_DEFINE_ASYNC_DRIVER(Route53Driver, "route53", "Updates DNS records via the AWS Route 53 API", "Kotarou",
+                            "1.1.0", YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 // =============================================================================
 //  Route53Driver::update
@@ -62,7 +62,6 @@ Route53Params Route53Driver::parse_params(std::string_view json) {
     require_non_empty("secret_access_key", cfg.secret_access_key);
     require_non_empty("hosted_zone_id", cfg.hosted_zone_id);
     require_non_empty("region", cfg.region);
-    require_non_empty("record_name", cfg.record_name);
     optional_non_negative("ttl", cfg.ttl);
     return cfg;
 }
@@ -74,6 +73,10 @@ Result Route53Driver::validate(std::string_view driver_param_json) const {
 Task<Result> Route53Driver::update(AsyncUpdateContext& context) {
     const auto& params = context.request();
     const auto cfg = parse_params(params.driver_param_json);
+    if (cfg.record_name.has_value()) {
+        YADDNSC_ASYNC_SDK_LOG_DEBUG(
+            context, "Parameter 'record_name' is deprecated and ignored; using configured FQDN \"{}\"", params.fqdn);
+    }
 
     // Route 53 requires the FQDN with a trailing dot.
     auto fqdn = ensure_trailing_dot(params.fqdn);
@@ -97,7 +100,6 @@ Task<Result> Route53Driver::update(AsyncUpdateContext& context) {
     request.method = Method::POST;
     request.content_type = "application/xml";
     request.body = std::move(body);
-    request.headers.push_back({"Host", std::string(route53::R53_HOST)});
     request.headers.push_back({"X-Amz-Date", std::move(signature.amz_date)});
     request.headers.push_back({"X-Amz-Content-SHA256", std::move(signature.content_sha256)});
     request.headers.push_back({"Authorization", std::move(signature.authorization)});
@@ -121,18 +123,14 @@ Result Route53Driver::check_response(const AsyncHttpResponse& response, const As
         // Route 53 returns HTTP 200 with <ChangeResourceRecordSetsResponse> on success.
         const auto change = route53::parse_change_response(response.body);
         if (!change.parsed) {
-            YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse Route 53 response XML");
-            return std::unexpected(yaddnsc::sdk::upstream_rejection(response, "Failed to parse Route 53 response XML"));
+            return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse Route 53 response XML");
         }
         if (!change.namespace_registered) {
-            YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to register Route 53 XML namespace");
-            return std::unexpected(
-                yaddnsc::sdk::upstream_rejection(response, "Failed to register Route 53 XML namespace"));
+            return yaddnsc::sdk::reject_with_error(services, response, "Failed to register Route 53 XML namespace");
         }
         if (!change.status) {
-            YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Route 53 response missing <ChangeInfo><Status> element");
-            return std::unexpected(
-                yaddnsc::sdk::upstream_rejection(response, "Route 53 response missing <ChangeInfo><Status> element"));
+            return yaddnsc::sdk::reject_with_error(services, response,
+                                                   "Route 53 response missing <ChangeInfo><Status> element");
         }
 
         const bool success = (*change.status == "PENDING" || *change.status == "INSYNC");
@@ -140,26 +138,22 @@ Result Route53Driver::check_response(const AsyncHttpResponse& response, const As
             YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (status: {})", *change.status);
             return {};
         }
-        const auto text = fmt::format("Route 53 returned unexpected status: {}", *change.status);
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+        return yaddnsc::sdk::reject_with_error(services, response,
+                                               fmt::format("Route 53 returned unexpected status: {}", *change.status));
     }
 
     // ── Error response: parse <ErrorResponse> XML ────────────────────────────
     if (!response.body.empty()) {
         const auto errors = route53::parse_error_response(response.body);
         if (!errors.empty()) {
-            std::string detail;
+            std::vector<std::string> formatted;
+            formatted.reserve(errors.size());
             for (const auto& error : errors) {
-                const auto text = fmt::format("Route 53 API error code {}: {}", error.code.value_or("no code"),
-                                              error.message.value_or("unknown"));
-                YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-                if (!detail.empty()) {
-                    detail += "; ";
-                }
-                detail += text;
+                formatted.push_back(fmt::format("Route 53 API error code {}: {}", error.code.value_or("no code"),
+                                                error.message.value_or("unknown")));
             }
-            return std::unexpected(yaddnsc::sdk::upstream_rejection(response, detail));
+            return yaddnsc::sdk::reject_with_errors(services, response, formatted,
+                                                    yaddnsc::sdk::rejection_message(REJECTION_SUBJECT, response));
         }
     }
 

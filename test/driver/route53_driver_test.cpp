@@ -27,7 +27,7 @@
 #include <gtest/gtest.h>
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "abi_test_harness.h"
+#include "abi_test_harness.hpp"
 
 // ── Shared fixtures ──────────────────────────────────────────────────────────
 
@@ -106,10 +106,8 @@ TEST(Route53DriverTest, Update_BasicARecord) {
     EXPECT_EQ(request.method, YADDNSC_HTTP_POST);
     EXPECT_EQ(request.content_type, "application/xml");
 
-    // Check SigV4 headers are present
-    const auto host = request.header("Host");
-    ASSERT_TRUE(host.has_value());
-    EXPECT_EQ(*host, "route53.amazonaws.com");
+    // Check SigV4 headers are present (Host is supplied by the HTTP client)
+    EXPECT_FALSE(request.header("Host").has_value());
     EXPECT_TRUE(request.header("X-Amz-Date").has_value());
     EXPECT_TRUE(request.header("X-Amz-Content-SHA256").has_value());
 
@@ -348,6 +346,27 @@ TEST(Route53DriverTest, Validate_ValidConfig_Succeeds) {
     EXPECT_TRUE(fake.requests.empty());
 }
 
+TEST(Route53DriverTest, ValidateAndUpdateSucceedWithoutDeprecatedRecordName) {
+    constexpr std::string_view config_without_record_name = R"({
+        "access_key_id": "AKID123",
+        "secret_access_key": "secret456",
+        "hosted_zone_id": "Z3M79L5CQABCDE",
+        "region": "us-east-1"
+    })";
+    FakeHostServices fake;
+    const auto validation = run_abi_validate(fake, config_without_record_name);
+    EXPECT_EQ(validation.status, YADDNSC_STATUS_OK) << validation.error_message;
+    EXPECT_TRUE(fake.requests.empty());
+
+    fake.queue_response(200, make_success_xml("PENDING"));
+    const auto update =
+        run_abi_update(fake, config_without_record_name, "1.2.3.4", "A", "example.com", "www", "www.example.com");
+    ASSERT_EQ(update.status, YADDNSC_STATUS_OK) << update.error_message;
+    ASSERT_EQ(fake.requests.size(), 1u);
+    ASSERT_TRUE(fake.requests[0].body.has_value());
+    EXPECT_NE(fake.requests[0].body->find("www.example.com."), std::string::npos);
+}
+
 TEST(Route53DriverTest, Validate_MissingRegion_ReturnsInvalidConfig) {
     FakeHostServices fake;
     const auto result = run_abi_validate(
@@ -373,7 +392,7 @@ TEST(Route53DriverTest, Entries_NullArgumentsRejected) {
 }
 
 TEST(Route53DriverTest, ValidateAndUpdateRejectInvalidRequiredFieldsBeforeHttp) {
-    for (const auto field : {"access_key_id", "secret_access_key", "hosted_zone_id", "region", "record_name"}) {
+    for (const auto field : {"access_key_id", "secret_access_key", "hosted_zone_id", "region"}) {
         for (int kind = 0; kind < 4; ++kind) {
             glz::generic config;
             ASSERT_FALSE(glz::read_json(config, CONFIG));

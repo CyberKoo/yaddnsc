@@ -24,7 +24,7 @@
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/sdk/format.hpp>
 
-#include "abi_test_harness.h"
+#include "abi_test_harness.hpp"
 
 // ── Shared fixtures ──────────────────────────────────────────────────────────
 

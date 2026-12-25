@@ -7,16 +7,16 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::vector member complete; clangd sees no spelled use
-#include <yaddnsc/sdk/log.hpp>
-#include <yaddnsc/sdk/run_update.hpp>
-#include <yaddnsc/sdk/upstream_failure.hpp>
 
 #include <yaddnsc/sdk/async_driver.hpp>
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/sdk/driver_common.hpp>
 #include <yaddnsc/sdk/format.hpp>
+#include <yaddnsc/sdk/log.hpp>
 #include <yaddnsc/sdk/redact.hpp>
+#include <yaddnsc/sdk/run_update.hpp>
 #include <yaddnsc/sdk/string_util.hpp>
+#include <yaddnsc/sdk/upstream_failure.hpp>
 
 namespace fmt = yaddnsc::sdk::fmt;
 namespace string_util = yaddnsc::sdk::string_util;
@@ -37,8 +37,8 @@ constexpr std::string_view DRIVER_NAME = "simple";
 constexpr std::string_view REJECTION_SUBJECT = "HTTP request";
 }  // namespace
 
-YADDNSC_DEFINE_ASYNC_DRIVER(SimpleDriver, "simple", "Generic HTTP driver with URL template substitution", "Kotarou", "2.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+YADDNSC_DEFINE_ASYNC_DRIVER(SimpleDriver, "simple", "Generic HTTP driver with URL template substitution", "Kotarou",
+                            "2.1.0", YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 Task<Result> SimpleDriver::update(AsyncUpdateContext& context) {
     const auto& params = context.request();
@@ -97,9 +97,8 @@ Result SimpleDriver::check_response(const AsyncHttpResponse& response, const Asy
     }
 
     if (response.status_code >= 300) {
-        const auto text = fmt::format("HTTP request failed with status code {}", response.status_code);
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+        return yaddnsc::sdk::reject_with_error(
+            services, response, fmt::format("HTTP request failed with status code {}", response.status_code));
     }
 
     if (response.body.empty()) {

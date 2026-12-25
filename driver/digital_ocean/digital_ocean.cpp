@@ -34,8 +34,8 @@ constexpr std::string_view DRIVER_NAME = "digital_ocean";
 constexpr std::string_view REJECTION_SUBJECT = "DigitalOcean API request";
 }  // namespace
 
-YADDNSC_DEFINE_ASYNC_DRIVER(DigitalOceanDriver, "digital_ocean", "Updates DNS records via the DigitalOcean API", "Kotarou",
-                      "2.1.0", YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+YADDNSC_DEFINE_ASYNC_DRIVER(DigitalOceanDriver, "digital_ocean", "Updates DNS records via the DigitalOcean API",
+                            "Kotarou", "2.1.0", YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 DigitalOceanParams DigitalOceanDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<DigitalOceanParams>(json);
@@ -83,11 +83,9 @@ Result DigitalOceanDriver::check_response(const AsyncHttpResponse& response, con
     // Error response: { "id": "...", "message": "..." }
     if (auto result = parse_response<DigitalOceanErrorResponse>(response.body);
         result && (!result->id.empty() || !result->message.empty())) {
-        const auto text = fmt::format("DigitalOcean API error {}: {}", result->id, result->message);
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+        return yaddnsc::sdk::reject_with_error(
+            services, response, fmt::format("DigitalOcean API error {}: {}", result->id, result->message));
     }
 
-    YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse DigitalOcean API response");
-    return std::unexpected(yaddnsc::sdk::upstream_rejection(response, "Failed to parse DigitalOcean API response"));
+    return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse DigitalOcean API response");
 }

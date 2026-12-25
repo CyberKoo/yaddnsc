@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <expected>
 #include <optional>
 #include <stdexcept>
@@ -228,11 +229,37 @@ inline yaddnsc_status translate_result(Result result, std::string& storage, yadd
     return status;
 }
 
+/// Shared C++ -> C ABI exception firewall for sync and async driver entries.
+/// Invokes @p on_error before translating ConfigParseError to INVALID_CONFIG
+/// and any other exception to INTERNAL_ERROR without heap allocation.
+template<typename Fn, typename OnError>
+[[nodiscard]] inline yaddnsc_status invoke_abi_guard(yaddnsc_error* out_error, std::string_view config_fallback,
+                                                     std::string_view unknown_fallback, OnError&& on_error,
+                                                     Fn&& fn) noexcept {
+    try {
+        return fn();
+    } catch (const ConfigParseError& e) {
+        on_error();
+        write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), config_fallback), 0);
+        return YADDNSC_STATUS_INVALID_CONFIG;
+    } catch (const std::exception& e) {
+        on_error();
+        write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded(e.what(), unknown_fallback), 0);
+        return YADDNSC_STATUS_INTERNAL_ERROR;
+    } catch (...) {
+        on_error();
+        write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded({}, unknown_fallback), 0);
+        return YADDNSC_STATUS_INTERNAL_ERROR;
+    }
+}
+
 }  // namespace detail
 
 /// Source-level JSON helpers; exception translation belongs to each ABI entry.
 class DriverHelpers {
 protected:
+    ~DriverHelpers() noexcept = default;
+
     template<typename T>
     [[nodiscard]] static T parse_config(std::string_view json) {
         T value{};
@@ -288,5 +315,32 @@ protected:
 };
 
 }  // namespace yaddnsc::sdk
+
+/// Emit the static driver descriptor and yaddnsc_driver_get_descriptor entry.
+/// Shared by YADDNSC_DEFINE_DRIVER and YADDNSC_DEFINE_ASYNC_DRIVER_MIN.
+#define YADDNSC_DEFINE_DESCRIPTOR(driver_name, driver_description, driver_author, driver_version, driver_capabilities, \
+                                  minimum_abi_minor, min_allowed_minor)                                                \
+    namespace {                                                                                                        \
+    static_assert((minimum_abi_minor) >= (min_allowed_minor) && (minimum_abi_minor) <= YADDNSC_DRIVER_ABI_MINOR);      \
+    constexpr yaddnsc_driver_descriptor YADDNSC_SDK_DESCRIPTOR = {                                                     \
+        .struct_size = sizeof(yaddnsc_driver_descriptor),                                                              \
+        .abi_major = YADDNSC_DRIVER_ABI_MAJOR,                                                                         \
+        .abi_minor = (minimum_abi_minor),                                                                              \
+        .magic = YADDNSC_DRIVER_MAGIC,                                                                                 \
+        .name = ::yaddnsc::sdk::detail::descriptor_string(driver_name),                                                \
+        .version = ::yaddnsc::sdk::detail::descriptor_string(driver_version),                                          \
+        .author = ::yaddnsc::sdk::detail::descriptor_string(driver_author),                                            \
+        .description = ::yaddnsc::sdk::detail::descriptor_string(driver_description),                                  \
+        .capabilities = (driver_capabilities),                                                                         \
+    };                                                                                                                 \
+    }                                                                                                                  \
+    extern "C" YADDNSC_SDK_EXPORT yaddnsc_status yaddnsc_driver_get_descriptor(                                        \
+        const yaddnsc_driver_descriptor** out_descriptor) {                                                            \
+        if (out_descriptor == nullptr) {                                                                               \
+            return YADDNSC_STATUS_INVALID_ARGUMENT;                                                                    \
+        }                                                                                                              \
+        *out_descriptor = &YADDNSC_SDK_DESCRIPTOR;                                                                     \
+        return YADDNSC_STATUS_OK;                                                                                      \
+    }
 
 #endif  // YADDNSC_SDK_DRIVER_COMMON_HPP

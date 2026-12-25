@@ -23,7 +23,7 @@
 #include <gtest/gtest.h>
 #include <yaddnsc/sdk/driver_abi.h>
 
-#include "abi_test_harness.h"
+#include "abi_test_harness.hpp"
 
 // ── Shared fixtures ──────────────────────────────────────────────────────────
 
@@ -93,6 +93,19 @@ TEST(NamecheapDriverTest, Update_BasicARecord) {
     // Check method — GET with no body
     EXPECT_EQ(request.method, YADDNSC_HTTP_GET);
     EXPECT_FALSE(request.body.has_value());
+}
+
+TEST(NamecheapDriverTest, Update_UrlEncodesPasswordAndHostQueryParameters) {
+    FakeHostServices fake;
+    fake.queue_response(200, make_success_xml("1.2.3.4"));
+
+    const auto result = run_abi_update(fake, R"({"password": "p&a=s#s+w?d"})", "1.2.3.4", "A", "example.com", "www&1",
+                                       "www.example.com");
+    ASSERT_EQ(result.status, YADDNSC_STATUS_OK) << result.error_message;
+    ASSERT_EQ(fake.requests.size(), 1u);
+    EXPECT_EQ(fake.requests[0].url,
+              "https://dynamicdns.park-your-domain.com/update?host=www%261&domain=example.com&"
+              "password=p%26a%3Ds%23s%2Bw%3Fd&ip=1.2.3.4");
 }
 
 TEST(NamecheapDriverTest, Update_ApexDomain) {

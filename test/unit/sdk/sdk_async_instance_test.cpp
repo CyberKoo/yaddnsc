@@ -774,9 +774,9 @@ TEST(SdkAsyncInstanceExchange, ReportsCapacityWhenAwaitedAndReleasesReservations
     {
         std::array<std::optional<sdk::ExchangeAwaitable>, sdk::MAX_ASYNC_EXCHANGES_PER_INSTANCE> operations;
         for (auto& operation : operations) {
-            operation.emplace(instance, sdk::HttpRequest{});
+            sdk::detail::AsyncSdkAccess::emplace_awaitable(operation, instance, sdk::HttpRequest{});
         }
-        sdk::ExchangeAwaitable rejected(instance, sdk::HttpRequest{});
+        auto rejected = sdk::detail::AsyncSdkAccess::make_awaitable(instance, sdk::HttpRequest{});
         EXPECT_TRUE(rejected.await_ready());
         EXPECT_EQ(host.start_calls, 0);
         auto result = rejected.await_resume();
@@ -785,7 +785,7 @@ TEST(SdkAsyncInstanceExchange, ReportsCapacityWhenAwaitedAndReleasesReservations
         EXPECT_EQ(result.error().message, "async exchange task capacity exceeded");
     }
 
-    sdk::ExchangeAwaitable reused(instance, sdk::HttpRequest{});
+    auto reused = sdk::detail::AsyncSdkAccess::make_awaitable(instance, sdk::HttpRequest{});
     EXPECT_FALSE(reused.await_ready());
     EXPECT_EQ(host.start_calls, 0);
 }
@@ -817,7 +817,7 @@ TEST(SdkAsyncInstanceExchange, ReportsAHostFailure) {
     auto services = make_services(&host);
     sdk::detail::AsyncInstance<ExchangingDriver> instance(&services);
 
-    sdk::ExchangeAwaitable awaitable(instance, sdk::HttpRequest{});
+    auto awaitable = sdk::detail::AsyncSdkAccess::make_awaitable(instance, sdk::HttpRequest{});
     EXPECT_FALSE(instance.start_exchange(awaitable, std::noop_coroutine()));
 
     auto result = awaitable.await_resume();
@@ -832,7 +832,7 @@ TEST(SdkAsyncInstanceExchange, RejectsAZeroOperationId) {
     auto services = make_services(&host);
     sdk::detail::AsyncInstance<ExchangingDriver> instance(&services);
 
-    sdk::ExchangeAwaitable awaitable(instance, sdk::HttpRequest{});
+    auto awaitable = sdk::detail::AsyncSdkAccess::make_awaitable(instance, sdk::HttpRequest{});
     EXPECT_FALSE(instance.start_exchange(awaitable, std::noop_coroutine()));
 
     auto result = awaitable.await_resume();

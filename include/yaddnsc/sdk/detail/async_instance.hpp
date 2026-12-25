@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include <yaddnsc/sdk/async_driver.hpp>
+#include <yaddnsc/sdk/detail/async_types.hpp>
 
 namespace yaddnsc::sdk {
 namespace detail {
@@ -146,10 +146,7 @@ inline bool ExchangeAwaitable::await_suspend(std::coroutine_handle<> handle) {
         return host_->start_exchange(*this, handle);
     } catch (...) {
         release_slot();
-        if (!error_message_) {
-            error_message_ = "async exchange preparation failed";
-        }
-        result_ = std::unexpected(HttpError{YADDNSC_STATUS_INTERNAL_ERROR, *error_message_, 0});
+        result_ = std::unexpected(HttpError{YADDNSC_STATUS_INTERNAL_ERROR, "async exchange preparation failed", 0});
         return false;
     }
 }
@@ -197,18 +194,16 @@ inline void ExchangeAwaitable::set_response(const yaddnsc_http_response& respons
 }
 
 inline void ExchangeAwaitable::set_error(yaddnsc_status status, const yaddnsc_error& error) {
-    error_message_ = std::string(detail::to_view(error.message));
-    result_ = std::unexpected(HttpError{status, *error_message_, error.retry_after_seconds});
+    result_ =
+        std::unexpected(HttpError{status, std::string(detail::to_view(error.message)), error.retry_after_seconds});
 }
 
 inline void ExchangeAwaitable::set_cancelled() {
-    error_message_ = "the request was cancelled";
-    result_ = std::unexpected(HttpError{YADDNSC_STATUS_CANCELLED, *error_message_, 0});
+    result_ = std::unexpected(HttpError{YADDNSC_STATUS_CANCELLED, "the request was cancelled", 0});
 }
 
 inline void ExchangeAwaitable::set_internal_error(std::string message) {
-    error_message_ = std::move(message);
-    result_ = std::unexpected(HttpError{YADDNSC_STATUS_INTERNAL_ERROR, *error_message_, 0});
+    result_ = std::unexpected(HttpError{YADDNSC_STATUS_INTERNAL_ERROR, std::move(message), 0});
 }
 
 namespace detail {
@@ -243,7 +238,8 @@ inline bool valid_services(const yaddnsc_async_services* services, uint16_t mini
 template<typename DriverClass>
 class AsyncInstance final : public AsyncExchangeHost {
 public:
-    explicit AsyncInstance(const yaddnsc_async_services* services) : c_services_(services), services_(services, this) {
+    explicit AsyncInstance(const yaddnsc_async_services* services)
+        : c_services_(services), services_(AsyncSdkAccess::make_services(services, this)) {
         if constexpr (std::is_constructible_v<DriverClass, AsyncServices>) {
             driver_ = std::make_unique<DriverClass>(services_);
         } else {
@@ -254,7 +250,7 @@ public:
     AsyncInstance(const AsyncInstance&) = delete;
     AsyncInstance& operator=(const AsyncInstance&) = delete;
 
-    [[nodiscard]] yaddnsc_status begin(const yaddnsc_update_request& request, yaddnsc_error* out_error) {
+    [[nodiscard]] yaddnsc_status begin(const yaddnsc_update_request& request, yaddnsc_error* out_error) noexcept {
         if (started_ || terminal_ || validated_) {
             write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "async instance already used");
             return YADDNSC_STATUS_INVALID_ARGUMENT;
@@ -264,36 +260,26 @@ public:
             write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "invalid async update request");
             return YADDNSC_STATUS_INVALID_ARGUMENT;
         }
-        try {
-            owned_.emplace(OwnedUpdateRequest{
-                .ip_address = std::string(to_view(request.ip_address)),
-                .record_type = std::string(to_view(request.record_type)),
-                .domain = std::string(to_view(request.domain)),
-                .subdomain = std::string(to_view(request.subdomain)),
-                .fqdn = std::string(to_view(request.fqdn)),
-                .driver_param_json = std::string(to_view(request.driver_param_json)),
+        return invoke_abi_guard(
+            out_error, "invalid configuration", "unknown exception starting async update",
+            [this]() noexcept { terminal_ = true; },
+            [&] {
+                owned_.emplace(OwnedUpdateRequest{
+                    .ip_address = std::string(to_view(request.ip_address)),
+                    .record_type = std::string(to_view(request.record_type)),
+                    .domain = std::string(to_view(request.domain)),
+                    .subdomain = std::string(to_view(request.subdomain)),
+                    .fqdn = std::string(to_view(request.fqdn)),
+                    .driver_param_json = std::string(to_view(request.driver_param_json)),
+                });
+                context_.emplace(owned_->view(), services_);
+                task_ = driver_->update(*context_);
+                started_ = true;
+                return start_task(out_error);
             });
-            context_.emplace(owned_->view(), services_);
-            task_ = driver_->update(*context_);
-            started_ = true;
-            return start_task(out_error);
-        } catch (const ConfigParseError& e) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), "invalid configuration"), 0);
-            return YADDNSC_STATUS_INVALID_CONFIG;
-        } catch (const std::exception& e) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR,
-                        copy_bounded(e.what(), "unknown exception starting async update"));
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        } catch (...) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "unknown exception starting async update");
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        }
     }
 
-    [[nodiscard]] yaddnsc_status resume(const yaddnsc_event& event, yaddnsc_error* out_error) {
+    [[nodiscard]] yaddnsc_status resume(const yaddnsc_event& event, yaddnsc_error* out_error) noexcept {
         if (!started_ || terminal_ || active_count_ == 0) {
             write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "async instance is not waiting for an event");
             return YADDNSC_STATUS_INVALID_ARGUMENT;
@@ -319,7 +305,7 @@ public:
                     if (slot.state != SlotState::ACTIVE) {
                         continue;
                     }
-                    slot.awaitable->set_cancelled();
+                    AsyncSdkAccess::set_cancelled(*slot.awaitable);
                     handles[resume_count++] = slot.handle;
                 }
             } catch (...) {
@@ -329,7 +315,7 @@ public:
             }
             for (auto& slot : slots_) {
                 if (slot.state == SlotState::ACTIVE) {
-                    slot.awaitable->release_slot();
+                    AsyncSdkAccess::release_slot(*slot.awaitable);
                 }
             }
         } else if (event.kind == YADDNSC_EVENT_HTTP_FINISHED) {
@@ -357,7 +343,7 @@ public:
                     return YADDNSC_STATUS_INVALID_ARGUMENT;
                 }
                 try {
-                    awaitable->set_response(*event.response);
+                    AsyncSdkAccess::set_response(*awaitable, *event.response);
                 } catch (...) {
                     terminal_ = true;
                     write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async response copy failed");
@@ -371,7 +357,7 @@ public:
                     return YADDNSC_STATUS_INVALID_ARGUMENT;
                 }
                 try {
-                    awaitable->set_error(event.status, *event.error);
+                    AsyncSdkAccess::set_error(*awaitable, event.status, *event.error);
                 } catch (...) {
                     terminal_ = true;
                     write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async error copy failed");
@@ -379,33 +365,23 @@ public:
                 }
             }
             handles[resume_count++] = found->handle;
-            awaitable->release_slot();
+            AsyncSdkAccess::release_slot(*awaitable);
         } else {
             write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "unknown async event kind");
             return YADDNSC_STATUS_INVALID_ARGUMENT;
         }
 
-        try {
-            for (std::size_t i = 0; i < resume_count; ++i) {
-                handles[i].resume();
-            }
-            return settle(out_error);
-        } catch (const ConfigParseError& e) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), "invalid configuration"), 0);
-            return YADDNSC_STATUS_INVALID_CONFIG;
-        } catch (const std::exception& e) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded(e.what(), "async task failed"));
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        } catch (...) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async task failed");
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        }
+        return invoke_abi_guard(
+            out_error, "invalid configuration", "async task failed", [this]() noexcept { terminal_ = true; },
+            [&] {
+                for (std::size_t i = 0; i < resume_count; ++i) {
+                    handles[i].resume();
+                }
+                return settle(out_error);
+            });
     }
 
-    [[nodiscard]] yaddnsc_status validate(yaddnsc_string driver_param_json, yaddnsc_error* out_error) {
+    [[nodiscard]] yaddnsc_status validate(yaddnsc_string driver_param_json, yaddnsc_error* out_error) noexcept {
         if (!yaddnsc_string_is_valid(driver_param_json)) {
             write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "invalid driver_param_json view");
             return YADDNSC_STATUS_INVALID_ARGUMENT;
@@ -418,19 +394,9 @@ public:
         // it before running plugin code so a throw or a failed check still
         // consumes the instance.
         validated_ = true;
-        try {
-            return translate_result(driver_->validate(to_view(driver_param_json)), error_storage_, out_error);
-        } catch (const ConfigParseError& e) {
-            write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), "invalid configuration"), 0);
-            return YADDNSC_STATUS_INVALID_CONFIG;
-        } catch (const std::exception& e) {
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR,
-                        copy_bounded(e.what(), "unknown exception during async validate"), 0);
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        } catch (...) {
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "unknown exception during async validate", 0);
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        }
+        return invoke_abi_guard(
+            out_error, "invalid configuration", "unknown exception during async validate", []() noexcept {},
+            [&] { return translate_result(driver_->validate(to_view(driver_param_json)), error_storage_, out_error); });
     }
 
     [[nodiscard]] bool update_cancelled() const noexcept override {
@@ -493,37 +459,37 @@ public:
 
     [[nodiscard]] bool start_exchange(ExchangeAwaitable& awaitable, std::coroutine_handle<> handle) override {
         if (update_cancelled()) {
-            awaitable.set_cancelled();
-            awaitable.release_slot();
+            AsyncSdkAccess::set_cancelled(awaitable);
+            AsyncSdkAccess::release_slot(awaitable);
             return false;
         }
-        const auto index = awaitable.slot_index();
+        const auto index = AsyncSdkAccess::slot_index(awaitable);
         if (terminal_ || !index.has_value() || *index >= slots_.size() || slots_[*index].state != SlotState::RESERVED) {
-            awaitable.set_internal_error("async exchange does not own a reserved slot");
-            awaitable.release_slot();
+            AsyncSdkAccess::set_internal_error(awaitable, "async exchange does not own a reserved slot");
+            AsyncSdkAccess::release_slot(awaitable);
             return false;
         }
         yaddnsc_error error{};
         error.struct_size = static_cast<uint32_t>(sizeof(error));
         uint64_t op_id = 0;
         const yaddnsc_status status =
-            c_services_->http_start(c_services_->context, &awaitable.c_request(), &op_id, &error);
+            c_services_->http_start(c_services_->context, &AsyncSdkAccess::c_request(awaitable), &op_id, &error);
         if (status != YADDNSC_STATUS_OK) {
-            awaitable.set_error(status, error);
-            awaitable.release_slot();
+            AsyncSdkAccess::set_error(awaitable, status, error);
+            AsyncSdkAccess::release_slot(awaitable);
             return false;
         }
         if (op_id == 0) {
-            awaitable.set_internal_error("host returned a zero async op id");
-            awaitable.release_slot();
+            AsyncSdkAccess::set_internal_error(awaitable, "host returned a zero async op id");
+            AsyncSdkAccess::release_slot(awaitable);
             return false;
         }
         for (const auto& slot : slots_) {
             if (slot.state == SlotState::ACTIVE && slot.op_id == op_id) {
                 terminal_ = true;
                 terminal_error_ = TerminalError{YADDNSC_STATUS_INTERNAL_ERROR, "host returned a duplicate async op id"};
-                awaitable.set_internal_error("host returned a duplicate async op id");
-                awaitable.release_slot();
+                AsyncSdkAccess::set_internal_error(awaitable, "host returned a duplicate async op id");
+                AsyncSdkAccess::release_slot(awaitable);
                 return false;
             }
         }
@@ -532,29 +498,19 @@ public:
         slot.op_id = op_id;
         slot.awaitable = &awaitable;
         slot.handle = handle;
-        slot.group_id = awaitable.group_id();
+        slot.group_id = AsyncSdkAccess::group_id(awaitable);
         ++active_count_;
         return true;
     }
 
 private:
-    [[nodiscard]] yaddnsc_status start_task(yaddnsc_error* out_error) {
-        try {
-            task_.resume();
-            return settle(out_error);
-        } catch (const ConfigParseError& e) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INVALID_CONFIG, copy_bounded(e.what(), "invalid configuration"), 0);
-            return YADDNSC_STATUS_INVALID_CONFIG;
-        } catch (const std::exception& e) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, copy_bounded(e.what(), "async task failed"));
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        } catch (...) {
-            terminal_ = true;
-            write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async task failed");
-            return YADDNSC_STATUS_INTERNAL_ERROR;
-        }
+    [[nodiscard]] yaddnsc_status start_task(yaddnsc_error* out_error) noexcept {
+        return invoke_abi_guard(
+            out_error, "invalid configuration", "async task failed", [this]() noexcept { terminal_ = true; },
+            [&] {
+                AsyncSdkAccess::resume(task_);
+                return settle(out_error);
+            });
     }
 
     [[nodiscard]] yaddnsc_status settle(yaddnsc_error* out_error) {
@@ -579,7 +535,7 @@ private:
 
     [[nodiscard]] yaddnsc_status finish(yaddnsc_error* out_error) {
         terminal_ = true;
-        return translate_result(task_.take_result(), error_storage_, out_error);
+        return translate_result(AsyncSdkAccess::take_result(task_), error_storage_, out_error);
     }
 
     static void write_error(yaddnsc_error* out_error, yaddnsc_status status, std::string_view message,
@@ -651,6 +607,43 @@ inline yaddnsc_status create_async_driver(const yaddnsc_async_services* services
                                           "unknown exception during async construction", 0);
     }
     return YADDNSC_STATUS_INTERNAL_ERROR;
+}
+
+template<typename DriverClass>
+inline void destroy_async_driver(yaddnsc_async_driver* driver) noexcept {
+    delete reinterpret_cast<AsyncInstance<DriverClass>*>(driver);  // NOLINT
+}
+
+template<typename DriverClass>
+inline yaddnsc_status begin_async_driver(yaddnsc_async_driver* driver, const yaddnsc_update_request* request,
+                                         yaddnsc_error* out_error) noexcept {
+    if (driver == nullptr || request == nullptr) {
+        yaddnsc::sdk::detail::write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT,
+                                          "driver and request must not be null", 0);
+        return YADDNSC_STATUS_INVALID_ARGUMENT;
+    }
+    return reinterpret_cast<AsyncInstance<DriverClass>*>(driver)->begin(*request, out_error);  // NOLINT
+}
+
+template<typename DriverClass>
+inline yaddnsc_status resume_async_driver(yaddnsc_async_driver* driver, const yaddnsc_event* event,
+                                          yaddnsc_error* out_error) noexcept {
+    if (driver == nullptr || event == nullptr) {
+        yaddnsc::sdk::detail::write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT,
+                                          "driver and event must not be null", 0);
+        return YADDNSC_STATUS_INVALID_ARGUMENT;
+    }
+    return reinterpret_cast<AsyncInstance<DriverClass>*>(driver)->resume(*event, out_error);  // NOLINT
+}
+
+template<typename DriverClass>
+inline yaddnsc_status validate_async_driver(yaddnsc_async_driver* driver, yaddnsc_string driver_param_json,
+                                            yaddnsc_error* out_error) noexcept {
+    if (driver == nullptr) {
+        yaddnsc::sdk::detail::write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "driver must not be null", 0);
+        return YADDNSC_STATUS_INVALID_ARGUMENT;
+    }
+    return reinterpret_cast<AsyncInstance<DriverClass>*>(driver)->validate(driver_param_json, out_error);  // NOLINT
 }
 
 }  // namespace detail

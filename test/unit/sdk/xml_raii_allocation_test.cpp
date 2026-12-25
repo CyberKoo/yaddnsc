@@ -31,7 +31,7 @@ void allocation_hook(std::size_t /*size*/) {
 // reporting unreleased buffers at exit stands in for allocation counting.
 TEST(XmlRaiiAllocation, TextBuffersAreFreedWhenStringOrVectorAllocationThrows) {
     const auto text = std::string(400, 'x');
-    auto document = xml_raii::XmlDocument::parse("<root><item>" + text + "</item></root>");
+    auto document = yaddnsc::sdk::xml::XmlDocument::parse("<root><item>" + text + "</item></root>");
     ASSERT_TRUE(document);
     for (bool all : {false, true}) {
         bool threw = false;

@@ -37,7 +37,7 @@ constexpr std::string_view REJECTION_SUBJECT = "Porkbun API request";
 }  // namespace
 
 YADDNSC_DEFINE_ASYNC_DRIVER(PorkbunDriver, "porkbun", "Updates DNS records via the Porkbun API", "Kotarou", "1.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+                            YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 PorkbunParams PorkbunDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<PorkbunParams>(json);
@@ -87,20 +87,17 @@ Result PorkbunDriver::check_response(const AsyncHttpResponse& response, const As
     }
 
     if (!resp) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse Porkbun API response");
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, "Failed to parse Porkbun API response"));
+        return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse Porkbun API response");
     }
 
     if (resp->message.has_value()) {
-        const auto text =
-            fmt::format("Porkbun API error {}: {}", resp->code.value_or("unknown"), resp->message.value());
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+        return yaddnsc::sdk::reject_with_error(
+            services, response,
+            fmt::format("Porkbun API error {}: {}", resp->code.value_or("unknown"), resp->message.value()));
     }
 
-    const auto text = fmt::format("Porkbun API request failed with status: {}", resp->status);
-    YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-    return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+    return yaddnsc::sdk::reject_with_error(services, response,
+                                           fmt::format("Porkbun API request failed with status: {}", resp->status));
 }
 
 std::string PorkbunDriver::generate_body(const PorkbunParams& cfg, const UpdateRequest& request) {

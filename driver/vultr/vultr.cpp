@@ -35,7 +35,7 @@ constexpr std::string_view REJECTION_SUBJECT = "Vultr API request";
 }  // namespace
 
 YADDNSC_DEFINE_ASYNC_DRIVER(VultrDriver, "vultr", "Updates DNS records via the Vultr API", "Kotarou", "1.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+                            YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 VultrParams VultrDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<VultrParams>(json);
@@ -81,9 +81,8 @@ Result VultrDriver::check_response(const AsyncHttpResponse& response, const Asyn
 
     // Error responses include a JSON body with an error message.
     if (auto result = parse_response<VultrErrorResponse>(response.body); result && !result->error.empty()) {
-        const auto text = fmt::format("Vultr API error with status {}: {}", result->status, result->error);
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+        return yaddnsc::sdk::reject_with_error(
+            services, response, fmt::format("Vultr API error with status {}: {}", result->status, result->error));
     }
 
     return std::unexpected(yaddnsc::sdk::status_rejection(services, response, REJECTION_SUBJECT));

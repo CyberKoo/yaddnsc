@@ -363,7 +363,11 @@ TEST(SdkHelpersTest, SensitiveHeader_Matches) {
     EXPECT_TRUE(redact::is_sensitive_header("Proxy-Authorization"));
     EXPECT_TRUE(redact::is_sensitive_header("Cookie"));
     EXPECT_TRUE(redact::is_sensitive_header("x-api-key"));
+    EXPECT_TRUE(redact::is_sensitive_header("X-Secret-API-Key"));
     EXPECT_TRUE(redact::is_sensitive_header("X-Auth-Token"));
+    EXPECT_TRUE(redact::is_sensitive_header("X-Custom-Secret"));
+    EXPECT_TRUE(redact::is_sensitive_header("X-Provider-Password"));
+    EXPECT_TRUE(redact::is_sensitive_header("X_Vendor_Key"));
     EXPECT_TRUE(redact::is_sensitive_header("authorization"));  // case-insensitive
 }
 
@@ -407,17 +411,6 @@ TEST(SdkHelpersTest, KeyChar) {
     EXPECT_FALSE(redact::is_key_char(':'));
     EXPECT_FALSE(redact::is_key_char('@'));
     EXPECT_FALSE(redact::is_key_char('/'));
-}
-
-TEST(SdkHelpersTest, KeyPosition) {
-    EXPECT_TRUE(redact::is_key_position("token=a", 0));
-    EXPECT_TRUE(redact::is_key_position("a&token=b", 2));
-    EXPECT_TRUE(redact::is_key_position("a,token=b", 2));
-    EXPECT_TRUE(redact::is_key_position("a token=b", 2));
-    EXPECT_TRUE(redact::is_key_position("a\ntoken=b", 2));
-    EXPECT_TRUE(redact::is_key_position("a\rtoken=b", 2));
-    EXPECT_FALSE(redact::is_key_position("atoken=b", 1));  // 'a' is not a separator
-    EXPECT_FALSE(redact::is_key_position("=token=b", 1));  // '=' is not a separator
 }
 
 // ===========================================================================

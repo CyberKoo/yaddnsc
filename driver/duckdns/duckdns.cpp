@@ -4,15 +4,16 @@
 #include <optional>
 #include <string>
 #include <vector>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::vector member complete; clangd sees no spelled use
-#include <yaddnsc/sdk/log.hpp>
-#include <yaddnsc/sdk/run_update.hpp>
-#include <yaddnsc/sdk/upstream_failure.hpp>
 
 #include <yaddnsc/sdk/async_driver.hpp>
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/sdk/driver_common.hpp>
 #include <yaddnsc/sdk/format.hpp>
+#include <yaddnsc/sdk/log.hpp>
 #include <yaddnsc/sdk/redact.hpp>
+#include <yaddnsc/sdk/run_update.hpp>
+#include <yaddnsc/sdk/upstream_failure.hpp>
+#include <yaddnsc/sdk/url_encode.hpp>
 
 #include "config.hpp"
 
@@ -36,7 +37,7 @@ constexpr std::string_view REJECTION_SUBJECT = "DuckDNS request";
 }  // namespace
 
 YADDNSC_DEFINE_ASYNC_DRIVER(DuckDnsDriver, "duckdns", "Updates DNS records via the DuckDNS API", "Kotarou", "1.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+                            YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 DuckDnsParams DuckDnsDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<DuckDnsParams>(json);
@@ -79,17 +80,16 @@ Result DuckDnsDriver::check_response(const AsyncHttpResponse& response, const As
     }
 
     // The body carries the provider's own message.
-    const auto text = fmt::format("DuckDNS API error: {}", truncate_for_log(response.body));
-    YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-    return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+    return yaddnsc::sdk::reject_with_error(services, response,
+                                           fmt::format("DuckDNS API error: {}", truncate_for_log(response.body)));
 }
 
 std::string DuckDnsDriver::generate_url(const DuckDnsParams& cfg, const UpdateRequest& params) {
     // Use ipv6 param for AAAA records, ip param for A records
     auto ip_param = (params.record_type == "AAAA") ? "ipv6" : "ip";
 
-    auto url =
-        fmt::format("{}?domains={}&token={}&{}={}", API_URL, params.subdomain, cfg.token, ip_param, params.ip_address);
+    auto url = fmt::format("{}?domains={}&token={}&{}={}", API_URL, yaddnsc::sdk::url_encode(params.subdomain),
+                           yaddnsc::sdk::url_encode(cfg.token), ip_param, yaddnsc::sdk::url_encode(params.ip_address));
 
     if (cfg.verbose.value_or(false)) {
         url += "&verbose=true";

@@ -261,7 +261,4 @@ inline std::string yaddnsc::sdk::signing::iso8601_date() {
     return std::format("{:%Y%m%d}", now);
 }
 
-/// Compatibility alias for existing driver sources.
-namespace Signing = yaddnsc::sdk::signing;
-
 #endif  // YADDNSC_SDK_SIGNING_HPP

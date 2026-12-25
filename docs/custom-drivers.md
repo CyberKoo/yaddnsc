@@ -122,9 +122,9 @@ find_package(yaddnsc CONFIG REQUIRED COMPONENTS plugin_sdk plugin_sdk_crypto)
 target_link_libraries(my_driver PRIVATE yaddnsc::plugin_sdk yaddnsc::plugin_sdk_crypto)
 ```
 
-Include `<yaddnsc/sdk/signing.hpp>` and use `yaddnsc::sdk::signing` (`Signing` remains a source compatibility alias). The crypto target carries the SDK include directory, C++23 and `OpenSSL::Crypto`, and emits no library. Crypto-only consumers do not need Glaze. Request `plugin_sdk` as well when using `driver.hpp`. Consumers compile signing with their own toolchain and standard library ABI; OpenSSL 3.0+ remains a compile/link dependency. Signing algorithms and the existing empty-result failure behavior are unchanged in this migration.
+Include `<yaddnsc/sdk/signing.hpp>` and use `yaddnsc::sdk::signing`. The crypto target carries the SDK include directory, C++23 and `OpenSSL::Crypto`, and emits no library. Crypto-only consumers do not need Glaze. Request `plugin_sdk` as well when using `driver.hpp`. Consumers compile signing with their own toolchain and standard library ABI; OpenSSL 3.0+ remains a compile/link dependency. Signing algorithms and the existing empty-result failure behavior are unchanged in this migration.
 
-XML types live in `yaddnsc::sdk::xml`; the `xml_raii` alias remains available. `OPTIONAL_COMPONENTS plugin_sdk_xml plugin_sdk_crypto` leaves the package usable when their dependencies are missing, marking just those components unavailable. Requesting them with `COMPONENTS` makes them required. `driver.hpp` remains the combined C++ HTTP/logging/JSON entry point; splitting it further is deferred until a non-JSON C++ consumer needs it.
+XML types live in `yaddnsc::sdk::xml`. `OPTIONAL_COMPONENTS plugin_sdk_xml plugin_sdk_crypto` leaves the package usable when their dependencies are missing, marking just those components unavailable. Requesting them with `COMPONENTS` makes them required. `driver.hpp` remains the combined C++ HTTP/logging/JSON entry point; splitting it further is deferred until a non-JSON C++ consumer needs it.
 
 When developing inside the yaddnsc source tree (for example for a driver that will be bundled), link the in-tree target instead and rebuild the project:
 

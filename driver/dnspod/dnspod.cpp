@@ -8,16 +8,16 @@
 #include <unordered_map>
 #include <utility>  // IWYU pragma: keep — ERROR_CODES' braced entries construct std::pair; clangd sees no spelled use
 #include <vector>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::vector member complete; clangd sees no spelled use
-#include <yaddnsc/sdk/log.hpp>
-#include <yaddnsc/sdk/run_update.hpp>
-#include <yaddnsc/sdk/upstream_failure.hpp>
 
 #include <yaddnsc/sdk/async_driver.hpp>
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/sdk/driver_common.hpp>
 #include <yaddnsc/sdk/form_encode.hpp>
 #include <yaddnsc/sdk/format.hpp>
+#include <yaddnsc/sdk/log.hpp>
 #include <yaddnsc/sdk/redact.hpp>
+#include <yaddnsc/sdk/run_update.hpp>
+#include <yaddnsc/sdk/upstream_failure.hpp>
 
 #include "config.hpp"
 #include "response.hpp"
@@ -70,7 +70,7 @@ const std::unordered_map<std::string_view, std::string_view> ERROR_CODES = {
 }  // namespace
 
 YADDNSC_DEFINE_ASYNC_DRIVER(DnsPodDriver, "dnspod", "Updates DNS records via the DNSPod API", "Kotarou", "2.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+                            YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 DnsPodParams DnsPodDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<DnsPodParams>(json);
@@ -135,8 +135,7 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
     }
 
     if (!resp) {
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse DNSPod API response");
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, "Failed to parse DNSPod API response"));
+        return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse DNSPod API response");
     }
 
     if (!resp->status.has_value()) {
@@ -147,11 +146,9 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
 
     auto& status = resp->status.value();
     auto description = describe_error_code(status.code);
-    const auto text =
-        fmt::format("DNSPod API error code {} with message {}: {}", status.code, status.message, description);
-    YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-
-    return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+    return yaddnsc::sdk::reject_with_error(
+        services, response,
+        fmt::format("DNSPod API error code {} with message {}: {}", status.code, status.message, description));
 }
 
 std::string_view DnsPodDriver::describe_error_code(std::string_view code) {

@@ -8,11 +8,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <concepts>
@@ -198,64 +201,6 @@ std::string trim_copy(T&& str) {
     return std::string(trim(std::string_view(std::forward<T>(str))));
 }
 
-// ── Replace (pair list) ───────────────────────────────────────────────────────
-
-/// Replace occurrences of multiple target strings in place.
-/// Each target is replaced only once (the first match) per entry in the list.
-/// @tparam R  A PairViewable range (range of {target, replacement} pairs).
-/// @param str          The string to modify in place.
-/// @param replace_list List of {target, replacement} pairs to apply sequentially.
-template<detail::PairViewable R>
-void replace(std::string& str, const R& replace_list) {
-    for (const auto& [target, new_content] : replace_list) {
-        const std::string_view ts(target);
-        const std::string_view rs(new_content);
-        if (ts.empty())
-            continue;
-
-        const auto pos = str.find(ts);
-        if (pos == std::string::npos)
-            continue;
-
-        // Equal length: in-place overwrite, no shifting
-        if (ts.size() == rs.size()) {
-            // Avoid aliasing issues when rs points inside str
-            if (rs.data() >= str.data() && rs.data() < str.data() + str.size()) {
-                std::string repl(rs);
-                auto p = pos;
-                do {
-                    std::copy_n(repl.data(), rs.size(), str.data() + p);
-                    p = str.find(ts, p + rs.size());
-                } while (p != std::string::npos);
-            } else {
-                auto p = pos;
-                do {
-                    std::copy_n(rs.data(), rs.size(), str.data() + p);
-                    p = str.find(ts, p + rs.size());
-                } while (p != std::string::npos);
-            }
-        } else {
-            auto p = pos;
-            do {
-                str.replace(p, ts.length(), rs);
-                p = str.find(ts, p + rs.length());
-            } while (p != std::string::npos);
-        }
-    }
-}
-
-/// Return a copy of the string with the first occurrence of each target replaced.
-/// @tparam R  A PairViewable range.
-/// @param str          The input string to transform.
-/// @param replace_list List of {target, replacement} pairs to apply sequentially.
-/// @return             A new string with replacements applied.
-template<detail::PairViewable R>
-std::string replace_copy(std::string_view str, const R& replace_list) {
-    auto s = std::string(str);
-    replace(s, replace_list);
-    return s;
-}
-
 // ── Replace (single target/replacement) ───────────────────────────────────────
 
 /// Replace all occurrences of `target` with `replacement` in place.
@@ -295,9 +240,12 @@ void replace_all(std::string& str, S&& target, T&& replacement) {
     }
 
     // Unequal-length: build new string, single allocation
-    std::string result;
-    size_t last = 0;
     auto pos = str.find(ts);
+    if (pos == std::string::npos)
+        return;
+    std::string result;
+    result.reserve(str.size());
+    size_t last = 0;
     while (pos != std::string::npos) {
         result.append(str, last, pos - last);
         result.append(rs);
@@ -306,6 +254,32 @@ void replace_all(std::string& str, S&& target, T&& replacement) {
     }
     result.append(str, last);
     str.swap(result);
+}
+
+// ── Replace (pair list) ───────────────────────────────────────────────────────
+
+/// Replace all occurrences of multiple target strings in place, applying each
+/// `{target, replacement}` pair sequentially.
+/// @tparam R  A PairViewable range (range of {target, replacement} pairs).
+/// @param str          The string to modify in place.
+/// @param replace_list List of {target, replacement} pairs to apply sequentially.
+template<detail::PairViewable R>
+void replace(std::string& str, const R& replace_list) {
+    for (const auto& [target, new_content] : replace_list) {
+        replace_all(str, target, new_content);
+    }
+}
+
+/// Return a copy of the string with all occurrences of each target replaced sequentially.
+/// @tparam R  A PairViewable range.
+/// @param str          The input string to transform.
+/// @param replace_list List of {target, replacement} pairs to apply sequentially.
+/// @return             A new string with replacements applied.
+template<detail::PairViewable R>
+std::string replace_copy(std::string_view str, const R& replace_list) {
+    auto s = std::string(str);
+    replace(s, replace_list);
+    return s;
 }
 
 /// Replace the first occurrence of `target` with `replacement` in place.
@@ -347,7 +321,7 @@ std::string replace_all_copy(std::string_view str, S&& target, T&& replacement) 
 // ── Split / Join ──────────────────────────────────────────────────────────────
 
 /// Splits a string-like value by `delim`. Empty parts are skipped.
-/// Delimiter must not be empty; asserts in debug builds.
+/// Delimiter must not be empty; throws `std::invalid_argument` if empty.
 /// @tparam T     A StringViewable type.
 /// @param str    The string to split.
 /// @param delim  The delimiter string (default: single space).

@@ -9,15 +9,15 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <yaddnsc/sdk/log.hpp>
-#include <yaddnsc/sdk/run_update.hpp>
-#include <yaddnsc/sdk/upstream_failure.hpp>
 
 #include <yaddnsc/sdk/async_driver.hpp>
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/sdk/driver_common.hpp>
 #include <yaddnsc/sdk/format.hpp>
+#include <yaddnsc/sdk/log.hpp>
+#include <yaddnsc/sdk/run_update.hpp>
 #include <yaddnsc/sdk/signing.hpp>
+#include <yaddnsc/sdk/upstream_failure.hpp>
 #include <yaddnsc/sdk/url_encode.hpp>
 
 #include "config.hpp"
@@ -103,10 +103,11 @@ using ParamList = std::vector<std::pair<std::string, std::string>>;
 
     // HMAC-SHA1 with key = secret + "&".
     auto key_str = fmt::format("{}&", secret_access_key);
-    auto hmac_result = Signing::hmac_sha1(Signing::as_bytes(key_str), Signing::as_bytes(string_to_sign));
+    auto hmac_result = yaddnsc::sdk::signing::hmac_sha1(yaddnsc::sdk::signing::as_bytes(key_str),
+                                                        yaddnsc::sdk::signing::as_bytes(string_to_sign));
 
     // Base64 encode and return.
-    return Signing::base64_encode(hmac_result);
+    return yaddnsc::sdk::signing::base64_encode(hmac_result);
 }
 
 }  // anonymous namespace
@@ -193,9 +194,7 @@ Result AlibabaCloudDriver::check_response(const AsyncHttpResponse& response, con
         }
 
         // If we can't parse the expected success response, try error format.
-        YADDNSC_ASYNC_SDK_LOG_ERROR(services, "Failed to parse Alibaba Cloud API response");
-        return std::unexpected(
-            yaddnsc::sdk::upstream_rejection(response, "Failed to parse Alibaba Cloud API response"));
+        return yaddnsc::sdk::reject_with_error(services, response, "Failed to parse Alibaba Cloud API response");
     }
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
@@ -206,9 +205,8 @@ Result AlibabaCloudDriver::check_response(const AsyncHttpResponse& response, con
     // Error responses include JSON with Code and Message.
     if (!response.body.empty()) {
         if (auto result = parse_response<AlibabaErrorResponse>(response.body)) {
-            const auto text = fmt::format("Alibaba Cloud API error {}: {}", result->code, result->message);
-            YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-            return std::unexpected(yaddnsc::sdk::upstream_rejection(response, text));
+            return yaddnsc::sdk::reject_with_error(
+                services, response, fmt::format("Alibaba Cloud API error {}: {}", result->code, result->message));
         }
     }
 

@@ -35,7 +35,7 @@ constexpr std::string_view REJECTION_SUBJECT = "Linode API request";
 }  // namespace
 
 YADDNSC_DEFINE_ASYNC_DRIVER(LinodeDriver, "linode", "Updates DNS records via the Linode API", "Kotarou", "1.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+                            YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 LinodeParams LinodeDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<LinodeParams>(json);
@@ -80,18 +80,15 @@ Result LinodeDriver::check_response(const AsyncHttpResponse& response, const Asy
 
     // Error responses include a JSON body with error details.
     if (auto result = parse_response<LinodeErrorResponse>(response.body); result && !result->errors.empty()) {
-        std::string detail;
+        std::vector<std::string> errors;
+        errors.reserve(result->errors.size());
         for (const auto& err : result->errors) {
-            const auto text = err.field.empty()
-                                  ? fmt::format("Linode API error: {}", err.reason)
-                                  : fmt::format("Linode API error in field {}: {}", err.field, err.reason);
-            YADDNSC_ASYNC_SDK_LOG_ERROR(services, "{}", text);
-            if (!detail.empty()) {
-                detail += "; ";
-            }
-            detail += text;
+            errors.push_back(err.field.empty()
+                                 ? fmt::format("Linode API error: {}", err.reason)
+                                 : fmt::format("Linode API error in field {}: {}", err.field, err.reason));
         }
-        return std::unexpected(yaddnsc::sdk::upstream_rejection(response, detail));
+        return yaddnsc::sdk::reject_with_errors(services, response, errors,
+                                                yaddnsc::sdk::rejection_message(REJECTION_SUBJECT, response));
     }
 
     return std::unexpected(yaddnsc::sdk::status_rejection(services, response, REJECTION_SUBJECT));

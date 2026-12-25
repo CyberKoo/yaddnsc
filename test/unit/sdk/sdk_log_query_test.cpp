@@ -116,12 +116,12 @@ public:
             error.status = YADDNSC_STATUS_RATE_LIMITED;
             error.message = {"transport detail", 16};
             error.retry_after_seconds = 23;
-            awaitable.set_error(error.status, error);
+            yaddnsc::sdk::detail::AsyncSdkAccess::set_error(awaitable, error.status, error);
         } else {
             yaddnsc_http_response response{};
             response.struct_size = static_cast<uint32_t>(sizeof(response));
             response.status_code = 403;
-            awaitable.set_response(response);
+            yaddnsc::sdk::detail::AsyncSdkAccess::set_response(awaitable, response);
         }
         return false;
     }
@@ -177,14 +177,15 @@ TEST_F(SdkLogQueryTest, AsyncRunUpdatePreservesFailuresAndHonoursTheQuery) {
         table.log = &QueryHost::log_entry;
         table.log_enabled = &QueryHost::query_entry;
         ImmediateExchangeHost exchange_host;
-        yaddnsc::sdk::AsyncUpdateContext context{{}, {&table, &exchange_host}};
+        yaddnsc::sdk::AsyncUpdateContext context{
+            {}, yaddnsc::sdk::detail::AsyncSdkAccess::make_services(&table, &exchange_host)};
         const auto check = [](const auto&, yaddnsc::sdk::AsyncServices&&) { return false; };
 
         const auto location = std::source_location::current();
-        auto task = AsyncRunUpdateProbe::run_update(context, "test", {}, check, location);
-        task.resume();
+        auto task = AsyncRunUpdateProbe::run_update(context, std::string("temporary-driver-name"), {}, check, location);
+        yaddnsc::sdk::detail::AsyncSdkAccess::resume(task);
         ASSERT_TRUE(task.done());
-        auto result = task.take_result();
+        auto result = yaddnsc::sdk::detail::AsyncSdkAccess::take_result(task);
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().status, YADDNSC_STATUS_AUTHENTICATION_FAILED);
         EXPECT_EQ(host.query_calls, 2);
@@ -200,9 +201,9 @@ TEST_F(SdkLogQueryTest, AsyncRunUpdatePreservesFailuresAndHonoursTheQuery) {
             context, "test", {}, [](const auto&, yaddnsc::sdk::AsyncServices&&) -> yaddnsc::sdk::Result {
                 return std::unexpected(yaddnsc::sdk::Error{YADDNSC_STATUS_INVALID_RESPONSE, "provider detail", 17});
             });
-        detailed.resume();
+        yaddnsc::sdk::detail::AsyncSdkAccess::resume(detailed);
         ASSERT_TRUE(detailed.done());
-        result = detailed.take_result();
+        result = yaddnsc::sdk::detail::AsyncSdkAccess::take_result(detailed);
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().status, YADDNSC_STATUS_INVALID_RESPONSE);
         EXPECT_EQ(result.error().message, "provider detail");
@@ -214,9 +215,9 @@ TEST_F(SdkLogQueryTest, AsyncRunUpdatePreservesFailuresAndHonoursTheQuery) {
             ++checker_calls;
             return true;
         });
-        failed.resume();
+        yaddnsc::sdk::detail::AsyncSdkAccess::resume(failed);
         ASSERT_TRUE(failed.done());
-        result = failed.take_result();
+        result = yaddnsc::sdk::detail::AsyncSdkAccess::take_result(failed);
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().status, YADDNSC_STATUS_RATE_LIMITED);
         EXPECT_EQ(result.error().message, "transport detail");

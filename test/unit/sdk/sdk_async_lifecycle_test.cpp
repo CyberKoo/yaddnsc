@@ -195,10 +195,10 @@ TEST(SdkAsyncResponseOwnership, TemporaryAwaitableAndInputDieBeforeResultIsUsed)
         sdk::AsyncExchangeResult result;
         {
             FakeExchangeHost host;
-            const sdk::AsyncServices services(nullptr, &host);
+            const auto services = sdk::detail::AsyncSdkAccess::make_services(nullptr, &host);
             sdk::AsyncUpdateContext context(sdk::UpdateRequest{}, services);
             auto task = exchange_temporary(context);
-            task.resume();
+            sdk::detail::AsyncSdkAccess::resume(task);
             ASSERT_FALSE(task.done());
             ASSERT_NE(host.pending, nullptr);
             {
@@ -220,7 +220,7 @@ TEST(SdkAsyncResponseOwnership, TemporaryAwaitableAndInputDieBeforeResultIsUsed)
                 response.headers = headers.data();
                 response.header_count = headers.size();
                 response.body = {reinterpret_cast<const uint8_t*>(input.data()), input.size()};
-                host.pending->set_response(response);
+                sdk::detail::AsyncSdkAccess::set_response(*host.pending, response);
                 input.assign(input.size(), '?');
                 name.assign(name.size(), '?');
                 first.assign(first.size(), '?');
@@ -230,7 +230,7 @@ TEST(SdkAsyncResponseOwnership, TemporaryAwaitableAndInputDieBeforeResultIsUsed)
             // Both the ABI payload and its strings are gone before business resume.
             host.continuation.resume();
             ASSERT_TRUE(task.done());
-            result = task.take_result();
+            result = sdk::detail::AsyncSdkAccess::take_result(task);
         }
         ASSERT_TRUE(result.has_value());
         expect_owned_response(*result, body + '!');
@@ -258,10 +258,10 @@ TEST(SdkAsyncResponseOwnership, EmptyAbiResponseAndErrorOutliveTheirSources) {
     FakeExchangeHost host;
     sdk::AsyncExchangeResult result;
     {
-        sdk::ExchangeAwaitable awaitable(host, sdk::HttpRequest{});
+        auto awaitable = sdk::detail::AsyncSdkAccess::make_awaitable(host, sdk::HttpRequest{});
         yaddnsc_http_response response{};
         response.status_code = 204;
-        awaitable.set_response(response);
+        sdk::detail::AsyncSdkAccess::set_response(awaitable, response);
         result = awaitable.await_resume();
     }
     ASSERT_TRUE(result.has_value());
@@ -269,12 +269,12 @@ TEST(SdkAsyncResponseOwnership, EmptyAbiResponseAndErrorOutliveTheirSources) {
     EXPECT_TRUE(result->body.empty());
     EXPECT_TRUE(result->headers.empty());
     {
-        sdk::ExchangeAwaitable awaitable(host, sdk::HttpRequest{});
+        auto awaitable = sdk::detail::AsyncSdkAccess::make_awaitable(host, sdk::HttpRequest{});
         std::string message = "temporary transport failure";
         auto error = make_error();
         error.message = {message.data(), message.size()};
         error.retry_after_seconds = 7;
-        awaitable.set_error(YADDNSC_STATUS_NETWORK_ERROR, error);
+        sdk::detail::AsyncSdkAccess::set_error(awaitable, YADDNSC_STATUS_NETWORK_ERROR, error);
         result = awaitable.await_resume();
     }
     ASSERT_FALSE(result.has_value());

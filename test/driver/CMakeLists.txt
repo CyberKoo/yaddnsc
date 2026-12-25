@@ -2,7 +2,7 @@
 # Driver-specific unit tests
 #
 # These tests compile the driver source files directly (no dlopen) and drive
-# them through their C entry points with FakeHostServices (abi_test_harness.h).
+# them through their C entry points with FakeHostServices (abi_test_harness.hpp).
 # Every bundled driver gets a test; the list comes from cmake/Drivers.cmake.
 # ==============================================================================
 
@@ -16,7 +16,7 @@ include(Drivers)
 # Creates test_driver_<name> compiling <driver_name>_driver_test.cpp plus the
 # named driver's <driver_name>.cpp, linked against the SDK (no CoreLogger, no
 # host-internal sources). The test drives the driver through its C entry
-# points with FakeHostServices (abi_test_harness.h).
+# points with FakeHostServices (abi_test_harness.hpp).
 # ---------------------------------------------------------------------------
 function(add_abi_driver_test name driver_name)
     set(driver_dir ${PROJECT_SOURCE_DIR}/driver/${driver_name})

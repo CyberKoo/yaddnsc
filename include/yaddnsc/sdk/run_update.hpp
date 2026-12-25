@@ -167,6 +167,49 @@ template<typename Services, typename Response>
     return upstream_rejection(response, rejection_message(subject, response));
 }
 
+/// Log a provider error message at ERROR level and return a classified
+/// rejection Result.
+template<typename Services, typename Response>
+[[nodiscard]] inline Result reject_with_error(const Services& services, const Response& response, std::string message,
+                                              std::source_location location = std::source_location::current()) {
+    detail::log_lazy([&] { return YADDNSC_LOG_ERROR; }, [&] { return services; },
+                     [&](const auto* target, yaddnsc_log_level level) {
+                         detail::log_message(target, level, location.file_name(), static_cast<int32_t>(location.line()),
+                                             location.function_name(), "{}", message);
+                     });
+    return std::unexpected(upstream_rejection(response, std::move(message)));
+}
+
+/// Log each formatted error message at ERROR level, join them with "; ", and
+/// return a classified rejection Result. When @p messages is empty, uses
+/// @p fallback_message (logged at ERROR level only if @p log_fallback is true).
+template<typename Services, typename Response, typename Messages>
+[[nodiscard]] inline Result reject_with_errors(const Services& services, const Response& response,
+                                               const Messages& messages, std::string fallback_message,
+                                               bool log_fallback = false,
+                                               std::source_location location = std::source_location::current()) {
+    std::string detail;
+    for (const auto& message : messages) {
+        detail::log_lazy([&] { return YADDNSC_LOG_ERROR; }, [&] { return services; },
+                         [&](const auto* target, yaddnsc_log_level level) {
+                             detail::log_message(target, level, location.file_name(),
+                                                 static_cast<int32_t>(location.line()), location.function_name(), "{}",
+                                                 message);
+                         });
+        if (!detail.empty()) {
+            detail += "; ";
+        }
+        detail += message;
+    }
+    if (detail.empty()) {
+        if (log_fallback) {
+            return reject_with_error(services, response, std::move(fallback_message), location);
+        }
+        detail = std::move(fallback_message);
+    }
+    return std::unexpected(upstream_rejection(response, std::move(detail)));
+}
+
 }  // namespace yaddnsc::sdk
 
 #endif  // YADDNSC_SDK_RUN_UPDATE_HPP
