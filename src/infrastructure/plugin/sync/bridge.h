@@ -156,8 +156,11 @@ namespace detail {
 /// Bridge object, because it copies nothing from the (borrowed) Bridge after
 /// spawn.
 struct BridgeState {
+    using SteadyNowFn = std::chrono::steady_clock::time_point (*)() noexcept;
+
     http::Options options;
     std::chrono::milliseconds wait_budget{0};
+    SteadyNowFn steady_now = &std::chrono::steady_clock::now;
 };
 
 /// Loop side: perform the exchange and fulfil the promise on every path.

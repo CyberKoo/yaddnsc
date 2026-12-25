@@ -100,12 +100,13 @@ coro::Task<void> serve_exchange(std::shared_ptr<const BridgeState> state, std::s
         // Only durations cross clock domains. Sample loop time first so the
         // translation cannot extend the worker's real-time budget.
         const auto loop_now = co_await coro::current_time();
-        const auto remaining = fulfil.call->worker_deadline_ - std::chrono::steady_clock::now();
-        if (remaining <= std::chrono::steady_clock::duration::zero()) {
+        const auto steady_now = state->steady_now();
+        if (fulfil.call->worker_deadline_ <= steady_now) {
             fulfil.set(
                 std::unexpected(BridgeError{YADDNSC_STATUS_NETWORK_ERROR, "the API server did not respond in time"}));
             co_return;
         }
+        const auto remaining = fulfil.call->worker_deadline_ - steady_now;
         const auto loop_deadline = loop_now + remaining;
         // The exchange runs in the call's own cancel scope, published as
         // live_scope_: a workflow abandon (Bridge::cancel) cancels the in-flight
