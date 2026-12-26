@@ -19,10 +19,12 @@
 
 #include "coro/cancelled.h"
 #include "coro/checkpoint.hpp"
-#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/quic/error_classifier.h"
 #include "infrastructure/network/tls/detail/ssl_util.h"
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/tls/openssl_error.hpp"
+#endif
 
 #include "connection.h"
 
@@ -60,11 +62,15 @@ std::expected<detail::SslPtr, QuicStreamError> OpenSslQuicConnection::open_strea
     if (!stream_limited) {
         fail_connection();
     }
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
     if (logging::level_enabled(spdlog::level::trace)) {
         SPDLOG_TRACE("QUIC SSL_new_stream failed: {}", detail::ssl_errors());
     } else {
         ERR_clear_error();
     }
+#else
+    ERR_clear_error();
+#endif
     if (stream_limited) {
         return std::unexpected(QuicStreamError::stream_limit());
     }
@@ -79,6 +85,7 @@ QuicStreamError OpenSslQuicConnection::handle_write_failure(ssl_st* stream) {
     } else if (classified.send_side_open) {
         quic::reset_stream_send_side(stream, app_errors_.stream_cancel);
     }
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
     if (logging::level_enabled(spdlog::level::trace)) {
         if (err.code() == QuicStreamErrorCode::STREAM_RESET && err.app_error_code()) {
             SPDLOG_TRACE("QUIC stream write aborted by peer with error code 0x{:x}: {}", *err.app_error_code(),
@@ -89,6 +96,9 @@ QuicStreamError OpenSslQuicConnection::handle_write_failure(ssl_st* stream) {
     } else {
         ERR_clear_error();
     }
+#else
+    ERR_clear_error();
+#endif
     return err;
 }
 
@@ -184,6 +194,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> OpenSslQui
                 if (err.code() == QuicStreamErrorCode::CONNECTION_FAILED) {
                     fail_connection();
                 }
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
                 if (logging::level_enabled(spdlog::level::trace)) {
                     if (err.code() == QuicStreamErrorCode::STREAM_RESET && err.app_error_code()) {
                         SPDLOG_TRACE("QUIC stream reset by peer with error code 0x{:x}: {}", *err.app_error_code(),
@@ -194,6 +205,9 @@ coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> OpenSslQui
                 } else {
                     ERR_clear_error();
                 }
+#else
+                ERR_clear_error();
+#endif
                 co_return std::unexpected(err);
             }
         }

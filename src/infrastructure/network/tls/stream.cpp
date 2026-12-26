@@ -200,10 +200,16 @@ coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall&& ssl_call,
                     } else {
                         ERR_clear_error();
                     }
-                } else if (logging::level_enabled(spdlog::level::trace)) {
-                    SPDLOG_TRACE("TLS {} failed: {}", op_name, detail::ssl_errors());
                 } else {
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
+                    if (logging::level_enabled(spdlog::level::trace)) {
+                        SPDLOG_TRACE("TLS {} failed: {}", op_name, detail::ssl_errors());
+                    } else {
+                        ERR_clear_error();
+                    }
+#else
                     ERR_clear_error();
+#endif
                 }
                 co_return std::unexpected(failure_error);
         }

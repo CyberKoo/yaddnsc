@@ -102,9 +102,15 @@ struct KindResult {
 }
 
 /// One server attempt is the translation boundary; the scheduler handles errors.
+///
+/// Plain fields instead of `std::expected`: GCC 16 on aarch64 at -O3 mis-reads
+/// a moved `expected<vector<InetAddress>, DnsErrorInfo>` inside the
+/// `run_bounded_race` coroutine frame as maybe-uninitialized. Successful
+/// attempts always carry non-empty `addresses` (empty answers become NODATA).
 struct ServerResult {
-    std::size_t index;
-    std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> outcome;
+    std::size_t index = 0;
+    std::vector<domain::InetAddress> addresses;
+    domain::DnsErrorInfo error;
 };
 
 [[nodiscard]] coro::Task<ServerResult> query_server(std::string host, domain::RecordKind kind, domain::DnsServer server,
@@ -119,24 +125,31 @@ struct ServerResult {
         const std::string_view defect =
             address ? "must use a nonzero port" : "must be an IP literal with a nonzero port";
         SPDLOG_WARN(R"(Skipping bootstrap DNS server "{}": {})", redacted, defect);
-        co_return ServerResult{
-            index, std::unexpected(domain::DnsErrorInfo{
-                       domain::DnsError::CONFIG, fmt::format(R"(Bootstrap DNS server "{}" {})", redacted, defect)})};
+        co_return ServerResult{index,
+                               {},
+                               domain::DnsErrorInfo{domain::DnsError::CONFIG,
+                                                    fmt::format(R"(Bootstrap DNS server "{}" {})", redacted, defect)}};
     }
     auto query = build_query(host, Util::type_to_record_type(kind));
     if (!query) {
-        co_return ServerResult{index, std::unexpected(std::move(query.error()))};
+        co_return ServerResult{index, {}, std::move(query.error())};
     }
     auto response = co_await detail::query_classic(*address, server.port, *query, policy);
     if (!response) {
-        co_return ServerResult{index, std::unexpected(std::move(response.error()))};
+        co_return ServerResult{index, {}, std::move(response.error())};
     }
     auto addresses = extract_addresses(*response, host, kind);
-    if (addresses && addresses->empty()) {
-        addresses = std::unexpected(domain::DnsErrorInfo{
-            domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)});
+    if (!addresses) {
+        co_return ServerResult{index, {}, std::move(addresses.error())};
     }
-    co_return ServerResult{index, std::move(addresses)};
+    if (addresses->empty()) {
+        co_return ServerResult{
+            index,
+            {},
+            domain::DnsErrorInfo{domain::DnsError::NODATA,
+                                 fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)}};
+    }
+    co_return ServerResult{index, std::move(*addresses), {}};
 }
 
 /// Use the same failure precedence as the dispatcher; positives are handled first.
@@ -157,11 +170,11 @@ struct ServerResult {
             return query_server(host, kind, servers[index], index, policy);
         },
         [&result, &has_failure, &servers, &host](ServerResult attempt) -> bool {
-            if (attempt.outcome) {
-                result.addresses = std::move(*attempt.outcome);
+            if (!attempt.addresses.empty()) {
+                result.addresses = std::move(attempt.addresses);
                 return true;
             }
-            auto error = std::move(attempt.outcome.error());
+            auto error = std::move(attempt.error);
             const auto& server = servers[attempt.index];
             if (logging::level_enabled(spdlog::level::debug)) {
                 SPDLOG_DEBUG(R"(Bootstrap DNS lookup for "{}" via {}:{} failed: {})", host,

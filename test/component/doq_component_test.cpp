@@ -586,8 +586,9 @@ TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
     auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
     ASSERT_TRUE(quic_ctx.has_value());
 
+    const auto connect_budget = std::chrono::milliseconds{100};
     dns::DoqEndpointOptions options;
-    options.policy.connect_budget = std::chrono::milliseconds{100};
+    options.policy.connect_budget = connect_budget;
     options.policy.attempt_budget = std::chrono::milliseconds{300};
     options.quic_context = *quic_ctx;
     options.resolve = loopback_resolver();
@@ -598,7 +599,7 @@ TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
     const auto result = coro::run(loop, resolver.query("timeout.example", domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::RETRY);
-    EXPECT_EQ(clock.now(), coro::TimePoint{options.policy.connect_budget});
+    EXPECT_EQ(clock.now(), coro::TimePoint{connect_budget});
 }
 
 TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {
