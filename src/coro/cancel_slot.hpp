@@ -16,8 +16,8 @@
 #include <concepts>
 
 #include "coro/cancel_scope.h"
-#include "coro/scope.hpp"
-#include "coro/scope_outcome.hpp"
+#include "coro/detail/scope_runner.hpp"
+#include "coro/scope_outcome.hpp"  // IWYU pragma: export
 #include "coro/task.hpp"
 
 namespace coro {
@@ -104,52 +104,40 @@ public:
     template<typename Fn>
         requires std::invocable<Fn&, CancelScope&>
     [[nodiscard]] auto run(Fn fn) -> Task<ScopeOutcome<typename std::invoke_result_t<Fn&, CancelScope&>::ValueType>> {
-        using Result = typename std::invoke_result_t<Fn&, CancelScope&>::ValueType;
-
-        struct Runner {
-            CancelSlot* slot;
-            Fn body;
-
-            static Task<Result> exec(CancelSlot* slot, CancelScope& scope, Fn body) {
-                const Bind binding{*slot, scope};
-                if constexpr (std::is_void_v<Result>) {
-                    co_await body(scope);
-                } else {
-                    co_return co_await body(scope);
-                }
-            }
-
-            Task<Result> operator()(CancelScope& scope) { return exec(slot, scope, std::move(body)); }
-        };
-
-        co_return co_await with_cancel_scope(Runner{this, std::move(fn)});
+        return detail::run_scoped(std::move(fn), make_scope_spec());
     }
 
     /// Run a task inside a child scope bound to this slot.
     /// Checks for latched cancellation before awaiting `task`.
     template<typename T>
     [[nodiscard]] Task<ScopeOutcome<T>> run(Task<T> task) {
-        struct Runner {
-            CancelSlot* slot;
-            Task<T> body;
-
-            static Task<T> exec(CancelSlot* slot, CancelScope& scope, Task<T> body) {
-                const Bind binding{*slot, scope};
+        return detail::run_scoped(
+            [task = std::move(task)](CancelScope& scope) mutable -> Task<T> {
                 scope.throw_if_cancelled();
-                if constexpr (std::is_void_v<T>) {
-                    co_await std::move(body);
-                } else {
-                    co_return co_await std::move(body);
-                }
-            }
-
-            Task<T> operator()(CancelScope& scope) { return exec(slot, scope, std::move(body)); }
-        };
-
-        co_return co_await with_cancel_scope(Runner{this, std::move(task)});
+                return std::move(task);
+            },
+            make_scope_spec());
     }
 
 private:
+    static void bind_scope(void* context, CancelScope& scope) noexcept {
+        auto& slot = *static_cast<CancelSlot*>(context);
+        slot.scope_ = &scope;
+        if (slot.cancelled()) {
+            scope.cancel();
+        }
+    }
+
+    static void unbind_scope(void* context) noexcept { static_cast<CancelSlot*>(context)->scope_ = nullptr; }
+
+    [[nodiscard]] detail::ScopeSpec make_scope_spec() noexcept {
+        return detail::ScopeSpec{
+            .bind_context = this,
+            .on_enter = &bind_scope,
+            .on_exit = &unbind_scope,
+        };
+    }
+
     std::atomic<bool> cancelled_{false};
     CancelScope* scope_{nullptr};
 };

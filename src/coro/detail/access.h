@@ -3,8 +3,10 @@
 #define YADDNSC_CORO_DETAIL_ACCESS_H
 
 #include <cassert>
+#include <exception>
 
 #include "coro/cancel_scope.h"
+#include "coro/cancelled.h"
 #include "coro/detail/execution_record.hpp"
 #include "coro/detail/fd_entry.h"
 #include "coro/detail/inbox_node.h"
@@ -71,6 +73,26 @@ struct ScopeAccess {
         static_cast<CancelScope*>(context)->cancel(CancelCause::TIMEOUT);
     }
 };
+
+/// Finalize a scope's exit: rethrow defects and unabsorbed cancellations;
+/// return true when `scope` absorbed its own cancellation (or timeout only
+/// when `absorb_timeout_only` is set).
+[[nodiscard]] inline bool finalize_scope_exit(const CancelScope& scope, const std::exception_ptr& error,
+                                              const bool absorb_timeout_only = false) {
+    try {
+        if (error != nullptr) {
+            std::rethrow_exception(error);
+        }
+        scope.throw_if_cancelled();
+        return false;
+    } catch (const Cancelled& cancellation) {
+        const bool absorbed = ScopeAccess::absorbs(scope, cancellation) && (!absorb_timeout_only || scope.timed_out());
+        if (!absorbed) {
+            ScopeAccess::rethrow_unabsorbed(scope, cancellation);
+        }
+        return true;
+    }
+}
 
 /// Resumes a parked frame through the loop's ready queue.
 inline void wake(PromiseBase& frame) noexcept {

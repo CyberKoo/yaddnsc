@@ -18,7 +18,6 @@
 #include <spdlog/spdlog.h>
 
 #include "coro/bounded_race.hpp"
-#include "coro/cancel_scope.h"
 #include "coro/nursery.hpp"
 #include "coro/scope.hpp"
 #include "coro/with_nursery.hpp"
@@ -248,36 +247,34 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
     }
 
     // Once one family succeeds, collect the other within the policy window. A silent
-    // family must not discard an address we can already connect to. The local
-    // scope cancels and joins unfinished children; ancestor cancellation propagates.
+    // family must not discard an address we can already connect to. The nursery
+    // cancels and joins unfinished children; ancestor cancellation propagates.
     KindResult ipv4{host, domain::RecordKind::A};
     KindResult ipv6{host, domain::RecordKind::AAAA};
-    co_await coro::with_cancel_scope([&](coro::CancelScope& collection) -> coro::Task<void> {
-        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-            group.spawn(resolve_kind(host, domain::RecordKind::A, servers, policy));
-            group.spawn(resolve_kind(host, domain::RecordKind::AAAA, servers, policy));
-            const auto collect = [&](KindResult result) {
-                const bool usable = !result.addresses.empty();
-                (result.kind == domain::RecordKind::A ? ipv4 : ipv6) = std::move(result);
-                return usable;
-            };
-            auto first = co_await group.next<KindResult>();
-            if (!first)
-                co_return;
-            const bool usable = collect(std::move(first->value()));
-            if (!usable) {
-                if (auto second = co_await group.next<KindResult>())
+    co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+        group.spawn(resolve_kind(host, domain::RecordKind::A, servers, policy));
+        group.spawn(resolve_kind(host, domain::RecordKind::AAAA, servers, policy));
+        const auto collect = [&](KindResult result) {
+            const bool usable = !result.addresses.empty();
+            (result.kind == domain::RecordKind::A ? ipv4 : ipv6) = std::move(result);
+            return usable;
+        };
+        auto first = co_await group.next<KindResult>();
+        if (!first)
+            co_return;
+        const bool usable = collect(std::move(first->value()));
+        if (!usable) {
+            if (auto second = co_await group.next<KindResult>())
+                collect(std::move(second->value()));
+            co_return;
+        }
+        [[maybe_unused]] auto window =
+            co_await coro::with_timeout(policy.family_collection_window, [&]() -> coro::Task<void> {
+                if (auto second = co_await group.next<KindResult>()) {
                     collect(std::move(second->value()));
-                co_return;
-            }
-            [[maybe_unused]] auto window =
-                co_await coro::with_timeout(policy.family_collection_window, [&]() -> coro::Task<void> {
-                    if (auto second = co_await group.next<KindResult>()) {
-                        collect(std::move(second->value()));
-                    }
-                });
-            collection.cancel();
-        });
+                }
+            });
+        group.cancel();
     });
 
     std::vector<domain::InetAddress> addresses;

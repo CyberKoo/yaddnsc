@@ -11,9 +11,7 @@
 
 #include <concepts>
 
-#include "coro/cancel_scope.h"
 #include "coro/nursery.hpp"
-#include "coro/scope.hpp"
 #include "coro/task.hpp"
 #include "coro/with_nursery.hpp"
 
@@ -40,27 +38,25 @@ template<typename Result, typename LaunchFn, typename OnCompleteFn>
     }
 
     const std::size_t limit = std::min(total, max_concurrent);
-    co_await with_cancel_scope([total, limit, launch = std::move(launch),
-                                on_complete = std::move(on_complete)](CancelScope& race) mutable -> Task<void> {
-        co_await with_nursery([&](Nursery& group) -> Task<void> {
-            std::size_t next_index = 0;
-            const auto spawn_next = [&] {
-                if (next_index < total) {
-                    group.spawn(launch(next_index));
-                    ++next_index;
-                }
-            };
-            for (std::size_t i = 0; i < limit; ++i) {
-                spawn_next();
+    co_await with_nursery([total, limit, launch = std::move(launch),
+                           on_complete = std::move(on_complete)](Nursery& group) mutable -> Task<void> {
+        std::size_t next_index = 0;
+        const auto spawn_next = [&] {
+            if (next_index < total) {
+                group.spawn(launch(next_index));
+                ++next_index;
             }
-            while (auto completed = co_await group.next<Result>()) {
-                if (on_complete(std::move(completed->value()))) {
-                    race.cancel();
-                    break;
-                }
-                spawn_next();
+        };
+        for (std::size_t i = 0; i < limit; ++i) {
+            spawn_next();
+        }
+        while (auto completed = co_await group.next<Result>()) {
+            if (on_complete(std::move(completed->value()))) {
+                group.cancel();
+                break;
             }
-        });
+            spawn_next();
+        }
     });
 }
 

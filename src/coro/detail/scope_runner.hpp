@@ -38,6 +38,10 @@ struct ScopeSpec {
     TimePoint deadline{};
     /// Shielded scopes ignore ancestor cancellation (non_cancellable).
     bool shielded = false;
+    /// Optional non-throwing bind/unbind hook armed around the scope lifetime.
+    void* bind_context = nullptr;
+    void (*on_enter)(void*, CancelScope&) noexcept = nullptr;
+    void (*on_exit)(void*) noexcept = nullptr;
 };
 
 /// Runs `fn`'s body in a fresh child scope and reports how it ended.
@@ -51,15 +55,39 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
     auto& execution = co_await CurrentRecord{};
     Loop& loop = *execution.loop();
     CancelScope scope{ScopeAccess::construct_key(), execution.scope(), spec.shielded};
+
+    struct ScopeBindGuard {
+        void* context;
+        void (*on_exit)(void*) noexcept;
+
+        ScopeBindGuard(const ScopeSpec& active_spec, CancelScope& active_scope) noexcept
+            : context(active_spec.bind_context), on_exit(active_spec.on_exit) {
+            if (active_spec.on_enter != nullptr) {
+                active_spec.on_enter(context, active_scope);
+            }
+        }
+
+        ~ScopeBindGuard() noexcept {
+            if (on_exit != nullptr) {
+                on_exit(context);
+            }
+        }
+
+        ScopeBindGuard(const ScopeBindGuard&) = delete;
+        ScopeBindGuard& operator=(const ScopeBindGuard&) = delete;
+    };
+
+    const ScopeBindGuard bind_guard{spec, scope};
+
     TimerNode timer{};
-    if (spec.use_timeout || spec.use_deadline) {
+    const bool absorb_timeout_only = spec.use_timeout || spec.use_deadline;
+    if (absorb_timeout_only) {
         const TimePoint deadline = spec.use_deadline ? spec.deadline : saturated_deadline(loop.now(), spec.timeout);
         LoopAccess::add_timer(loop, timer, deadline, &ScopeAccess::timeout_action, &scope);
     }
 
     ResultBox<R> box;
     std::exception_ptr error;
-    bool cancelled = false;
     {
         try {
             Task<R> body = fn(scope);
@@ -68,13 +96,9 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
             } else {
                 box.value.emplace(co_await TaskAccess::await_in_scope(body, loop, scope));
             }
-        } catch (const Cancelled& cancellation) {
-            cancelled = true;
-            if (!ScopeAccess::absorbs(scope, cancellation) ||
-                ((spec.use_timeout || spec.use_deadline) && !scope.timed_out())) {
-                error = std::current_exception();
-            }
         } catch (...) {
+            // Capture so the timer is always removed before finalize_scope_exit
+            // rethrows defects/unabsorbed cancellation or absorbs our own.
             error = std::current_exception();
         }
     }
@@ -83,18 +107,7 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
     ScopeOutcome<R> outcome;
     outcome.timed_out = scope.timed_out();
     outcome.cancelled = scope.cancelled();
-    try {
-        if (error != nullptr) {
-            std::rethrow_exception(error);
-        }
-        scope.throw_if_cancelled();
-    } catch (const Cancelled& cancellation) {
-        if (!ScopeAccess::absorbs(scope, cancellation) ||
-            ((spec.use_timeout || spec.use_deadline) && !scope.timed_out())) {
-            ScopeAccess::rethrow_unabsorbed(scope, cancellation);
-        }
-        cancelled = true;
-    }
+    const bool cancelled = finalize_scope_exit(scope, error, absorb_timeout_only);
     if constexpr (std::is_void_v<R>) {
         outcome.completed = !cancelled;
     } else {

@@ -74,16 +74,8 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
             throw GroupError{std::move(unobserved)};
         }
     }
-    try {
-        if (body_error) {
-            std::rethrow_exception(body_error);
-        }
-        state.scope().throw_if_cancelled();
-    } catch (const Cancelled& cancellation) {
-        if (!ScopeAccess::absorbs(state.scope(), cancellation)) {
-            ScopeAccess::rethrow_unabsorbed(state.scope(), cancellation);
-        }
-    }
+    // Nursery exit absorbs its own cancel() and propagates defects or ancestor cancellation.
+    [[maybe_unused]] const bool absorbed = finalize_scope_exit(state.scope(), body_error);
 }
 
 }  // namespace coro::detail

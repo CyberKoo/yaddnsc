@@ -959,3 +959,140 @@ TEST(BoundedRace, RespectsConcurrencyCapAndStopsOnWinner) {
     EXPECT_EQ(in_flight, 0U);
     EXPECT_EQ(clock.now(), coro::TimePoint{30ms});
 }
+
+TEST(CancelSlot, CallableOverload_UnbindsOnPreLatchSyncThrowAndAncestorCancel) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    // Pre-latched callable overload receives an already-cancelled scope and absorbs it.
+    {
+        coro::CancelSlot slot;
+        slot.mark_cancelled();
+        bool observed_bound = false;
+        bool observed_cancelled = false;
+        const auto outcome = coro::run(loop, slot.run([&](coro::CancelScope& scope) -> coro::Task<int> {
+            observed_bound = slot.bound();
+            observed_cancelled = scope.cancelled();
+            scope.throw_if_cancelled();
+            co_return 42;
+        }));
+        EXPECT_TRUE(observed_bound);
+        EXPECT_TRUE(observed_cancelled);
+        EXPECT_TRUE(outcome.cancelled);
+        EXPECT_FALSE(outcome.has_value());
+        EXPECT_FALSE(slot.bound());
+    }
+
+    // Synchronous factory failure propagates and unbinds the slot.
+    {
+        coro::CancelSlot slot;
+        bool observed_bound = false;
+        auto throwing_factory = [&](coro::CancelScope&) -> coro::Task<int> {
+            observed_bound = slot.bound();
+            throw std::runtime_error("sync factory failure");
+        };
+        EXPECT_THROW(
+            { [[maybe_unused]] const auto ignored = coro::run(loop, slot.run(throwing_factory)); }, std::runtime_error);
+        EXPECT_TRUE(observed_bound);
+        EXPECT_FALSE(slot.bound());
+    }
+
+    // Ancestor cancellation propagates through CancelSlot::run and unbinds the slot.
+    {
+        coro::CancelSlot slot;
+        bool observed_bound = false;
+        bool ancestor_cancelled = false;
+        auto outer = [&]() -> coro::Task<void> {
+            const auto outer_outcome = co_await coro::with_timeout(15ms, [&]() -> coro::Task<void> {
+                try {
+                    [[maybe_unused]] const auto inner = co_await slot.run([&](coro::CancelScope&) -> coro::Task<void> {
+                        observed_bound = slot.bound();
+                        co_await coro::sleep_for(5s);
+                    });
+                } catch (const coro::Cancelled&) {
+                    ancestor_cancelled = true;
+                    throw;
+                }
+            });
+            EXPECT_TRUE(outer_outcome.timed_out);
+        };
+        coro::run(loop, outer());
+        EXPECT_TRUE(observed_bound);
+        EXPECT_TRUE(ancestor_cancelled);
+        EXPECT_FALSE(slot.bound());
+    }
+}
+
+TEST(BoundedRace, PropagatesAncestorCancellationAndChildDefect) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    // Ancestor cancellation propagates out of run_bounded_race after draining children.
+    {
+        std::size_t in_flight = 0;
+        std::size_t cancelled_count = 0;
+        bool race_cancelled = false;
+
+        auto make_task = [&](const std::size_t index) -> coro::Task<std::size_t> {
+            ++in_flight;
+            struct Guard {
+                std::size_t& count;
+                ~Guard() noexcept { --count; }
+            } guard{in_flight};
+            try {
+                co_await coro::sleep_for(5s);
+                co_return index;
+            } catch (const coro::Cancelled&) {
+                ++cancelled_count;
+                throw;
+            }
+        };
+
+        auto outer = [&]() -> coro::Task<void> {
+            const auto outcome = co_await coro::with_timeout(20ms, [&]() -> coro::Task<void> {
+                try {
+                    co_await coro::run_bounded_race<std::size_t>(4, 2, make_task, [](std::size_t) { return false; });
+                } catch (const coro::Cancelled&) {
+                    race_cancelled = true;
+                    throw;
+                }
+            });
+            EXPECT_TRUE(outcome.timed_out);
+        };
+        coro::run(loop, outer());
+        EXPECT_TRUE(race_cancelled);
+        EXPECT_EQ(cancelled_count, 2U);
+        EXPECT_EQ(in_flight, 0U);
+    }
+
+    // Child defect cancels remaining siblings and propagates out of run_bounded_race.
+    {
+        std::size_t in_flight = 0;
+        std::size_t cancelled_count = 0;
+
+        auto make_task = [&](const std::size_t index) -> coro::Task<std::size_t> {
+            ++in_flight;
+            struct Guard {
+                std::size_t& count;
+                ~Guard() noexcept { --count; }
+            } guard{in_flight};
+            if (index == 0) {
+                co_await coro::sleep_for(10ms);
+                throw std::runtime_error("race child defect");
+            }
+            try {
+                co_await coro::sleep_for(5s);
+                co_return index;
+            } catch (const coro::Cancelled&) {
+                ++cancelled_count;
+                throw;
+            }
+        };
+
+        EXPECT_THROW(
+            coro::run(loop, coro::run_bounded_race<std::size_t>(3, 2, make_task, [](std::size_t) { return false; })),
+            std::runtime_error);
+        EXPECT_EQ(cancelled_count, 1U);
+        EXPECT_EQ(in_flight, 0U);
+    }
+}

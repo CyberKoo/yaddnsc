@@ -52,25 +52,25 @@ template<typename Fn>
 auto run_gateway_session(coro::Loop& loop, const plugin::DriverCatalog& catalog, const logging::ExternalLogger& logger,
                          const http::Options& http_options, Fn&& fn) -> GatewayTaskValue<Fn> {
     using Result = GatewayTaskValue<Fn>;
+
+    struct EmptyResult {};
+
     // Keep DriverGateway on this frame outside coro::run so it is constructed
     // in place without a heap allocation and destroyed only after the root
     // nursery and offload workers have fully drained.
     std::optional<plugin::DriverGateway> gateway;
-    if constexpr (std::is_void_v<Result>) {
-        coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
-                      gateway.emplace(catalog, logger, coro::loop_poster(loop), coro::nursery_token(root),
-                                      make_gateway_options(http_options));
+    [[maybe_unused]] std::conditional_t<std::is_void_v<Result>, EmptyResult, std::optional<Result>> result;
+    coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
+                  gateway.emplace(catalog, logger, coro::loop_poster(loop), coro::nursery_token(root),
+                                  make_gateway_options(http_options));
+                  if constexpr (std::is_void_v<Result>) {
                       co_await std::invoke(fn, *gateway);
-                      root.cancel();
-                  }));
-    } else {
-        std::optional<Result> result;
-        coro::run(loop, coro::with_nursery([&](coro::Nursery& root) -> coro::Task<void> {
-                      gateway.emplace(catalog, logger, coro::loop_poster(loop), coro::nursery_token(root),
-                                      make_gateway_options(http_options));
+                  } else {
                       result.emplace(co_await std::invoke(fn, *gateway));
-                      root.cancel();
-                  }));
+                  }
+                  root.cancel();
+              }));
+    if constexpr (!std::is_void_v<Result>) {
         assert(result.has_value());
         return std::move(*result);
     }
