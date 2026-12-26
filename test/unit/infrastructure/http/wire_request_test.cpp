@@ -1,5 +1,5 @@
 //
-// Unit tests for the HTTP request builder (src/infrastructure/http/wire_request.cpp).
+// Unit tests for the HTTP request builder (src/infrastructure/http/detail/wire_request.cpp).
 //
 // Covers: the request-target assembly, the user-header validation rules, the
 // wire-request guard (target grammar, framing/routing consistency), the
@@ -10,7 +10,7 @@
 // Pure value logic: no stream, no coroutine, no I/O.
 //
 
-#include "infrastructure/http/wire_request.h"
+#include "infrastructure/http/detail/wire_request.h"
 
 #include <expected>
 #include <initializer_list>

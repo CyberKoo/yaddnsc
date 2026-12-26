@@ -18,10 +18,10 @@
 #include <yaddnsc/sdk/driver_abi.h>
 
 #include "infrastructure/plugin/async/package.h"
-#include "infrastructure/plugin/plugin_error.h"
-#include "infrastructure/plugin/plugin_loader.h"
-#include "infrastructure/plugin/plugin_package.h"
-#include "infrastructure/plugin/shared_library.h"
+#include "infrastructure/plugin/detail/plugin_error.h"
+#include "infrastructure/plugin/detail/plugin_loader.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
+#include "infrastructure/plugin/detail/shared_library.h"
 #include "infrastructure/plugin/sync/package.h"
 
 namespace {

@@ -103,7 +103,7 @@ guard_check("HTTP must not include concrete DNS implementations (inject HostReso
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.cpp)
 guard_check("HTTP protocol sub-layer must not depend on parent HTTP client/session/types"
-    "${INC_RE}[<\"]infrastructure/http/(types|session|client|persistent_client|redirect|redirect_exchange|transport|wire_request)"
+    "${INC_RE}[<\"]infrastructure/http/(types|client|persistent_client|detail/|session|redirect|redirect_exchange|transport|wire_request)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.cpp)
@@ -473,16 +473,26 @@ guard_check("DNS module must not depend on plugin/OpenSSL (layering)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/*.cpp)
 
 guard_check("system IP-source helpers must not depend on application, DNS codec, async IP sources, HTTP, or coro"
-    "${INC_RE}[<\"](application/|infrastructure/dns/codec/|infrastructure/ip_source/source/|infrastructure/http/|coro/)"
+    "${INC_RE}[<\"](application/|infrastructure/dns/codec/|infrastructure/ip_source/(adapter|system_network_interfaces|detail/|source/)|infrastructure/http/|coro/)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/system/*.cpp)
 
-guard_check("async IP sources must not include raw POSIX interface headers directly"
-    "${INC_RE}<(net/if\\.h|ifaddrs\\.h)>"
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/source/*.h
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/source/*.hpp
-    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/source/*.cpp)
+file(GLOB_RECURSE ip_source_non_system_files RELATIVE ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/ip_source/*.cpp)
+list(FILTER ip_source_non_system_files EXCLUDE REGEX "^src/infrastructure/ip_source/system/")
+foreach (f ${ip_source_non_system_files})
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}<(net/if\\.h|ifaddrs\\.h)>")
+    foreach (line ${lines})
+        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
+            continue()
+        endif ()
+        string(STRIP "${line}" stripped)
+        set(violations "${violations}\n  ${f}: async IP sources must not include raw POSIX interface headers directly\n      ${stripped}")
+    endforeach ()
+endforeach ()
 
 # ------------------------------------------------------------------------------
 # 9. Concurrency is an implementation detail of the coroutine runtime. A direct

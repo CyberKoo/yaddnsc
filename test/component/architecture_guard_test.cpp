@@ -274,7 +274,7 @@ auto note = "net::Stream; class NetworkInterfaces;";
         GuardCase{"DnsFacadeIncludesResolver", "#include \"infrastructure/dns/resolver/resolver.h\"\n", true,
                   "src/infrastructure/dns/resolver/dispatcher.cpp"},
         GuardCase{
-            "IpSourceSystemIncludesAsync", "#include \"infrastructure/ip_source/source/iface.h\"\n", false,
+            "IpSourceSystemIncludesAsync", "#include \"infrastructure/ip_source/detail/iface.h\"\n", false,
             "src/infrastructure/ip_source/system/iface_util.cpp",
             "system IP-source helpers must not depend on application, DNS codec, async IP sources, HTTP, or coro"},
         GuardCase{"HttpIncludesResolver", "#include \"infrastructure/network/address/host_resolver.h\"\n", true,
@@ -398,14 +398,14 @@ auto note = "net::Stream; class NetworkInterfaces;";
         // infrastructure module itself.
         GuardCase{"CliIncludesInfrastructure", "#include \"infrastructure/dns/endpoint/endpoint.h\"\n", false,
                   "src/cli/probe.cpp", "must not include infrastructure/"},
-        GuardCase{"CliIncludesInfrastructureAngle", "#include <infrastructure/config/config.h>\n", false,
+        GuardCase{"CliIncludesInfrastructureAngle", "#include <infrastructure/config/detail/config.h>\n", false,
                   "src/cli/probe.cpp", "must not include infrastructure/"},
         GuardCase{"CliIncludesDomain", "#include \"domain/config/dns_config.h\"\n", true, "src/cli/probe.cpp"},
         // The plugin host is handed its settings; it does not read the
         // configuration module.
-        GuardCase{"PluginIncludesConfig", "#include \"infrastructure/config/config.h\"\n", false,
+        GuardCase{"PluginIncludesConfig", "#include \"infrastructure/config/detail/config.h\"\n", false,
                   "src/infrastructure/plugin/probe.cpp", "must not include the configuration module"},
-        GuardCase{"PluginIncludesConfigAngle", "#include <infrastructure/config/redaction.h>\n", false,
+        GuardCase{"PluginIncludesConfigAngle", "#include <infrastructure/config/detail/redaction.h>\n", false,
                   "src/infrastructure/plugin/probe.cpp", "must not include the configuration module"},
         GuardCase{"PluginIncludesInfrastructureAllowed", "#include \"infrastructure/plugin/driver_catalog.h\"\n", true,
                   "src/infrastructure/plugin/probe.cpp"},

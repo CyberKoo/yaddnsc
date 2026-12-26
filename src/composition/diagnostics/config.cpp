@@ -16,7 +16,7 @@
 #include "coro/task.hpp"
 #include "domain/config/runtime_config.h"
 #include "infrastructure/config/loader.h"
-#include "infrastructure/ip_source/source/system_network_interfaces.h"
+#include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/logging/spdlog_logger.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"

@@ -12,9 +12,9 @@
 #include <yaddnsc/util/format.hpp>
 
 #include "domain/config/runtime_config.h"
-#include "infrastructure/plugin/plugin_error.h"
-#include "infrastructure/plugin/plugin_loader.h"
-#include "infrastructure/plugin/plugin_package.h"
+#include "infrastructure/plugin/detail/plugin_error.h"
+#include "infrastructure/plugin/detail/plugin_loader.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
 #include "support/algorithm.hpp"
 #include "support/fmt.hpp"
 

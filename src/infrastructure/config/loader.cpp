@@ -11,10 +11,10 @@
 
 #include <spdlog/spdlog.h>
 
-#include "infrastructure/config/config.h"
-#include "infrastructure/config/normalizer.h"
-#include "infrastructure/config/redaction.h"
-#include "infrastructure/config/static_validator.h"
+#include "infrastructure/config/detail/config.h"
+#include "infrastructure/config/detail/normalizer.h"
+#include "infrastructure/config/detail/redaction.h"
+#include "infrastructure/config/detail/static_validator.h"
 
 namespace Config {
 

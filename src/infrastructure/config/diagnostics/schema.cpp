@@ -1,15 +1,16 @@
 #include "schema.h"
 
-#include <glaze/glaze.hpp>
-#include <glaze/json/generic_fwd.hpp>
 #include <algorithm>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <initializer_list>
 
-#include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep — glz::meta for Config::AppConfig
+#include <glaze/glaze.hpp>
+#include <glaze/json/generic_fwd.hpp>
+
+#include "infrastructure/config/detail/glaze_meta.hpp"  // IWYU pragma: keep — glz::meta for Config::AppConfig
 
 namespace Config {
 struct AppConfig;

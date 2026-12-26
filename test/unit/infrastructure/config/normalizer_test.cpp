@@ -10,7 +10,7 @@
 //   - normalize() never validates: statically-invalid configs still convert.
 // =============================================================================
 
-#include "infrastructure/config/normalizer.h"
+#include "infrastructure/config/detail/normalizer.h"
 
 #include <filesystem>
 #include <optional>
@@ -26,8 +26,8 @@
 #include "domain/config/ip_source_kind.h"
 #include "domain/config/runtime_config.h"
 #include "domain/dns/record_kind.h"
-#include "infrastructure/config/config.h"
-#include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep — registers glz::meta specializations
+#include "infrastructure/config/detail/config.h"
+#include "infrastructure/config/detail/glaze_meta.hpp"  // IWYU pragma: keep — registers glz::meta specializations
 
 namespace {
 

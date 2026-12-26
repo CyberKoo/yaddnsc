@@ -14,8 +14,8 @@
 /// Domain runtime configuration model.
 ///
 /// Normalised, glaze-free value objects produced by the config adapter
-/// (src/infrastructure/config/normalizer + static_validator). Unlike the raw DTO in
-/// src/infrastructure/config/config.h, this model contains:
+/// (src/infrastructure/config/detail/normalizer + static_validator). Unlike the raw DTO in
+/// src/infrastructure/config/detail/config.h, this model contains:
 ///   - no glz::generic (driver_params is opaque JSON text),
 ///   - no file-format compatibility fields (resolver is already a server list),
 ///   - no CLI11 types and no environment probe results.

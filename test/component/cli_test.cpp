@@ -34,7 +34,7 @@
 #include "composition/diagnostics/runner.h"
 #include "fixtures/cli_test_support.hpp"
 #include "fixtures/sample_config.h"
-#include "infrastructure/ip_source/source/system_network_interfaces.h"
+#include "infrastructure/ip_source/system_network_interfaces.h"
 
 using namespace CliTestSupport;
 

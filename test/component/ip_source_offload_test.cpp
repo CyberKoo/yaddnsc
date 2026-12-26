@@ -25,9 +25,9 @@
 #include "domain/dns/record_kind.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/ip_source/source/iface.h"
-#include "infrastructure/ip_source/source/mdns.h"
-#include "infrastructure/ip_source/source/result.h"
+#include "infrastructure/ip_source/detail/iface.h"
+#include "infrastructure/ip_source/detail/mdns.h"
+#include "infrastructure/ip_source/detail/result.h"
 #include "infrastructure/ip_source/system/iface_util.h"
 
 namespace {

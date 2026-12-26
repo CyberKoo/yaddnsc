@@ -38,9 +38,9 @@
 #include "application/ports/driver_catalog.h"
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
+#include "infrastructure/plugin/detail/shared_library.h"
 #include "infrastructure/plugin/driver_catalog.h"
-#include "infrastructure/plugin/plugin_package.h"
-#include "infrastructure/plugin/shared_library.h"
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

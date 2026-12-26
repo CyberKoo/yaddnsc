@@ -6,7 +6,7 @@
 #include <yaddnsc/sdk/driver_abi.h>
 
 #include "infrastructure/plugin/detail/entry_points.h"
-#include "infrastructure/plugin/plugin_package.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
 
 namespace plugin {
 

@@ -25,8 +25,8 @@
 #include "domain/config/ip_source_kind.h"
 #include "domain/dns/record_kind.h"
 #include "fixtures/sample_config.h"
-#include "infrastructure/config/config.h"
-#include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep — registers glz::meta specializations
+#include "infrastructure/config/detail/config.h"
+#include "infrastructure/config/detail/glaze_meta.hpp"  // IWYU pragma: keep — registers glz::meta specializations
 
 // ===========================================================================
 // Config::AppConfig parsing helpers

@@ -1,5 +1,5 @@
 //
-// Unit tests for src/infrastructure/config/config.cpp — configuration loading.
+// Unit tests for src/infrastructure/config/detail/config.cpp — configuration loading.
 //
 // Verifies:
 //   - Existing valid config file → parses successfully.
@@ -23,7 +23,8 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
-#include "infrastructure/config/config.h"
+#include "infrastructure/config/detail/config.h"
+#include "infrastructure/config/detail/glaze_meta.hpp"  // IWYU pragma: keep — registers glz::meta specializations
 #include "infrastructure/config/diagnostics/decision.h"
 #include "infrastructure/config/diagnostics/error_adapter.h"
 #include "infrastructure/config/diagnostics/locator.h"
@@ -31,7 +32,6 @@
 #include "infrastructure/config/diagnostics/renderer.h"
 #include "infrastructure/config/diagnostics/schema.h"
 #include "infrastructure/config/diagnostics/types.h"
-#include "infrastructure/config/glaze_meta.hpp"  // IWYU pragma: keep — registers glz::meta specializations
 
 // ── Helper: write a temp config file ───────────────────────────────────────
 

@@ -1,6 +1,6 @@
 //
 // Unit tests for the persistent side of the HTTP client
-// (src/infrastructure/http/session.cpp and persistent_client.cpp).
+// (src/infrastructure/http/detail/session.cpp and persistent_client.cpp).
 //
 // Covers: the lost-connection replay policy (which methods are idempotent, when
 // a request must be explicitly replay-safe), the keep-alive request budget and
@@ -40,9 +40,9 @@
 #include "coro/coro.h"
 #include "coro/detail/nursery_join.hpp"
 #include "domain/network/inet_address.h"
+#include "infrastructure/http/detail/session.h"
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/persistent_client.h"
-#include "infrastructure/http/session.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/stream.h"

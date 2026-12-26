@@ -14,9 +14,9 @@
 #include "domain/error/error.h"
 #include "domain/update/driver_update_command.h"
 #include "infrastructure/plugin/detail/cycle_runner.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
 #include "infrastructure/plugin/detail/session_dependencies.h"
 #include "infrastructure/plugin/driver_catalog.h"
-#include "infrastructure/plugin/plugin_package.h"
 #include "infrastructure/plugin/sync/bridge.h"
 #include "support/fmt.hpp"
 

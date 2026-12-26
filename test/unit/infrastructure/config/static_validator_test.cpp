@@ -12,7 +12,7 @@
 //     failure returns the collected errors.
 // =============================================================================
 
-#include "infrastructure/config/static_validator.h"
+#include "infrastructure/config/detail/static_validator.h"
 
 #include <expected>
 #include <initializer_list>
@@ -32,7 +32,7 @@
 #include "domain/dns/fqdn.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
-#include "infrastructure/config/config.h"
+#include "infrastructure/config/detail/config.h"
 #include "infrastructure/config/loader.h"
 #include "support/fmt.hpp"
 

@@ -1,4 +1,4 @@
-#include "infrastructure/ip_source/source/mdns_response.h"
+#include "infrastructure/ip_source/detail/mdns_response.h"
 
 #include <cstddef>
 #include <cstdint>

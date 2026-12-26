@@ -34,11 +34,11 @@
 #include "domain/error/error.h"
 #include "domain/network/inet_address.h"
 #include "domain/update/driver_update_command.h"
+#include "infrastructure/plugin/detail/plugin_loader.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
+#include "infrastructure/plugin/detail/shared_library.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
-#include "infrastructure/plugin/plugin_loader.h"
-#include "infrastructure/plugin/plugin_package.h"
-#include "infrastructure/plugin/shared_library.h"
 #include "mocks/null_logger.h"
 
 namespace logging {

@@ -12,8 +12,8 @@
 
 #include "domain/driver/capabilities.h"
 #include "domain/error/error.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
 #include "infrastructure/plugin/driver_loader.h"
-#include "infrastructure/plugin/plugin_package.h"
 #include "support/fmt.hpp"
 
 DriverCatalog::DriverCatalog(std::vector<std::shared_ptr<const plugin::PluginPackage>> packages) {

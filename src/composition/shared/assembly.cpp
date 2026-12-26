@@ -23,8 +23,8 @@
 #include "infrastructure/network/quic/context.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
+#include "infrastructure/plugin/detail/plugin_package.h"
 #include "infrastructure/plugin/driver_loader.h"
-#include "infrastructure/plugin/plugin_package.h"
 
 #include "config_cmake.h"
 #include "version.h"

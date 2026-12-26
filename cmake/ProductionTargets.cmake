@@ -126,12 +126,12 @@ add_library(yaddnsc_http STATIC
     src/infrastructure/http/protocol/response_headers.cpp
     src/infrastructure/http/protocol/chunked.cpp
     src/infrastructure/http/protocol/exchange.cpp
-    src/infrastructure/http/wire_request.cpp
-    src/infrastructure/http/redirect.cpp
-    src/infrastructure/http/redirect_exchange.cpp
-    src/infrastructure/http/transport.cpp
-    src/infrastructure/http/session_policy.cpp
-    src/infrastructure/http/session.cpp
+    src/infrastructure/http/detail/wire_request.cpp
+    src/infrastructure/http/detail/redirect.cpp
+    src/infrastructure/http/detail/redirect_exchange.cpp
+    src/infrastructure/http/detail/transport.cpp
+    src/infrastructure/http/detail/session_policy.cpp
+    src/infrastructure/http/detail/session.cpp
     src/infrastructure/http/client.cpp
     src/infrastructure/http/persistent_client.cpp
 )
@@ -210,12 +210,12 @@ target_link_libraries(yaddnsc_application
 
 # Configuration infrastructure — JSON parsing, normalization, validation.
 add_library(yaddnsc_config_infrastructure STATIC
-    src/infrastructure/config/bootstrap_dns.cpp
-    src/infrastructure/config/config.cpp
-    src/infrastructure/config/ip_literal.cpp
+    src/infrastructure/config/detail/bootstrap_dns.cpp
+    src/infrastructure/config/detail/config.cpp
+    src/infrastructure/config/detail/ip_literal.cpp
     src/infrastructure/config/loader.cpp
-    src/infrastructure/config/normalizer.cpp
-    src/infrastructure/config/redaction.cpp
+    src/infrastructure/config/detail/normalizer.cpp
+    src/infrastructure/config/detail/redaction.cpp
     src/infrastructure/config/diagnostics/parse_diagnostic.cpp
     src/infrastructure/config/diagnostics/error_adapter.cpp
     src/infrastructure/config/diagnostics/json_lexer.cpp
@@ -224,7 +224,7 @@ add_library(yaddnsc_config_infrastructure STATIC
     src/infrastructure/config/diagnostics/decision.cpp
     src/infrastructure/config/diagnostics/suggestion.cpp
     src/infrastructure/config/diagnostics/renderer.cpp
-    src/infrastructure/config/static_validator.cpp
+    src/infrastructure/config/detail/static_validator.cpp
 )
 yaddnsc_production_module(yaddnsc_config_infrastructure)
 # Runtime/composition consumers enter through the Glaze-free config/loader.h
@@ -249,9 +249,9 @@ target_link_libraries(yaddnsc_ip_source_system
 # session protocols. These objects form one subsystem: package vtables create
 # sessions, so splitting them across static archives introduces a link cycle.
 add_library(yaddnsc_plugin_infrastructure STATIC
-    src/infrastructure/plugin/shared_library.cpp
-    src/infrastructure/plugin/plugin_loader.cpp
-    src/infrastructure/plugin/plugin_package.cpp
+    src/infrastructure/plugin/detail/shared_library.cpp
+    src/infrastructure/plugin/detail/plugin_loader.cpp
+    src/infrastructure/plugin/detail/plugin_package.cpp
     src/infrastructure/plugin/detail/entry_error.cpp
     src/infrastructure/plugin/sync/package.cpp
     src/infrastructure/plugin/async/package.cpp
@@ -282,12 +282,12 @@ target_link_libraries(yaddnsc_plugin_infrastructure
 # app::NetworkInterfacesPort adapters. Reuses OS interface enumeration from
 # yaddnsc_ip_source_system.
 add_library(yaddnsc_ip_source STATIC
-    src/infrastructure/ip_source/source/iface.cpp
-    src/infrastructure/ip_source/source/http.cpp
-    src/infrastructure/ip_source/source/mdns.cpp
-    src/infrastructure/ip_source/source/mdns_response.cpp
-    src/infrastructure/ip_source/source/system_network_interfaces.cpp
-    src/infrastructure/ip_source/source/adapter.cpp
+    src/infrastructure/ip_source/detail/iface.cpp
+    src/infrastructure/ip_source/detail/http.cpp
+    src/infrastructure/ip_source/detail/mdns.cpp
+    src/infrastructure/ip_source/detail/mdns_response.cpp
+    src/infrastructure/ip_source/system_network_interfaces.cpp
+    src/infrastructure/ip_source/adapter.cpp
 )
 yaddnsc_production_module(yaddnsc_ip_source)
 target_link_libraries(yaddnsc_ip_source

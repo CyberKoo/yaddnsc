@@ -3,8 +3,8 @@
 #include <coroutine>
 #include <utility>
 
-#include "infrastructure/http/redirect_exchange.h"
-#include "infrastructure/http/wire_request.h"
+#include "infrastructure/http/detail/redirect_exchange.h"
+#include "infrastructure/http/detail/wire_request.h"
 
 namespace http {
 
