@@ -14,7 +14,7 @@
 
 #include "infrastructure/config/diagnostics/locator.h"
 
-namespace Config::Diagnostic::detail {
+namespace config::diagnostic::detail {
 
 inline constexpr std::size_t NO_OFFSET = static_cast<std::size_t>(-1);
 
@@ -51,6 +51,6 @@ struct StringToken {
 /// Scan a JSON string starting at @p start up to @p limit without storing its value.
 [[nodiscard]] StringToken scan_string(std::string_view buffer, std::size_t start, std::size_t limit) noexcept;
 
-}  // namespace Config::Diagnostic::detail
+}  // namespace config::diagnostic::detail
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_JSON_LEXER_H

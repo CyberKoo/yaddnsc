@@ -35,7 +35,7 @@
 /// Parse a JSON string into a Config::AppConfig.
 /// Returns the parsed struct on success, or a glaze error context on failure.
 struct ParseResult {
-    Config::AppConfig value{};
+    config::AppConfig value{};
     glz::error_ctx ec{};
     bool ok{false};
 };
@@ -75,13 +75,13 @@ TEST(ConfigParserTest, SingularConfigurationKeys_ReturnUnknownKey) {
 }
 
 TEST(ConfigParserTest, SubdomainConfig_RemovedIpType_IsRejected) {
-    Config::SubdomainConfig config;
+    config::SubdomainConfig config;
     const auto error = glz::read_json(config, std::string{R"({"ip_type":"ipv4"})"});
     EXPECT_EQ(error.ec, glz::error_code::unknown_key);
 }
 
 TEST(ConfigParserTest, SubdomainConfig_Serialization_DoesNotIncludeIpType) {
-    const auto written = glz::write_json(Config::SubdomainConfig{});
+    const auto written = glz::write_json(config::SubdomainConfig{});
     ASSERT_TRUE(written.has_value());
     EXPECT_EQ(written->find("ip_type"), std::string::npos);
 }
@@ -170,26 +170,26 @@ TEST(ConfigParserTest, ShuffleStrategy_ParsesSuccessfully) {
 
 TEST(ConfigParserTest, ResolverConfig_DirectServerFields_ReturnUnknownKey) {
     for (const auto& json : {R"({"address":"1.1.1.1"})", R"({"ipaddress":"1.1.1.1"})", R"({"port":53})"}) {
-        Config::ResolverConfig config;
+        config::ResolverConfig config;
         const auto error = glz::read_json(config, std::string(json));
         EXPECT_EQ(error.ec, glz::error_code::unknown_key) << json;
     }
 }
 
 TEST(ConfigParserTest, ResolverConfig_Serialization_ContainsOnlyListSettings) {
-    const auto written = glz::write_json(Config::ResolverConfig{});
+    const auto written = glz::write_json(config::ResolverConfig{});
     ASSERT_TRUE(written.has_value());
     EXPECT_EQ(*written, R"({"use_custom_servers":false,"servers":[],"strategy":"concurrent"})");
 }
 
 TEST(ConfigParserTest, SubdomainConfig_RemovedUrlIpSource_IsRejected) {
-    Config::SubdomainConfig config;
+    config::SubdomainConfig config;
     const auto error = glz::read_json(config, std::string{R"({"ip_source":"url"})"});
     EXPECT_EQ(error.ec, glz::error_code::unexpected_enum);
 }
 
 TEST(ConfigParserTest, SubdomainConfig_RemovedTxtType_IsRejected) {
-    Config::SubdomainConfig config;
+    config::SubdomainConfig config;
     const auto error = glz::read_json(config, std::string{R"({"type":"txt"})"});
     EXPECT_EQ(error.ec, glz::error_code::unexpected_enum);
 }

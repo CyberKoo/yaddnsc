@@ -13,7 +13,7 @@
 namespace dns {
 namespace {
 
-void validate_authority(const std::string_view address, const Uri& uri, const std::string_view authority_label,
+void validate_authority(const std::string_view address, const support::Uri& uri, const std::string_view authority_label,
                         const std::string_view path_label, const bool allow_path, std::vector<std::string>& errors) {
     if (uri.get_host().empty()) {
         errors.push_back(fmt::format(R"({} resolver address "{}" has an empty host)", authority_label, address));
@@ -34,7 +34,7 @@ void validate_authority(const std::string_view address, const Uri& uri, const st
 
 std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoint(const domain::DnsServer& server) {
     const auto& address = server.address;
-    auto uri = Uri::parse(address);
+    auto uri = support::Uri::parse(address);
     std::vector<std::string> errors;
     if (!uri) {
         errors.push_back(fmt::format(R"(Malformed resolver address "{}": {})", address, error_message(uri.error())));

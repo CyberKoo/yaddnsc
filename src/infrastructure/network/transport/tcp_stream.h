@@ -90,7 +90,7 @@ private:
     domain::InetAddress address_;
     std::uint16_t port_ = 0;
     ConnectOptions options_;
-    Utils::UniqueFd fd_;
+    support::UniqueFd fd_;
     bool connected_ = false;
 };
 

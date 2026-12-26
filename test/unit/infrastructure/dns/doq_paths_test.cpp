@@ -173,11 +173,11 @@ TEST(DoqResolverTest, SendsRfc9250ZeroIdPaddedFramedQueryAndReusesConnection) {
         [&captured_queries](const std::span<const std::uint8_t> framed,
                             const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
             EXPECT_GE(framed.size(), 14U);
-            const auto declared_len = Utils::Bytes::read_u16_be(framed);
+            const auto declared_len = support::bytes::read_u16_be(framed);
             EXPECT_EQ(framed.size(), static_cast<std::size_t>(declared_len) + 2U);
             const auto query = framed.subspan(2);
             // RFC 9250 §4.2.1: Message ID MUST be 0.
-            EXPECT_EQ(Utils::Bytes::read_u16_be(query), 0U);
+            EXPECT_EQ(support::bytes::read_u16_be(query), 0U);
             // RFC 8467 §4.1: Padded to a 128-octet multiple.
             EXPECT_EQ(query.size() % 128U, 0U);
             captured_queries.emplace_back(query.begin(), query.end());

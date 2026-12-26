@@ -92,7 +92,7 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
 }
 }  // namespace
 
-DohResolver::DohResolver(const Uri& endpoint, http::Options options, Policy policy)
+DohResolver::DohResolver(const support::Uri& endpoint, http::Options options, Policy policy)
     : target_(endpoint.target()), policy_(policy) {
     options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
     options.follow_redirects = false;

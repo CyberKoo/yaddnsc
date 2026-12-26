@@ -84,8 +84,8 @@ private:
     std::vector<pollfd> pollfds_scratch_;
     std::vector<ReadyEntry> ready_entries_scratch_;
     FdEntry pipe_entry_{};
-    Utils::UniqueFd pipe_read_;
-    Utils::UniqueFd pipe_write_;
+    support::UniqueFd pipe_read_;
+    support::UniqueFd pipe_write_;
     int poll_error_ = 0;
     unsigned poll_failures_ = 0;
 };

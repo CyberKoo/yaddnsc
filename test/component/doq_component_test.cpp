@@ -446,7 +446,7 @@ private:
                         }
 
                         if (it->request.size() >= 14) {
-                            const auto declared = Utils::Bytes::read_u16_be(it->request);
+                            const auto declared = support::bytes::read_u16_be(it->request);
                             if (it->request.size() == static_cast<std::size_t>(declared) + 2U) {
                                 const auto query = std::span<const std::uint8_t>(it->request).subspan(2);
                                 const auto resp = build_a_response(query, answer_ip_);
@@ -496,9 +496,9 @@ private:
 
     std::array<std::uint8_t, 4> answer_ip_;
     ActionHook action_hook_;
-    Utils::UniqueFd fd_;
-    Utils::UniqueFd wake_read_;
-    Utils::UniqueFd wake_write_;
+    support::UniqueFd fd_;
+    support::UniqueFd wake_read_;
+    support::UniqueFd wake_write_;
     std::uint16_t port_{0};
     SslCtxPtr ctx_;
     SslPtr listener_;
@@ -574,7 +574,7 @@ TEST(DoqComponentTest, FailsClosedWhenHostnameDoesNotMatchCertificate) {
 TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
     auto opened = net::detail::open_udp_socket(domain::AddressFamily::IPV4);
     ASSERT_TRUE(opened.has_value());
-    const Utils::UniqueFd silent_udp = std::move(*opened);
+    const support::UniqueFd silent_udp = std::move(*opened);
     const auto loopback = *domain::InetAddress::parse("127.0.0.1");
     ASSERT_TRUE(net::detail::bind_local(silent_udp.get(), loopback, 0).has_value());
     const auto bound_port = net::detail::local_port(silent_udp.get());

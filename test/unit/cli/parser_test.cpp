@@ -29,26 +29,26 @@ using namespace CliTestSupport;
 namespace {
 
 template<typename Request>
-[[nodiscard]] const Request& get_diagnostic(const Cli::Command& command) {
+[[nodiscard]] const Request& get_diagnostic(const cli::Command& command) {
     return std::get<Request>(std::get<app::DiagnosticRequest>(command));
 }
 
 template<typename Request>
-[[nodiscard]] bool holds_diagnostic(const Cli::Command& command) {
+[[nodiscard]] bool holds_diagnostic(const cli::Command& command) {
     const auto* diagnostic = std::get_if<app::DiagnosticRequest>(&command);
     return diagnostic != nullptr && std::holds_alternative<Request>(*diagnostic);
 }
 
-[[nodiscard]] const Cli::Invocation* as_invocation(const Cli::ParseResult& result) {
-    return std::get_if<Cli::Invocation>(&result);
+[[nodiscard]] const cli::Invocation* as_invocation(const cli::ParseResult& result) {
+    return std::get_if<cli::Invocation>(&result);
 }
 
-[[nodiscard]] const Cli::EarlyExit* as_exit(const Cli::ParseResult& result) {
-    return std::get_if<Cli::EarlyExit>(&result);
+[[nodiscard]] const cli::EarlyExit* as_exit(const cli::ParseResult& result) {
+    return std::get_if<cli::EarlyExit>(&result);
 }
 
-[[nodiscard]] const Cli::ParseError* as_error(const Cli::ParseResult& result) {
-    return std::get_if<Cli::ParseError>(&result);
+[[nodiscard]] const cli::ParseError* as_error(const cli::ParseResult& result) {
+    return std::get_if<cli::ParseError>(&result);
 }
 
 }  // namespace

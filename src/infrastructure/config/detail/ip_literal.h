@@ -8,9 +8,11 @@
 #include <optional>
 #include <string_view>
 
+namespace support {
 class Uri;
+}  // namespace support
 
-namespace Config {
+namespace config {
 
 /// The bare address of a config field that holds an IP literal.
 ///
@@ -29,8 +31,8 @@ namespace Config {
 /// static validation and normalization both read. Configured resolver endpoints
 /// use dns::parse_resolver_endpoint for their full grammar; both ultimately use
 /// domain::InetAddress to recognize the bare host.
-[[nodiscard]] std::optional<std::string_view> bare_ip_host(const Uri& uri);
+[[nodiscard]] std::optional<std::string_view> bare_ip_host(const support::Uri& uri);
 
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_IP_LITERAL_H

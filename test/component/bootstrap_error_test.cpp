@@ -117,7 +117,7 @@ TEST(BootstrapError, DiagnosticErrorIsPresentedBeforeLoggingShutdown) {
 
     const CliTestSupport::TempConfigFile config{std::string(Fixtures::INVALID_JSON)};
     CliTestSupport::StreamCapture error{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{config.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{config.path()}), EXIT_FAILURE);
 
     ASSERT_NE(probe->stderr_size, -1);
     EXPECT_GT(probe->stderr_size, 0);
@@ -131,7 +131,7 @@ TEST(BootstrapError, LoggingInitializationFailureUsesCriticalBeforeShutdown) {
     CliTestSupport::StreamCapture error{STDERR_FILENO};
 
     test::set_allocation_fault_hook(fail_next_allocation);
-    EXPECT_EQ(Composition::run_diagnostic(app::InfoRequest{}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::InfoRequest{}), EXIT_FAILURE);
     test::set_allocation_fault_hook(nullptr);
 
     EXPECT_TRUE(contains(sink, "Unhandled exception:"));
@@ -146,7 +146,7 @@ TEST(BootstrapError, StopSignalInstallationFailureStillShutsDownLogging) {
     const auto* before = spdlog::default_logger().get();
 
     failing_signal = SIGINT;
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{"unused"}), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{"unused"}), EXIT_FAILURE);
     failing_signal = 0;
 
     EXPECT_TRUE(contains(sink, "Unhandled exception:"));

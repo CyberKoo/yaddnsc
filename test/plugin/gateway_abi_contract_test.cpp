@@ -67,7 +67,7 @@ public:
     using GetState = void (*)(std::uint64_t*, std::uint64_t*, std::uint64_t*, std::uint64_t*);
 
     explicit MisbehaveControl(const std::string& path) {
-        auto library = SharedLibrary::open(path);
+        auto library = plugin::SharedLibrary::open(path);
         if (!library.has_value()) {
             return;
         }
@@ -95,7 +95,7 @@ public:
     }
 
 private:
-    SharedLibrary library_;
+    plugin::SharedLibrary library_;
     int (*set_mode_)(const char*) = nullptr;
     void (*reset_)() = nullptr;
     GetState get_state_ = nullptr;
@@ -119,7 +119,7 @@ private:
 }
 
 /// Run one update cycle of the gateway over the loaded catalog.
-void run_update(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
+void run_update(const plugin::DriverCatalog& catalog, const logging::ExternalLogger& logger,
                 std::expected<void, domain::DriverError>& result) {
     coro::Loop loop;
     coro::run(loop, [&]() -> coro::Task<void> {
@@ -136,7 +136,7 @@ void run_update(const DriverCatalog& catalog, const logging::ExternalLogger& log
 }
 
 /// Run one validate_config cycle of the gateway over the loaded catalog.
-void run_validate(const DriverCatalog& catalog, const logging::ExternalLogger& logger,
+void run_validate(const plugin::DriverCatalog& catalog, const logging::ExternalLogger& logger,
                   std::expected<void, domain::DriverError>& result) {
     coro::Loop loop;
     coro::run(loop, [&]() -> coro::Task<void> {
@@ -171,7 +171,7 @@ protected:
         ASSERT_EQ(control_->set_mode(name), 0) << "fixture rejected mode name: " << name;
     }
 
-    DriverCatalog catalog_;
+    plugin::DriverCatalog catalog_;
     NullLogger logger_;
     std::unique_ptr<MisbehaveControl> control_;
 };

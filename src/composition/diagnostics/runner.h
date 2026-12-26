@@ -6,7 +6,7 @@
 #include "application/ports/log_level.h"
 #include "application/requests.h"
 
-namespace Composition {
+namespace composition {
 
 /// Execute one-shot diagnostic requests with their logging and presentation
 /// boundaries. This entry point does not own the daemon lifecycle.
@@ -15,6 +15,6 @@ namespace Composition {
 [[nodiscard]] int run_diagnostic(const app::DiagnosticRequest& request,
                                  std::optional<app::LogLevel> log_level = std::nullopt);
 
-}  // namespace Composition
+}  // namespace composition
 
 #endif  // YADDNSC_COMPOSITION_DIAGNOSTICS_RUNNER_H

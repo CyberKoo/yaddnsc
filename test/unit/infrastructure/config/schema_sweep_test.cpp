@@ -16,8 +16,8 @@
 // Pure lookup over the compiled-in schema — no file, no JSON parsing, no I/O.
 //
 
-#include <cstddef>
 #include <algorithm>
+#include <cstddef>
 #include <deque>
 #include <string>
 #include <string_view>
@@ -32,7 +32,7 @@
 
 namespace {
 
-using namespace Config::Diagnostic;
+using namespace config::diagnostic;
 
 /// The child component of a path step, given what the schema says the node is.
 [[nodiscard]] std::vector<PathComponent> children_of(const Path& path, JsonKind kind) {

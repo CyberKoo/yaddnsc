@@ -16,7 +16,7 @@
 #include "infrastructure/config/detail/redaction.h"
 #include "infrastructure/config/detail/static_validator.h"
 
-namespace Config {
+namespace config {
 
 std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> validate_and_normalize(const AppConfig& raw) {
     if (auto errors = validate_static(raw); !errors.empty()) {
@@ -78,4 +78,4 @@ std::expected<RawResolverView, domain::ConfigError> load_raw_resolver_view(const
     };
 }
 
-}  // namespace Config
+}  // namespace config

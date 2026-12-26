@@ -4,17 +4,17 @@
 #include <string>
 #include <string_view>
 
-namespace Config {
-namespace Diagnostic {
+namespace config {
+namespace diagnostic {
 struct Diagnosis;
-}  // namespace Diagnostic
-}  // namespace Config
+}  // namespace diagnostic
+}  // namespace config
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 /// Render an already-decided diagnosis. Does not inspect input, Glaze, or schema.
 [[nodiscard]] std::string render(std::string_view config_path, const Diagnosis& diagnosis);
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_RENDERER_H

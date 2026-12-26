@@ -51,7 +51,7 @@ constexpr int NO_SIGPIPE = 0;
 
 /// Create, harden and non-block-ify a socket. Returns the owning wrapper, so a
 /// failure at any step leaves nothing open.
-[[nodiscard]] std::expected<Utils::UniqueFd, IoError> open_socket(int family, int type, int protocol) noexcept {
+[[nodiscard]] std::expected<support::UniqueFd, IoError> open_socket(int family, int type, int protocol) noexcept {
     int raw = -1;
 #ifdef SOCK_CLOEXEC
     raw = ::socket(family, type | SOCK_CLOEXEC, protocol);
@@ -64,7 +64,7 @@ constexpr int NO_SIGPIPE = 0;
     if (raw < 0) {
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
-    Utils::UniqueFd fd{raw};
+    support::UniqueFd fd{raw};
 
     const int status_flags = ::fcntl(fd.get(), F_GETFL, 0);
     if (status_flags < 0 || ::fcntl(fd.get(), F_SETFL, status_flags | O_NONBLOCK) < 0 ||
@@ -84,11 +84,11 @@ constexpr int NO_SIGPIPE = 0;
 
 }  // namespace
 
-std::expected<Utils::UniqueFd, IoError> open_tcp_socket(const domain::InetAddress& target) noexcept {
+std::expected<support::UniqueFd, IoError> open_tcp_socket(const domain::InetAddress& target) noexcept {
     return open_socket(native_family(target.get_family()), SOCK_STREAM, IPPROTO_TCP);
 }
 
-std::expected<Utils::UniqueFd, IoError> open_udp_socket(const domain::AddressFamily family) noexcept {
+std::expected<support::UniqueFd, IoError> open_udp_socket(const domain::AddressFamily family) noexcept {
     return open_socket(native_family(family), SOCK_DGRAM, IPPROTO_UDP);
 }
 

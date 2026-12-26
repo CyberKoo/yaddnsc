@@ -25,7 +25,7 @@ int directory_queries = 0;
 int discovery_queries = 0;
 }  // namespace
 
-std::optional<std::string> Utils::Cert::discover_ca_bundle() {
+std::optional<std::string> net::cert::discover_ca_bundle() {
     ++discovery_queries;
     return std::nullopt;
 }

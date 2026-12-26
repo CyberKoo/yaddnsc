@@ -40,7 +40,7 @@ void buffered_tcp_prefix(benchmark::State& state) {
         state.SkipWithError("Cannot open listener");
         return;
     }
-    const Utils::UniqueFd listener{std::move(*opened)};
+    const support::UniqueFd listener{std::move(*opened)};
     if (!net::detail::bind_local(listener.get(), address, 0) || ::listen(listener.get(), 1) != 0) {
         state.SkipWithError("Cannot bind listener");
         return;
@@ -55,7 +55,7 @@ void buffered_tcp_prefix(benchmark::State& state) {
         state.SkipWithError("Cannot connect stream");
         return;
     }
-    const Utils::UniqueFd peer{::accept(listener.get(), nullptr, nullptr)};
+    const support::UniqueFd peer{::accept(listener.get(), nullptr, nullptr)};
     if (!peer) {
         state.SkipWithError("Cannot accept stream");
         return;

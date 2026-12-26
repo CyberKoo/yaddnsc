@@ -33,13 +33,13 @@
 
 #include "version.h"
 
-namespace Composition::internal {
+namespace composition::detail {
 /// assembly.cpp's own bootstrap helper. It is internal to the composition root
 /// and deliberately absent from assembly.h, so the test re-declares the
 /// production signature to drive the "configured bootstrap_dns wins" branch
 /// without going through a configuration file.
 void fill_bootstrap_servers(domain::ResolverSettings& resolver);
-}  // namespace Composition::internal
+}  // namespace composition::detail
 
 // ===========================================================================
 //  format_config_errors — collect-all validation reporting
@@ -47,12 +47,12 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver);
 
 TEST(CompositionAssembly, FormatConfigErrors_NoErrorsJoinsToNothing) {
     const std::vector<domain::ConfigError> errors;
-    EXPECT_TRUE(Composition::internal::format_config_errors(errors).empty());
+    EXPECT_TRUE(composition::detail::format_config_errors(errors).empty());
 }
 
 TEST(CompositionAssembly, FormatConfigErrors_SingleErrorHasNoSeparator) {
     const std::vector<domain::ConfigError> errors{{domain::ConfigError::Code::EMPTY_DOMAINS, "no domains configured"}};
-    EXPECT_EQ(Composition::internal::format_config_errors(errors), "no domains configured");
+    EXPECT_EQ(composition::detail::format_config_errors(errors), "no domains configured");
 }
 
 TEST(CompositionAssembly, FormatConfigErrors_EveryErrorIsReportedOnItsOwnLine) {
@@ -63,7 +63,7 @@ TEST(CompositionAssembly, FormatConfigErrors_EveryErrorIsReportedOnItsOwnLine) {
         {domain::ConfigError::Code::INTERFACE_NOT_FOUND, "interface eth-missing not found"},
         {domain::ConfigError::Code::DRIVER_NOT_FOUND, "driver cloudflare not loaded"},
     };
-    EXPECT_EQ(Composition::internal::format_config_errors(errors),
+    EXPECT_EQ(composition::detail::format_config_errors(errors),
               "no domains configured\ninterface eth-missing not found\ndriver cloudflare not loaded");
 }
 
@@ -76,7 +76,7 @@ TEST(CompositionAssembly, MakeGatewayOptions_KeepsHttpPolicyAndSetsTheBridgeBudg
     http.user_agent = "yaddnsc/unit-test";
     http.max_redirects = 3;
 
-    const auto options = Composition::internal::make_gateway_options(http);
+    const auto options = composition::detail::make_gateway_options(http);
 
     EXPECT_EQ(options.http.user_agent, "yaddnsc/unit-test");
     EXPECT_EQ(options.http.max_redirects, 3);
@@ -92,9 +92,9 @@ TEST(CompositionAssembly, MakeCoroHttpOptions_StampsVersionAndInjectsTheResolver
     resolver.bootstrap_servers = {domain::DnsServer{.address = "192.0.2.53", .port = 53},
                                   domain::DnsServer{.address = "2001:db8::53", .port = 53}};
 
-    const auto options = Composition::internal::make_coro_http_options(resolver, nullptr);
+    const auto options = composition::detail::make_coro_http_options(resolver, nullptr);
 
-    EXPECT_EQ(options.user_agent, std::string{YADDNSC::get_full_version()});
+    EXPECT_EQ(options.user_agent, std::string{yaddnsc::get_full_version()});
     // A populated resolver callable is what makes hostname targets work at all:
     // /etc/hosts and NSS are never consulted, so an empty one would fail every
     // outbound connect that is not an IP literal.
@@ -107,7 +107,7 @@ TEST(CompositionAssembly, MakeCoroHttpOptions_LeavesTheTransportDefaultsAlone) {
     // other knob keeps the library default instead of being silently tuned.
     const http::Options defaults;
 
-    const auto options = Composition::internal::make_coro_http_options(domain::ResolverSettings{}, nullptr);
+    const auto options = composition::detail::make_coro_http_options(domain::ResolverSettings{}, nullptr);
 
     EXPECT_EQ(options.version, defaults.version);
     EXPECT_EQ(options.keep_alive, defaults.keep_alive);
@@ -131,7 +131,7 @@ TEST(CompositionAssembly, FillBootstrapServers_ConfiguredBootstrapDnsIsKeptVerba
     config.resolver.bootstrap_servers = {domain::DnsServer{.address = "192.0.2.53", .port = 5353},
                                          domain::DnsServer{.address = "198.51.100.7", .port = 53}};
 
-    Composition::internal::fill_bootstrap_servers(config.resolver);
+    composition::detail::fill_bootstrap_servers(config.resolver);
 
     ASSERT_EQ(config.resolver.bootstrap_servers.size(), 2u);
     EXPECT_EQ(config.resolver.bootstrap_servers[0].address, "192.0.2.53");
@@ -146,7 +146,7 @@ TEST(CompositionAssembly, FillBootstrapServers_LeavesTheRestOfTheConfigUntouched
     config.resolver.servers = {domain::DnsServer{.address = "9.9.9.9", .port = 53}};
     config.resolver.strategy = domain::ResolverStrategy::FALLBACK;
 
-    Composition::internal::fill_bootstrap_servers(config.resolver);
+    composition::detail::fill_bootstrap_servers(config.resolver);
 
     ASSERT_EQ(config.resolver.servers.size(), 1u);
     EXPECT_EQ(config.resolver.servers.front().address, "9.9.9.9");
@@ -159,25 +159,25 @@ TEST(CompositionAssembly, FillBootstrapServers_LeavesTheRestOfTheConfigUntouched
 // ===========================================================================
 
 TEST(CompositionAssembly, ConfigValidationBudgetIsTheDocumentedFiveSeconds) {
-    EXPECT_EQ(Composition::internal::CONFIG_VALIDATION_BUDGET, std::chrono::milliseconds(5000));
+    EXPECT_EQ(composition::detail::CONFIG_VALIDATION_BUDGET, std::chrono::milliseconds(5000));
 }
 
 TEST(CompositionAssembly, UpdatePolicyCarriesTheSharedValidationBudget) {
     // `run` and `config test` must apply the same deadline to the same plugin
     // call, so the budget is injected once and never defaulted downstream.
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.driver_validation_budget,
-              Composition::internal::CONFIG_VALIDATION_BUDGET);
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.driver_validation_budget,
+              composition::detail::CONFIG_VALIDATION_BUDGET);
 }
 
 TEST(CompositionAssembly, DnsPolicyIsTheLibraryDefault) {
     // One policy object goes to both make_coro_http_options and make_dispatcher:
     // the HTTP hostname resolver and the dispatcher must schedule the same way.
     const dns::Policy defaults;
-    EXPECT_EQ(Composition::internal::DNS_POLICY.attempt_budget, defaults.attempt_budget);
-    EXPECT_EQ(Composition::internal::DNS_POLICY.connect_budget, defaults.connect_budget);
-    EXPECT_EQ(Composition::internal::DNS_POLICY.wire_budget, defaults.wire_budget);
-    EXPECT_EQ(Composition::internal::DNS_POLICY.family_collection_window, defaults.family_collection_window);
-    EXPECT_EQ(Composition::internal::DNS_POLICY.retry_backoff, defaults.retry_backoff);
-    EXPECT_EQ(Composition::internal::DNS_POLICY.max_retries, defaults.max_retries);
-    EXPECT_EQ(Composition::internal::DNS_POLICY.max_concurrent, defaults.max_concurrent);
+    EXPECT_EQ(composition::detail::DNS_POLICY.attempt_budget, defaults.attempt_budget);
+    EXPECT_EQ(composition::detail::DNS_POLICY.connect_budget, defaults.connect_budget);
+    EXPECT_EQ(composition::detail::DNS_POLICY.wire_budget, defaults.wire_budget);
+    EXPECT_EQ(composition::detail::DNS_POLICY.family_collection_window, defaults.family_collection_window);
+    EXPECT_EQ(composition::detail::DNS_POLICY.retry_backoff, defaults.retry_backoff);
+    EXPECT_EQ(composition::detail::DNS_POLICY.max_retries, defaults.max_retries);
+    EXPECT_EQ(composition::detail::DNS_POLICY.max_concurrent, defaults.max_concurrent);
 }

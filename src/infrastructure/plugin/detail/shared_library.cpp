@@ -5,6 +5,8 @@
 
 #include <dlfcn.h>
 
+namespace plugin {
+
 SharedLibrary::SharedLibrary(void* handle, std::string path) noexcept : handle_(handle), path_(std::move(path)) {}
 
 std::expected<SharedLibrary, std::string> SharedLibrary::open(const std::string& path) {
@@ -72,3 +74,5 @@ void* SharedLibrary::resolve(const char* name) const noexcept {
     void* symbol = ::dlsym(handle_, name);
     return ::dlerror() != nullptr ? nullptr : symbol;
 }
+
+}  // namespace plugin

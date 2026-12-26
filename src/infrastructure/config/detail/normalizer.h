@@ -7,7 +7,7 @@
 
 #include "domain/config/runtime_config.h"
 
-namespace Config {
+namespace config {
 struct AppConfig;
 struct DriverConfig;
 struct ResolverConfig;
@@ -31,7 +31,7 @@ struct NormalizedConfig {
 /// Normalization rules:
 ///  - Custom resolver servers are copied into the runtime settings; disabled
 ///    custom DNS is materialized as the configured built-in default server.
-///  - SubdomainConfig::update_interval carries the effective value
+///  - Subdomainconfig::update_interval carries the effective value
 ///    (subdomain override if > 0, else the domain-level interval).
 ///  - driver_params is dumped to opaque JSON text ("{}" when unset).
 ///  - A missing subdomain record type or ip_source falls back to A / INTERFACE
@@ -41,6 +41,6 @@ struct NormalizedConfig {
 /// Pure convenience wrapper returning only the normalized runtime configuration.
 [[nodiscard]] auto normalize(const AppConfig& raw) -> domain::RuntimeConfig;
 
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_NORMALIZER_H

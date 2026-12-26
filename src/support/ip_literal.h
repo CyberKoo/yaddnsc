@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace Utils::IpLiteral {
+namespace support::ip_literal {
 
 /// Parse a strict RFC 3986 / POSIX dotted-decimal IPv4 literal.
 ///
@@ -29,6 +29,6 @@ namespace Utils::IpLiteral {
 /// Format 16 IPv6 bytes in canonical RFC 5952 lowercase text.
 [[nodiscard]] std::string format_ipv6(std::span<const std::uint8_t, 16> bytes);
 
-}  // namespace Utils::IpLiteral
+}  // namespace support::ip_literal
 
 #endif  // YADDNSC_SUPPORT_IP_LITERAL_H

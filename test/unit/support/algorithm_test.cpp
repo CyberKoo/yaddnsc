@@ -18,14 +18,14 @@
 
 TEST(DedupeTest, EmptyVector) {
     std::vector<int> v;
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 0U);
     EXPECT_TRUE(v.empty());
 }
 
 TEST(DedupeTest, SingleElement) {
     std::vector<int> v{42};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 0U);
     ASSERT_EQ(v.size(), 1U);
     EXPECT_EQ(v[0], 42);
@@ -33,14 +33,14 @@ TEST(DedupeTest, SingleElement) {
 
 TEST(DedupeTest, AllUnique) {
     std::vector<int> v{1, 2, 3, 4, 5};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 0U);
     ASSERT_EQ(v.size(), 5U);
 }
 
 TEST(DedupeTest, AdjacentDuplicates) {
     std::vector<int> v{1, 2, 2, 3, 4};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 1U);
     ASSERT_EQ(v.size(), 4U);
     EXPECT_EQ(v[0], 1);
@@ -51,7 +51,7 @@ TEST(DedupeTest, AdjacentDuplicates) {
 
 TEST(DedupeTest, NonAdjacentDuplicates) {
     std::vector<int> v{1, 2, 3, 2, 4, 2};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 2U);
     ASSERT_EQ(v.size(), 4U);
     EXPECT_EQ(v[0], 1);
@@ -62,7 +62,7 @@ TEST(DedupeTest, NonAdjacentDuplicates) {
 
 TEST(DedupeTest, AllDuplicates) {
     std::vector<int> v{7, 7, 7, 7};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 3U);
     ASSERT_EQ(v.size(), 1U);
     EXPECT_EQ(v[0], 7);
@@ -70,7 +70,7 @@ TEST(DedupeTest, AllDuplicates) {
 
 TEST(DedupeTest, StringDuplicates) {
     std::vector<std::string> v{"a", "b", "a", "c", "b", "a"};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 3U);
     ASSERT_EQ(v.size(), 3U);
     EXPECT_EQ(v[0], "a");
@@ -80,7 +80,7 @@ TEST(DedupeTest, StringDuplicates) {
 
 TEST(DedupeTest, OrderPreserved) {
     std::vector<int> v{3, 1, 2, 3, 1, 4};
-    const auto removed = Utils::dedupe(v);
+    const auto removed = support::dedupe(v);
     EXPECT_EQ(removed, 2U);
     ASSERT_EQ(v.size(), 4U);
     EXPECT_EQ(v[0], 3);  // first occurrence preserved

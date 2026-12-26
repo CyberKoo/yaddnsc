@@ -5,7 +5,7 @@
 
 #include "domain/error/error.h"
 
-namespace Config {
+namespace config {
 struct AppConfig;
 
 /// Runs only resolver/bootstrap checks for the one-shot DNS diagnostic command.
@@ -19,6 +19,6 @@ struct AppConfig;
 /// supports a configured record type) are NOT performed here; they remain in
 /// app::validate_environment, which collects violations the same way.
 [[nodiscard]] auto validate_static(const AppConfig& raw) -> std::vector<domain::ConfigError>;
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_STATIC_VALIDATOR_H

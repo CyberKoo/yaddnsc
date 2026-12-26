@@ -12,11 +12,11 @@
 
 #include "infrastructure/config/detail/glaze_meta.hpp"  // IWYU pragma: keep — glz::meta for Config::AppConfig
 
-namespace Config {
+namespace config {
 struct AppConfig;
-}  // namespace Config
+}  // namespace config
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 namespace {
 [[nodiscard]] JsonKind schema_kind(std::string_view type) noexcept {
     if (type == "string") {
@@ -52,7 +52,7 @@ struct Schema {
     static const Schema schema = [] {
         Schema built;
         std::string text;
-        if (const auto ec = glz::write_json_schema<Config::AppConfig>(text)) {
+        if (const auto ec = glz::write_json_schema<config::AppConfig>(text)) {
             return built;
         }
         if (const auto ec = glz::read_json(built.root, text)) {
@@ -225,4 +225,4 @@ std::vector<std::string> member_names_for(const Path& object_path) {
     return member_names(app_schema(), object_path);
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace Config {
+namespace config {
 
 /// The conclusion the bootstrap_dns field yields, consumed by both static
 /// validation and normalization.
@@ -31,6 +31,6 @@ struct BootstrapDns {
 /// normalization independently, in either order.
 [[nodiscard]] BootstrapDns resolve_bootstrap_dns(std::string_view field);
 
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_BOOTSTRAP_DNS_H

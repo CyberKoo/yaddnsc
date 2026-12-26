@@ -9,12 +9,12 @@ struct InterfaceIpRequest;
 struct InterfaceListRequest;
 }  // namespace app
 
-namespace Composition::detail {
+namespace composition::detail {
 [[nodiscard]] int run_driver_list(const app::DriverListRequest& request);
 [[nodiscard]] int run_driver_info(const app::DriverInfoRequest& request);
 [[nodiscard]] int run_interface_list(const app::InterfaceListRequest& request);
 [[nodiscard]] int run_interface_ip(const app::InterfaceIpRequest& request);
 [[nodiscard]] int run_info(const app::InfoRequest& request);
-}  // namespace Composition::detail
+}  // namespace composition::detail
 
 #endif  // YADDNSC_COMPOSITION_DIAGNOSTICS_COMMANDS_H

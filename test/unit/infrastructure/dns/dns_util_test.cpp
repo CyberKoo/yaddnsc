@@ -22,29 +22,29 @@
 TEST(DnsUtilTest, ReadU16Be_Simple) {
     //        byte[0]=0x12  byte[1]=0x34  →  0x1234
     const std::uint8_t buf[2] = {0x12, 0x34};
-    EXPECT_EQ(Utils::Bytes::read_u16_be(buf), 0x1234U);
+    EXPECT_EQ(support::bytes::read_u16_be(buf), 0x1234U);
 }
 
 TEST(DnsUtilTest, ReadU16Be_Zero) {
     const std::uint8_t buf[2] = {0x00, 0x00};
-    EXPECT_EQ(Utils::Bytes::read_u16_be(buf), 0U);
+    EXPECT_EQ(support::bytes::read_u16_be(buf), 0U);
 }
 
 TEST(DnsUtilTest, ReadU16Be_Max) {
     const std::uint8_t buf[2] = {0xFF, 0xFF};
-    EXPECT_EQ(Utils::Bytes::read_u16_be(buf), 0xFFFFU);
+    EXPECT_EQ(support::bytes::read_u16_be(buf), 0xFFFFU);
 }
 
 TEST(DnsUtilTest, ReadU16Be_BigEndian_MSB) {
     // If bytes are {0x80, 0x00} → most-significant bit is set
     const std::uint8_t buf[2] = {0x80, 0x00};
-    EXPECT_EQ(Utils::Bytes::read_u16_be(buf), 0x8000U);
+    EXPECT_EQ(support::bytes::read_u16_be(buf), 0x8000U);
 }
 
 TEST(DnsUtilTest, ReadU16Be_SpanOffset) {
     const std::array<uint8_t, 6> buf = {0x00, 0x00, 0x00, 0xAB, 0xCD, 0x00};
     std::span<const uint8_t> sp(buf);
-    EXPECT_EQ(Utils::Bytes::read_u16_be(sp, 3), 0xABCDU);
+    EXPECT_EQ(support::bytes::read_u16_be(sp, 3), 0xABCDU);
 }
 
 // ── type_to_record_type ──────────────────────────────────────────────────────

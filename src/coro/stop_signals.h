@@ -34,8 +34,8 @@ public:
     [[nodiscard]] coro::Task<void> wait() const;
 
 private:
-    Utils::UniqueFd read_;
-    Utils::UniqueFd write_;
+    support::UniqueFd read_;
+    support::UniqueFd write_;
     struct sigaction previous_int_{};
     struct sigaction previous_term_{};
 };

@@ -65,7 +65,7 @@ constexpr std::string_view DESCRIPTOR_EXCEPTION_FALLBACK =
 
 template<typename Signature>
     requires std::is_function_v<Signature>
-[[nodiscard]] Signature* resolve_entry(const SharedLibrary& library, const char* name) {
+[[nodiscard]] Signature* resolve_entry(const plugin::SharedLibrary& library, const char* name) {
     auto* symbol = reinterpret_cast<Signature*>(library.resolve(name));  // NOLINT
     if (symbol == nullptr) {
         SPDLOG_TRACE("Failed to resolve symbol '{}' in '{}'", name, library.path());
@@ -85,7 +85,7 @@ template<typename Signature>
 }
 
 [[nodiscard]] std::expected<const yaddnsc_driver_descriptor*, plugin::PluginError> fetch_descriptor(
-    const SharedLibrary& library, const std::string& path) {
+    const plugin::SharedLibrary& library, const std::string& path) {
     const auto get_descriptor =
         resolve_entry<decltype(yaddnsc_driver_get_descriptor)>(library, "yaddnsc_driver_get_descriptor");
     if (get_descriptor == nullptr) {
@@ -193,7 +193,7 @@ struct ResolvedEntries {
     plugin::detail::AsyncEntryPoints async;
 };
 
-[[nodiscard]] ResolvedEntries resolve_entry_points(const SharedLibrary& library) {
+[[nodiscard]] ResolvedEntries resolve_entry_points(const plugin::SharedLibrary& library) {
     ResolvedEntries resolved;
     resolved.sync.create = resolve_entry<decltype(yaddnsc_driver_create)>(library, "yaddnsc_driver_create");
     resolved.sync.destroy = resolve_entry<decltype(yaddnsc_driver_destroy)>(library, "yaddnsc_driver_destroy");
@@ -214,7 +214,7 @@ struct ResolvedEntries {
 }
 
 [[nodiscard]] std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError> select_package(
-    std::shared_ptr<SharedLibrary> library, ValidatedDescriptor validated, const ResolvedEntries& entries,
+    std::shared_ptr<plugin::SharedLibrary> library, ValidatedDescriptor validated, const ResolvedEntries& entries,
     const std::string& path) {
     const auto& sync = entries.sync;
     const auto& async = entries.async;
@@ -275,12 +275,12 @@ struct ResolvedEntries {
 
 std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError> PluginLoader::load(
     const std::string& path) {
-    auto opened = SharedLibrary::open(path);
+    auto opened = plugin::SharedLibrary::open(path);
     if (!opened) {
         return std::unexpected(make_error(plugin::PluginError::Code::LOAD_FAILED,
                                           fmt::format("Failed to load driver '{}': {}", path, opened.error())));
     }
-    auto library = std::make_shared<SharedLibrary>(std::move(*opened));
+    auto library = std::make_shared<plugin::SharedLibrary>(std::move(*opened));
 
     const auto raw_descriptor = fetch_descriptor(*library, path);
     if (!raw_descriptor) {

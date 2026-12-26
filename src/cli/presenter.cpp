@@ -36,7 +36,7 @@ std::string driver_description_error(std::string_view name, const domain::Driver
 }
 }  // namespace
 
-int Cli::present_driver_list(const std::vector<app::DriverListItem>& items) {
+int cli::present_driver_list(const std::vector<app::DriverListItem>& items) {
     if (items.empty()) {
         std::println("No drivers loaded.");
         return EXIT_SUCCESS;
@@ -55,7 +55,7 @@ int Cli::present_driver_list(const std::vector<app::DriverListItem>& items) {
     return EXIT_SUCCESS;
 }
 
-int Cli::present_driver_info(std::string_view name,
+int cli::present_driver_info(std::string_view name,
                              const std::expected<app::DriverDescription, domain::DriverError>& result) {
     if (!result) {
         std::println(std::cerr, "Error: {}", driver_description_error(name, result.error()));
@@ -71,7 +71,7 @@ int Cli::present_driver_info(std::string_view name,
     return EXIT_SUCCESS;
 }
 
-int Cli::present_interface_list(const std::vector<app::InterfaceListItem>& items) {
+int cli::present_interface_list(const std::vector<app::InterfaceListItem>& items) {
     if (items.empty()) {
         std::println("No network interfaces found.");
         return EXIT_SUCCESS;
@@ -91,7 +91,7 @@ int Cli::present_interface_list(const std::vector<app::InterfaceListItem>& items
     return EXIT_SUCCESS;
 }
 
-int Cli::present_interface_ip(const std::string& name,
+int cli::present_interface_ip(const std::string& name,
                               const std::optional<std::vector<domain::InetAddress>>& addresses) {
     if (!addresses.has_value()) {
         std::println(std::cerr, "Error: Interface {} not found", name);
@@ -104,7 +104,7 @@ int Cli::present_interface_ip(const std::string& name,
     return EXIT_SUCCESS;
 }
 
-int Cli::present_dns_resolve(const app::DnsResolveOutcome& outcome) {
+int cli::present_dns_resolve(const app::DnsResolveOutcome& outcome) {
     const auto type = domain::record_kind_to_str(outcome.type);
     if (!outcome.lookup.has_value()) {
         std::println("DNS lookup for {} ({}) failed: {}", outcome.host, type, outcome.lookup.error().message);
@@ -126,7 +126,7 @@ int Cli::present_dns_resolve(const app::DnsResolveOutcome& outcome) {
 }
 
 namespace {
-[[nodiscard]] std::string format_resolver_server(const Cli::DnsServerView& server) {
+[[nodiscard]] std::string format_resolver_server(const cli::DnsServerView& server) {
     if (!server.endpoint.has_value()) {
         // Display helper must never fail: show the raw address as-is.
         return server.original;
@@ -144,7 +144,7 @@ namespace {
 
 }  // namespace
 
-int Cli::present_dns_resolver(const bool use_custom_servers, const domain::ResolverStrategy strategy,
+int cli::present_dns_resolver(const bool use_custom_servers, const domain::ResolverStrategy strategy,
                               const std::vector<DnsServerView>& servers) {
     std::println(
         "DNS resolver configuration:\n"
@@ -162,12 +162,12 @@ int Cli::present_dns_resolver(const bool use_custom_servers, const domain::Resol
     return EXIT_SUCCESS;
 }
 
-int Cli::present_config_show(const std::string_view json) {
+int cli::present_config_show(const std::string_view json) {
     std::println("{}", json);
     return EXIT_SUCCESS;
 }
 
-int Cli::present_config_test(const ConfigTestOutcome& outcome) {
+int cli::present_config_test(const ConfigTestOutcome& outcome) {
     if (!outcome.error.has_value()) {
         if (!outcome.quiet) {
             std::println("Configuration file test passed");
@@ -196,9 +196,9 @@ int Cli::present_config_test(const ConfigTestOutcome& outcome) {
     return EXIT_FAILURE;
 }
 
-int Cli::present_info() {
+int cli::present_info() {
     std::println("Build configuration:");
-    std::println("  {:<20} {}", "Version:", YADDNSC::get_full_version());
+    std::println("  {:<20} {}", "Version:", yaddnsc::get_full_version());
     std::println("  {:<20} {}", "Build ID:", BuildId::full_id());
     std::println("  {:<20} {}", "C library:", BuildId::LIBC_TYPE);
     if (BuildId::GLIBCXX_CXX11_ABI) {
@@ -231,11 +231,11 @@ int Cli::present_info() {
     return EXIT_SUCCESS;
 }
 
-int Cli::present_error(const std::string_view message) {
+int cli::present_error(const std::string_view message) {
     std::println(std::cerr, "Error: {}", message);
     return EXIT_FAILURE;
 }
 
-int Cli::present_error(const std::exception& e) {
+int cli::present_error(const std::exception& e) {
     return present_error(e.what());
 }

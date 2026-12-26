@@ -25,10 +25,10 @@
 
 namespace {
 
-using Config::Diagnostic::adapt_error;
-using Config::Diagnostic::ErrorKind;
-using Config::Diagnostic::ParseFailure;
-using Config::Diagnostic::scan_policy;
+using config::diagnostic::adapt_error;
+using config::diagnostic::ErrorKind;
+using config::diagnostic::ParseFailure;
+using config::diagnostic::scan_policy;
 
 /// A Glaze code and the ErrorKind the adapter maps it to.
 struct CodeMapping {

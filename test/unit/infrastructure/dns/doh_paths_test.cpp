@@ -46,7 +46,7 @@ namespace {
 
 /// An IP-literal endpoint, already parsed as the production path hands it over:
 /// the URL host bypasses the injected resolver.
-const Uri DOH_ENDPOINT = *Uri::parse("https://203.0.113.10/dns-query");
+const support::Uri DOH_ENDPOINT = *support::Uri::parse("https://203.0.113.10/dns-query");
 
 /// Answers the one DoH query it is sent with a minimal well-formed A record and
 /// then reports EOF. The connection is keep-alive, so the session still owns it
@@ -192,7 +192,7 @@ TEST(DohResolver, query_EndpointHostRejectedByTheReassembledUrl_IsAConfigError) 
     auto factory = std::make_shared<EchoFactory>();
     http::Options options;
     options.factory = factory;
-    dns::DohResolver resolver{*Uri::parse("https://x:y:8443/dns-query"), std::move(options)};
+    dns::DohResolver resolver{*support::Uri::parse("https://x:y:8443/dns-query"), std::move(options)};
 
     const auto result = coro::run(resolver.query("x.test", domain::RecordKind::A));
 

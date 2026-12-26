@@ -15,7 +15,6 @@ namespace app {
 struct DnsResolveOutcome;
 struct DriverListItem;
 struct InterfaceInfo;
-using InterfaceListItem = InterfaceInfo;
 struct DriverDescription;
 }  // namespace app
 
@@ -28,7 +27,7 @@ struct DriverError;
 /// exit codes. Config adapters provide already-redacted JSON; presentation
 /// owns output wording and quiet behavior, not secret classification.
 /// Nothing in this file performs business I/O.
-namespace Cli {
+namespace cli {
 
 /// Presentation category selecting a compatibility-stable config-test prefix.
 struct ConfigTestError {
@@ -69,7 +68,7 @@ struct DnsServerView {
                                       const std::expected<app::DriverDescription, domain::DriverError>& result);
 
 /// `interface list` — all interfaces with their addresses.
-[[nodiscard]] int present_interface_list(const std::vector<app::InterfaceListItem>& items);
+[[nodiscard]] int present_interface_list(const std::vector<app::InterfaceInfo>& items);
 
 /// `interface ip` — addresses of one interface; a missing interface prints
 /// the compatibility-stable "Error: Interface <name> not found" line and exits FAILURE.
@@ -96,6 +95,6 @@ struct DnsServerView {
 [[nodiscard]] int present_error(std::string_view message);
 [[nodiscard]] int present_error(const std::exception& e);
 
-}  // namespace Cli
+}  // namespace cli
 
 #endif  // YADDNSC_CLI_PRESENTER_H

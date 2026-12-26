@@ -10,7 +10,7 @@
 #include <openssl/x509.h>
 #include <spdlog/spdlog.h>
 
-namespace Utils::Cert {
+namespace net::cert {
 
 // ── Cached hardcoded search paths (tier 4) ──────────────────────────────
 
@@ -95,4 +95,4 @@ std::optional<std::string> discover_ca_bundle() {
     return ca_bundle;
 }
 
-}  // namespace Utils::Cert
+}  // namespace net::cert

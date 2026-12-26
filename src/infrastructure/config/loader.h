@@ -13,7 +13,7 @@
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
 
-namespace Config {
+namespace config {
 struct AppConfig;
 
 /// Glaze-free view of the raw resolver section for diagnostic inspection.
@@ -47,6 +47,6 @@ load_and_validate_resolver_settings(const std::string& config_path);
 [[nodiscard]] std::expected<RawResolverView, domain::ConfigError> load_raw_resolver_view(
     const std::string& config_path);
 
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_LOADER_H

@@ -24,7 +24,7 @@ TEST(CertUtilEnvOverrideTest, DiscoverCaBundle_EnvVarHit) {
         ASSERT_TRUE(out.good());
     }
     const ComponentTest::ScopedEnvVar env("SSL_CERT_FILE", file.c_str());
-    const auto path = Utils::Cert::discover_ca_bundle();
+    const auto path = net::cert::discover_ca_bundle();
     ASSERT_TRUE(path.has_value());
     EXPECT_EQ(*path, file);
 }

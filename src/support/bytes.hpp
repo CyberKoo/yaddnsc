@@ -8,7 +8,7 @@
 #include <span>
 
 /// Big-endian byte-order helpers.
-namespace Utils::Bytes {
+namespace support::bytes {
 /// Read a 16-bit big-endian value from a raw pointer.
 [[nodiscard]] constexpr std::uint16_t read_u16_be(const std::uint8_t* buf) noexcept {
     return static_cast<std::uint16_t>((static_cast<std::uint16_t>(buf[0]) << 8) | static_cast<std::uint16_t>(buf[1]));
@@ -97,6 +97,6 @@ inline void write_u16_be(std::span<std::uint8_t> buf, std::size_t offset, std::u
     assert(offset <= buf.size() && buf.size() - offset >= 2);
     write_u16_be(buf.data() + offset, value);
 }
-}  // namespace Utils::Bytes
+}  // namespace support::bytes
 
 #endif  // YADDNSC_SUPPORT_BYTES_HPP

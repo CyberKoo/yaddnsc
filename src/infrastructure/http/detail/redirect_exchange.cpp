@@ -91,8 +91,9 @@ coro::Task<std::expected<Response, Error>> exchange_hop(const Origin& origin, st
 
 }  // namespace
 
-coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, Request request, const Options& options,
-                                                              Session* initial_session, bool session_locked) {
+coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri current_uri, Request request,
+                                                              const Options& options, Session* initial_session,
+                                                              bool session_locked) {
     Origin origin{
         .scheme = std::string(current_uri.get_schema()),
         .host = std::string(current_uri.get_host()),
@@ -137,7 +138,7 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(Uri current_uri, R
 
 coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, Request request, const Options& options,
                                                               Session* initial_session, const bool session_locked) {
-    auto uri = Uri::parse(url);
+    auto uri = support::Uri::parse(url);
     if (!uri || (uri->get_schema() != "http" && uri->get_schema() != "https") || uri->get_host().empty()) {
         co_return std::unexpected(
             Error{ErrorCode::INVALID_URL, initial_session != nullptr

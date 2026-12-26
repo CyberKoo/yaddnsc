@@ -65,14 +65,14 @@ TEST(ConfigResolverStrategyTest, DefaultIsFallback) {
 // ===========================================================================
 
 TEST(ConfigDriverConfigTest, DefaultValues) {
-    Config::DriverConfig cfg{};
+    config::DriverConfig cfg{};
     EXPECT_FALSE(cfg.driver_dir.has_value());
     EXPECT_FALSE(cfg.auto_discover);
     EXPECT_TRUE(cfg.load.empty());
 }
 
 TEST(ConfigDriverConfigTest, AggregateInit) {
-    Config::DriverConfig cfg{
+    config::DriverConfig cfg{
         .driver_dir = "/custom/drivers",
         .auto_discover = true,
         .load = {"cloudflare", "digital_ocean"},
@@ -90,14 +90,14 @@ TEST(ConfigDriverConfigTest, AggregateInit) {
 // ===========================================================================
 
 TEST(ConfigResolverConfigTest, DefaultValues) {
-    Config::ResolverConfig cfg{};
+    config::ResolverConfig cfg{};
     EXPECT_FALSE(cfg.use_custom_servers);
     EXPECT_TRUE(cfg.servers.empty());
     EXPECT_EQ(cfg.strategy, domain::ResolverStrategy::CONCURRENT);
 }
 
 TEST(ConfigResolverConfigTest, AggregateInit) {
-    Config::ResolverConfig cfg{
+    config::ResolverConfig cfg{
         .use_custom_servers = true,
         .servers = {{"8.8.8.8", 53}},
         .strategy = domain::ResolverStrategy::FALLBACK,
@@ -114,7 +114,7 @@ TEST(ConfigResolverConfigTest, AggregateInit) {
 // ===========================================================================
 
 TEST(ConfigSubdomainConfigTest, DefaultValues) {
-    Config::SubdomainConfig cfg{};
+    config::SubdomainConfig cfg{};
     EXPECT_TRUE(cfg.name.empty());
     // No record type configured — the normaliser falls back to A with a warning.
     EXPECT_FALSE(cfg.type.has_value());
@@ -129,7 +129,7 @@ TEST(ConfigSubdomainConfigTest, DefaultValues) {
 }
 
 TEST(ConfigSubdomainConfigTest, AggregateInit) {
-    Config::SubdomainConfig cfg{
+    config::SubdomainConfig cfg{
         .name = "www",
         .type = domain::RecordKind::AAAA,
         .interface = "eth0",
@@ -154,7 +154,7 @@ TEST(ConfigSubdomainConfigTest, AggregateInit) {
 // ===========================================================================
 
 TEST(ConfigDomainConfigTest, DefaultValues) {
-    Config::DomainConfig cfg{};
+    config::DomainConfig cfg{};
     EXPECT_TRUE(cfg.name.empty());
     EXPECT_EQ(cfg.update_interval, 0);
     EXPECT_EQ(cfg.force_update, 0);
@@ -163,12 +163,12 @@ TEST(ConfigDomainConfigTest, DefaultValues) {
 }
 
 TEST(ConfigDomainConfigTest, AggregateInit) {
-    Config::SubdomainConfig sub{
+    config::SubdomainConfig sub{
         .name = "@",
         .type = domain::RecordKind::A,
     };
 
-    Config::DomainConfig cfg{
+    config::DomainConfig cfg{
         .name = "example.com",
         .update_interval = 300,
         .force_update = 3600,
@@ -190,14 +190,14 @@ TEST(ConfigDomainConfigTest, AggregateInit) {
 
 TEST(ConfigAppConfigTest, DefaultValues) {
     // AppConfig has nested structs; default-init should zero everything.
-    Config::AppConfig cfg{};
+    config::AppConfig cfg{};
     EXPECT_FALSE(cfg.drivers.auto_discover);
     EXPECT_FALSE(cfg.resolver.use_custom_servers);
     EXPECT_TRUE(cfg.domains.empty());
 }
 
 TEST(ConfigAppConfigTest, AggregateInit) {
-    Config::AppConfig cfg{
+    config::AppConfig cfg{
         .drivers = {.driver_dir = "./drivers", .auto_discover = true},
         .resolver = {.use_custom_servers = true, .servers = {{"9.9.9.9", 53}}},
         .domains =
@@ -221,14 +221,14 @@ TEST(ConfigAppConfigTest, AggregateInit) {
 // ===========================================================================
 
 TEST(ConfigTypeTraitsTest, ConfigStructsAreMoveable) {
-    EXPECT_TRUE(std::is_move_constructible_v<Config::DriverConfig>);
-    EXPECT_TRUE(std::is_move_assignable_v<Config::DriverConfig>);
-    EXPECT_TRUE(std::is_move_constructible_v<Config::ResolverConfig>);
-    EXPECT_TRUE(std::is_move_assignable_v<Config::ResolverConfig>);
-    EXPECT_TRUE(std::is_move_constructible_v<Config::SubdomainConfig>);
-    EXPECT_TRUE(std::is_move_assignable_v<Config::SubdomainConfig>);
-    EXPECT_TRUE(std::is_move_constructible_v<Config::DomainConfig>);
-    EXPECT_TRUE(std::is_move_assignable_v<Config::DomainConfig>);
-    EXPECT_TRUE(std::is_move_constructible_v<Config::AppConfig>);
-    EXPECT_TRUE(std::is_move_assignable_v<Config::AppConfig>);
+    EXPECT_TRUE(std::is_move_constructible_v<config::DriverConfig>);
+    EXPECT_TRUE(std::is_move_assignable_v<config::DriverConfig>);
+    EXPECT_TRUE(std::is_move_constructible_v<config::ResolverConfig>);
+    EXPECT_TRUE(std::is_move_assignable_v<config::ResolverConfig>);
+    EXPECT_TRUE(std::is_move_constructible_v<config::SubdomainConfig>);
+    EXPECT_TRUE(std::is_move_assignable_v<config::SubdomainConfig>);
+    EXPECT_TRUE(std::is_move_constructible_v<config::DomainConfig>);
+    EXPECT_TRUE(std::is_move_assignable_v<config::DomainConfig>);
+    EXPECT_TRUE(std::is_move_constructible_v<config::AppConfig>);
+    EXPECT_TRUE(std::is_move_assignable_v<config::AppConfig>);
 }

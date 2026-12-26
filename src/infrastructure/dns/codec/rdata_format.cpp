@@ -78,7 +78,7 @@ using FormatResult = std::expected<std::string, domain::DnsErrorInfo>;
         return parse_error(fmt::format("Invalid MX record RDATA length: {}", rdlen));
     }
     const auto rdata = wire.subspan(rdata_offset, rdlen);
-    const auto pref = Utils::Bytes::read_u16_be(rdata);
+    const auto pref = support::bytes::read_u16_be(rdata);
     std::size_t name_offset = rdata_offset + 2;
     auto exchange = decompress_name(wire, name_offset);
     if (!exchange) {
@@ -112,11 +112,11 @@ using FormatResult = std::expected<std::string, domain::DnsErrorInfo>;
         return parse_error("Invalid SOA record: timer fields exceed RDATA length");
     }
     const auto timers = wire.subspan(offset, SOA_TIMERS_SIZE);
-    const auto serial = Utils::Bytes::read_u32_be(timers);
-    const auto refresh = Utils::Bytes::read_u32_be(timers.subspan(4));
-    const auto retry = Utils::Bytes::read_u32_be(timers.subspan(8));
-    const auto expire = Utils::Bytes::read_u32_be(timers.subspan(12));
-    const auto minimum = Utils::Bytes::read_u32_be(timers.subspan(16));
+    const auto serial = support::bytes::read_u32_be(timers);
+    const auto refresh = support::bytes::read_u32_be(timers.subspan(4));
+    const auto retry = support::bytes::read_u32_be(timers.subspan(8));
+    const auto expire = support::bytes::read_u32_be(timers.subspan(12));
+    const auto minimum = support::bytes::read_u32_be(timers.subspan(16));
     return fmt::format("{} {} {} {} {} {} {}", *mname, *rname, serial, refresh, retry, expire, minimum);
 }
 
@@ -126,9 +126,9 @@ using FormatResult = std::expected<std::string, domain::DnsErrorInfo>;
         return parse_error(fmt::format("Invalid SRV record RDATA length: {}", rdlen));
     }
     const auto rdata = wire.subspan(rdata_offset, rdlen);
-    const auto priority = Utils::Bytes::read_u16_be(rdata);
-    const auto weight = Utils::Bytes::read_u16_be(rdata.subspan(2));
-    const auto port = Utils::Bytes::read_u16_be(rdata.subspan(4));
+    const auto priority = support::bytes::read_u16_be(rdata);
+    const auto weight = support::bytes::read_u16_be(rdata.subspan(2));
+    const auto port = support::bytes::read_u16_be(rdata.subspan(4));
     std::size_t name_offset = rdata_offset + 6;
     auto target = decompress_name(wire, name_offset);
     if (!target) {

@@ -11,13 +11,12 @@
 #include "coro/host.h"
 #include "infrastructure/http/types.h"
 
-class DriverCatalog;
-
 namespace logging {
 class ExternalLogger;
 }  // namespace logging
 
 namespace plugin {
+class DriverCatalog;
 struct SessionDependencies;
 
 /// Application-port adapter over immutable driver packages and their protocol

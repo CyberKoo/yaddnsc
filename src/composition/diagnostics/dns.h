@@ -6,9 +6,9 @@ struct DnsResolveRequest;
 struct DnsResolverRequest;
 }  // namespace app
 
-namespace Composition::detail {
+namespace composition::detail {
 [[nodiscard]] int run_dns_resolve(const app::DnsResolveRequest& request);
 [[nodiscard]] int run_dns_resolver(const app::DnsResolverRequest& request);
-}  // namespace Composition::detail
+}  // namespace composition::detail
 
 #endif  // YADDNSC_COMPOSITION_DIAGNOSTICS_DNS_H

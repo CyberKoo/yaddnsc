@@ -112,7 +112,7 @@ struct AsyncHost {
 };
 
 struct AsyncFixture {
-    SharedLibrary library;
+    plugin::SharedLibrary library;
     decltype(&yaddnsc_driver_get_descriptor) get_descriptor = nullptr;
     decltype(&yaddnsc_driver_async_create) create = nullptr;
     decltype(&yaddnsc_driver_async_destroy) destroy = nullptr;
@@ -123,7 +123,7 @@ struct AsyncFixture {
 
 [[nodiscard]] AsyncFixture load_fixture() {
     AsyncFixture fixture;
-    auto library = SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto library = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
     EXPECT_TRUE(library.has_value()) << library.error();
     if (!library) {
         return fixture;

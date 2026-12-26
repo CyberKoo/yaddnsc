@@ -52,7 +52,7 @@ using namespace std::chrono_literals;
 
 /// Random UUID so no other mDNS responder on the network can answer the query.
 [[nodiscard]] std::string unanswerable_hostname() {
-    auto& engine = Utils::Random::engine();
+    auto& engine = support::random::engine();
     std::uniform_int_distribution<int> hex(0, 15);
     constexpr std::string_view digits = "0123456789abcdef";
     std::string name;

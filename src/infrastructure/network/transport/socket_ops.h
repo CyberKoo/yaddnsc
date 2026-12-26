@@ -29,10 +29,10 @@ namespace net::detail {
 
 /// Open a non-blocking, close-on-exec TCP socket matching @p target's family,
 /// with SIGPIPE suppression applied (per send where the platform supports it).
-[[nodiscard]] std::expected<Utils::UniqueFd, IoError> open_tcp_socket(const domain::InetAddress& target) noexcept;
+[[nodiscard]] std::expected<support::UniqueFd, IoError> open_tcp_socket(const domain::InetAddress& target) noexcept;
 
 /// Open a non-blocking, close-on-exec UDP socket of @p family.
-[[nodiscard]] std::expected<Utils::UniqueFd, IoError> open_udp_socket(domain::AddressFamily family) noexcept;
+[[nodiscard]] std::expected<support::UniqueFd, IoError> open_udp_socket(domain::AddressFamily family) noexcept;
 
 /// Connect a non-blocking UDP socket to @p target:@p port (non-blocking route
 /// lookup that scopes the socket to the peer).

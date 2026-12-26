@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 // Internal diagnostic vocabulary. No configuration values are retained.
 enum class JsonKind { NONE, STRING, OBJECT, ARRAY, BOOLEAN, NULL_VALUE, NUMBER, INTEGER, UNEXPECTED };
@@ -91,6 +91,6 @@ struct Expectation {
     bool nullable{false};
 };
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_TYPES_H

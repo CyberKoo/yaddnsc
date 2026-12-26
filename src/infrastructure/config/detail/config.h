@@ -21,7 +21,7 @@ enum class IpSource;
 /// This is the RAW JSON DTO (file format): it may carry Glaze types and
 /// backward-compatibility fields. The normalised, glaze-free runtime model consumed by the
 /// business layers lives in src/domain/config/runtime_config.h.
-namespace Config {
+namespace config {
 
 /// Driver loading configuration.
 struct DriverConfig {
@@ -80,6 +80,6 @@ struct AppConfig {
 /// @return             Parsed AppConfig struct, or a ConfigError if the file is
 ///                     missing, unreadable, or cannot be parsed.
 [[nodiscard]] std::expected<AppConfig, domain::ConfigError> load_config(const std::string& config_path);
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_CONFIG_H

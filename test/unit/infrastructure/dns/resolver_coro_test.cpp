@@ -185,7 +185,7 @@ private:
 
 /// A DoH endpoint on an IP literal: the URL host bypasses the injected resolver.
 /// Held as the parsed Uri the production path hands over, not as a URL string.
-const Uri DOH_ENDPOINT = *Uri::parse("https://203.0.113.10/dns-query");
+const support::Uri DOH_ENDPOINT = *support::Uri::parse("https://203.0.113.10/dns-query");
 
 // ---------------------------------------------------------------------------
 // DoT: the resolve and each address's connect have their own budget
@@ -667,7 +667,7 @@ TEST(DohResolver, blackHoledFirstAddressDoesNotPreventTryingTheSecond) {
     options.resolve = [dead, good](std::string, std::optional<domain::AddressFamily>) -> coro::Task<ResolveResult> {
         co_return std::vector<domain::InetAddress>{dead, good};
     };
-    dns::DohResolver resolver{*Uri::parse("https://doh.test/dns-query"), options};
+    dns::DohResolver resolver{*support::Uri::parse("https://doh.test/dns-query"), options};
     coro::ManualClock clock;
     coro::Loop loop{clock};
     const auto result = coro::run(loop, resolver.query("x.test", domain::RecordKind::A));

@@ -88,7 +88,7 @@ std::uint16_t default_port(const std::string_view scheme) noexcept {
     return scheme == "https" ? 443 : 80;
 }
 
-std::uint16_t effective_port(const Uri& uri) noexcept {
+std::uint16_t effective_port(const support::Uri& uri) noexcept {
     return static_cast<std::uint16_t>(uri.get_port() > 0 ? uri.get_port() : default_port(uri.get_schema()));
 }
 
@@ -101,7 +101,7 @@ std::string make_host_header(const std::string_view scheme, const std::string_vi
     return fmt::format("{}:{}", bracketed, port);
 }
 
-std::string make_target(const Uri& uri) {
+std::string make_target(const support::Uri& uri) {
     return uri.target();
 }
 

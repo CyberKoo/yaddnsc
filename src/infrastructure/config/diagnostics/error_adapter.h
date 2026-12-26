@@ -5,10 +5,10 @@
 
 #include "infrastructure/config/diagnostics/types.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 [[nodiscard]] ParseFailure adapt_error(glz::error_code code);
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_ERROR_ADAPTER_H

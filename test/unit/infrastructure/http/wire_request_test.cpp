@@ -59,13 +59,13 @@ using Header = std::pair<std::string, std::string>;
 // ---------------------------------------------------------------------------
 
 TEST(HttpWireRequestTarget, isThePathAndQueryOfTheUri) {
-    const auto query = Uri::parse("https://example.test/dns-query?name=example.test&type=A");
+    const auto query = support::Uri::parse("https://example.test/dns-query?name=example.test&type=A");
     ASSERT_TRUE(query.has_value());
     EXPECT_EQ(http::make_target(*query), "/dns-query?name=example.test&type=A");
 
     // An explicitly empty query keeps its delimiter, so the peer still sees that
     // a query was present and an empty string was sent as its value.
-    const auto empty_query = Uri::parse("https://example.test/dns-query?");
+    const auto empty_query = support::Uri::parse("https://example.test/dns-query?");
     ASSERT_TRUE(empty_query.has_value());
     EXPECT_EQ(http::make_target(*empty_query), "/dns-query?");
 }
@@ -73,17 +73,17 @@ TEST(HttpWireRequestTarget, isThePathAndQueryOfTheUri) {
 TEST(HttpWireRequestTarget, emptyPath_BecomesTheRootPath) {
     // A URI that carries no path at all (a relative reference, or empty input)
     // must still produce an origin-form target rather than an empty request line.
-    const auto empty = Uri::parse("");
+    const auto empty = support::Uri::parse("");
     ASSERT_TRUE(empty.has_value());
     EXPECT_EQ(http::make_target(*empty), "/");
 
     // A scheme URI normalises its empty path to "/" before it reaches the builder.
-    const auto origin = Uri::parse("https://example.test");
+    const auto origin = support::Uri::parse("https://example.test");
     ASSERT_TRUE(origin.has_value());
     EXPECT_EQ(http::make_target(*origin), "/");
 
     // An origin with only a query keeps the root path in front of the delimiter.
-    const auto root_with_query = Uri::parse("https://example.test?name=example.test");
+    const auto root_with_query = support::Uri::parse("https://example.test?name=example.test");
     ASSERT_TRUE(root_with_query.has_value());
     EXPECT_EQ(http::make_target(*root_with_query), "/?name=example.test");
 }

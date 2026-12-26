@@ -119,30 +119,30 @@ TEST(LogLevelScope, TraceRequestMatchesCompileTimeTraceGate) {
 }
 
 TEST(DaemonProcess, ValidationBudgetMatchesTheRunPathPolicy) {
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.driver_validation_budget, std::chrono::milliseconds(5000));
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.driver_validation_budget,
-              Composition::internal::CONFIG_VALIDATION_BUDGET);
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.driver_validation_budget, std::chrono::milliseconds(5000));
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.driver_validation_budget,
+              composition::detail::CONFIG_VALIDATION_BUDGET);
 }
 
 TEST(DaemonProcess, UpdatePolicyKeepsTheLibraryDefaultsOutsideTheValidationBudget) {
     const app::UpdatePolicy defaults;
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.update_budget, defaults.update_budget);
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.dns_read_budget, defaults.dns_read_budget);
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.ip_source_budget, defaults.ip_source_budget);
-    EXPECT_EQ(Composition::internal::UPDATE_POLICY.driver_validation_budget,
-              Composition::internal::CONFIG_VALIDATION_BUDGET);
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.update_budget, defaults.update_budget);
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.dns_read_budget, defaults.dns_read_budget);
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.ip_source_budget, defaults.ip_source_budget);
+    EXPECT_EQ(composition::detail::UPDATE_POLICY.driver_validation_budget,
+              composition::detail::CONFIG_VALIDATION_BUDGET);
 }
 
 TEST(DaemonProcess, OnlyGracefulShutdownExitsZero) {
-    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::GRACEFUL_SHUTDOWN), EXIT_SUCCESS);
-    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::CONFIGURATION_REJECTED), EXIT_FAILURE);
-    EXPECT_EQ(Daemon::internal::run_exit_code(app::MainLoopOutcome::UPDATE_TASKS_ENDED), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::detail::run_exit_code(app::MainLoopOutcome::GRACEFUL_SHUTDOWN), EXIT_SUCCESS);
+    EXPECT_EQ(composition::daemon::detail::run_exit_code(app::MainLoopOutcome::CONFIGURATION_REJECTED), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::detail::run_exit_code(app::MainLoopOutcome::UPDATE_TASKS_ENDED), EXIT_FAILURE);
 }
 
 TEST(DaemonProcess, EveryNonShutdownOutcomeFailsTheProcess) {
     for (const auto outcome :
          {app::MainLoopOutcome::CONFIGURATION_REJECTED, app::MainLoopOutcome::UPDATE_TASKS_ENDED}) {
         SCOPED_TRACE(static_cast<int>(outcome));
-        EXPECT_NE(Daemon::internal::run_exit_code(outcome), EXIT_SUCCESS);
+        EXPECT_NE(composition::daemon::detail::run_exit_code(outcome), EXIT_SUCCESS);
     }
 }

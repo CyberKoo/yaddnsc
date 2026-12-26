@@ -40,7 +40,7 @@ TEST(CertUtilTest, DiscoverCaBundle_EnvVarNotFound) {
         out << "not a system trust anchor\n";
         ASSERT_TRUE(out.good());
     }
-    const auto path = Utils::Cert::discover_ca_bundle();
+    const auto path = net::cert::discover_ca_bundle();
     if (path) {
         EXPECT_NE(*path, missing);
         EXPECT_NE(*path, "./ca.pem");
@@ -50,7 +50,7 @@ TEST(CertUtilTest, DiscoverCaBundle_EnvVarNotFound) {
     }
     // Cache stability is asserted within this cold scenario, not by test order.
     const ComponentTest::ScopedEnvVar changed_env("SSL_CERT_FILE", "ca.pem");
-    EXPECT_EQ(Utils::Cert::discover_ca_bundle(), path);
+    EXPECT_EQ(net::cert::discover_ca_bundle(), path);
 }
 
 TEST(CertUtilTest, DiscoverCaBundle_EnvVarOverride) {
@@ -65,13 +65,13 @@ TEST(CertUtilTest, DiscoverCaBundle_EnvVarOverride) {
         ASSERT_TRUE(out.good());
     }
     const ComponentTest::ScopedEnvVar env("SSL_CERT_FILE", file.c_str());
-    EXPECT_EQ(Utils::Cert::discover_ca_bundle(), std::optional<std::string>(file));
+    EXPECT_EQ(net::cert::discover_ca_bundle(), std::optional<std::string>(file));
     const ComponentTest::ScopedEnvVar changed_env("SSL_CERT_FILE", "/nonexistent/ca.pem");
-    EXPECT_EQ(Utils::Cert::discover_ca_bundle(), std::optional<std::string>(file));
+    EXPECT_EQ(net::cert::discover_ca_bundle(), std::optional<std::string>(file));
 }
 
 TEST(CertUtilTest, DiscoverCaBundle_Basic) {
-    const auto path = Utils::Cert::discover_ca_bundle();
+    const auto path = net::cert::discover_ca_bundle();
     if (path) {
         EXPECT_FALSE(path->empty());
     }

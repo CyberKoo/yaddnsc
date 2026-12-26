@@ -172,7 +172,7 @@ plugin::DriverLoadResult DriverLoader::load(const domain::DriverSettings& settin
 
     plugin::DriverLoadReport report;
     auto load = settings.load;
-    Utils::dedupe(load);
+    support::dedupe(load);
     for (const auto& driver : load) {
         auto loaded = load_one(resolve_driver_path(base_dir, driver).string());
         if (!loaded) {

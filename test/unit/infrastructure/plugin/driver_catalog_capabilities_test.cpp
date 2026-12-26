@@ -1,6 +1,6 @@
 //
 // Capability-bit translation in the driver catalog
-// (src/infrastructure/plugin/driver_catalog.cpp, DriverCatalog::describe).
+// (src/infrastructure/plugin/driver_catalog.cpp, plugin::DriverCatalog::describe).
 //
 // The descriptor's YADDNSC_DRIVER_CAPABILITY_* bits are translated into the
 // record kinds the application layer sees, so that layer never handles an ABI
@@ -54,7 +54,7 @@ namespace {
 }
 
 /// Load one driver image and register its package in the catalog.
-void load_into(DriverCatalog& catalog, const std::string& path) {
+void load_into(plugin::DriverCatalog& catalog, const std::string& path) {
     const auto loaded = DriverLoader::load(make_settings_for(path));
     ASSERT_TRUE(loaded) << loaded.error().message;
     for (const auto& package : loaded->packages) {
@@ -65,7 +65,7 @@ void load_into(DriverCatalog& catalog, const std::string& path) {
 }  // namespace
 
 TEST(DriverCatalogCapabilities, AaaaOnlyPlugin_ReportsAaaaAndNeverADefaultA) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     load_into(catalog, AAAA_ONLY_FIXTURE);
 
     const auto result = catalog.describe("aaaa_only");
@@ -82,7 +82,7 @@ TEST(DriverCatalogCapabilities, PluginWithNoCapabilityBits_ReportsNoRecordKinds)
     // The empty set is the honest answer: the gate in the gateway refuses
     // every record type for such a plugin, which is the intended behaviour
     // rather than a silent default to A.
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     load_into(catalog, NO_CAPS_FIXTURE);
 
     const auto result = catalog.describe("no_caps");
@@ -95,7 +95,7 @@ TEST(DriverCatalogCapabilities, PluginWithNoCapabilityBits_ReportsNoRecordKinds)
 TEST(DriverCatalogCapabilities, DescribeOfAnUnloadedDriver_IsNotFoundRatherThanEmpty) {
     // A name that was never loaded must not be confused with a loaded plugin
     // that declares no records: one is an error, the other a description.
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     load_into(catalog, NO_CAPS_FIXTURE);
 
     const auto result = catalog.describe("aaaa_only");  // never loaded here

@@ -20,7 +20,7 @@ namespace dns {
 struct ResolverEndpoint {
     enum class Kind { CLASSIC, DOT, DOH, DOQ };
     Kind kind;
-    Uri uri;
+    support::Uri uri;
     std::uint16_t port;
     std::optional<domain::InetAddress> literal;
 };

@@ -21,7 +21,9 @@
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
+namespace support {
 class Uri;
+}  // namespace support
 
 namespace http {
 class PersistentClient;
@@ -63,7 +65,7 @@ public:
     /// @pre `endpoint` satisfies the endpoint module's contract. It is a
     ///      precondition, not a runtime check: a violation is a programming
     ///      defect, reported by the HTTP client as std::invalid_argument.
-    DohResolver(const Uri& endpoint, http::Options options, Policy policy = {});
+    DohResolver(const support::Uri& endpoint, http::Options options, Policy policy = {});
 
     ~DohResolver() override;
 

@@ -4,7 +4,7 @@
 
 #include "infrastructure/config/diagnostics/suggestion.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 namespace {
 /// Whether the code means the text itself is not well-formed JSON.
 [[nodiscard]] bool is_syntax_error(ErrorKind code) noexcept {
@@ -200,4 +200,4 @@ Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input
     return decide_for_route(failure, site, classify_route(failure, site, input), schema);
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

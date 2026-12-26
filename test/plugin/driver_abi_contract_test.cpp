@@ -97,7 +97,7 @@ void expect_error_untouched(const yaddnsc_error& actual, const yaddnsc_error& re
 /// The four raw entry points, resolved by hand so NULL arguments can be
 /// passed (the package trampolines take references).
 struct RawPlugin {
-    SharedLibrary library;
+    plugin::SharedLibrary library;
     decltype(&yaddnsc_driver_get_descriptor) get_descriptor = nullptr;
     decltype(&yaddnsc_driver_create) create = nullptr;
     decltype(&yaddnsc_driver_destroy) destroy = nullptr;
@@ -107,7 +107,7 @@ struct RawPlugin {
 
 [[nodiscard]] RawPlugin resolve_raw() {
     RawPlugin raw;
-    auto library = SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto library = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
     EXPECT_TRUE(library.has_value()) << library.error();
     if (!library) {
         return raw;
@@ -973,7 +973,7 @@ TEST(DriverAbiContract, ConcurrentCreateFailuresAreIsolated) {
     ASSERT_NE(module, nullptr);
 
     // Arm two injected create() failures through the test control export.
-    auto control = SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto control = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
     ASSERT_TRUE(control.has_value()) << control.error();
     auto* set_failures =
         reinterpret_cast<void (*)(int)>(control->resolve("test_plugin_set_create_failures"));  // NOLINT

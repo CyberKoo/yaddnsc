@@ -56,7 +56,7 @@ enum class FrameError {
     }
 
     std::vector<std::uint8_t> framed(2 + message.size());
-    Utils::Bytes::write_u16_be(std::span<std::uint8_t>{framed}.first(2), static_cast<std::uint16_t>(message.size()));
+    support::bytes::write_u16_be(std::span<std::uint8_t>{framed}.first(2), static_cast<std::uint16_t>(message.size()));
     if (!message.empty()) {
         std::memcpy(framed.data() + 2, message.data(), message.size());
     }
@@ -69,7 +69,7 @@ enum class FrameError {
 /// announced length exceeds MAX_RESPONSE_SIZE — well below the 65535 the
 /// prefix could encode (RFC 1035 §4.2.2), see the constant's rationale.
 [[nodiscard]] inline std::expected<std::size_t, FrameError> read_length(const std::span<const std::uint8_t, 2> prefix) {
-    const std::size_t length = Utils::Bytes::read_u16_be(prefix);
+    const std::size_t length = support::bytes::read_u16_be(prefix);
     if (length == 0) {
         return std::unexpected(FrameError::INVALID_LENGTH);
     }

@@ -11,7 +11,7 @@
 #include "infrastructure/config/diagnostics/types.h"
 #include "support/fmt.hpp"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 namespace {
 /// Display paths only here; other components use exact key/index components.
 [[nodiscard]] std::string render_path(const Path& path) {
@@ -204,4 +204,4 @@ std::string render(std::string_view config_path, const Diagnosis& diagnosis) {
                        reason);
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

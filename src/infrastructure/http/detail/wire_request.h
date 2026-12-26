@@ -20,7 +20,9 @@
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/http/types.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 
+namespace support {
 class Uri;
+}  // namespace support
 
 namespace http {
 
@@ -28,14 +30,14 @@ namespace http {
 [[nodiscard]] std::uint16_t default_port(std::string_view scheme) noexcept;
 
 /// Effective port for a parsed URI (explicit port if positive, else default_port).
-[[nodiscard]] std::uint16_t effective_port(const Uri& uri) noexcept;
+[[nodiscard]] std::uint16_t effective_port(const support::Uri& uri) noexcept;
 
 /// Host header value per RFC 7230 §5.4: bracket an IPv6 literal, omit a
 /// default port.
 [[nodiscard]] std::string make_host_header(std::string_view scheme, std::string_view host, std::uint16_t port);
 
 /// path + query for the request line ("/" when the path is empty).
-[[nodiscard]] std::string make_target(const Uri& uri);
+[[nodiscard]] std::string make_target(const support::Uri& uri);
 
 /// Validate user-supplied request fields before serialization.
 [[nodiscard]] std::expected<void, Error> validate_request(const Request& request);

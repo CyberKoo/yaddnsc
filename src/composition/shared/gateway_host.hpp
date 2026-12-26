@@ -14,7 +14,9 @@
 #include "infrastructure/http/types.h"
 #include "infrastructure/plugin/driver_gateway.h"
 
+namespace plugin {
 class DriverCatalog;
+}
 
 namespace coro {
 class Loop;
@@ -24,7 +26,7 @@ namespace logging {
 class ExternalLogger;
 }  // namespace logging
 
-namespace Composition::internal {
+namespace composition::detail {
 
 /// Run a coroutine session backed by a composition-owned DriverGateway.
 ///
@@ -36,8 +38,8 @@ template<typename Fn>
     requires requires(Fn& fn, plugin::DriverGateway& gateway) {
         { std::invoke(fn, gateway) } -> std::same_as<coro::Task<void>>;
     }
-void run_with_driver_gateway(coro::Loop& loop, const DriverCatalog& catalog, const logging::ExternalLogger& logger,
-                             const http::Options& http_options, Fn&& fn) {
+void run_with_driver_gateway(coro::Loop& loop, const plugin::DriverCatalog& catalog,
+                             const logging::ExternalLogger& logger, const http::Options& http_options, Fn&& fn) {
     coro::run(loop, coro::with_nursery(
                         std::unique_ptr<plugin::DriverGateway>{},
                         [&](coro::Nursery& root, std::unique_ptr<plugin::DriverGateway>& gateway) -> coro::Task<void> {
@@ -47,6 +49,6 @@ void run_with_driver_gateway(coro::Loop& loop, const DriverCatalog& catalog, con
                         }));
 }
 
-}  // namespace Composition::internal
+}  // namespace composition::detail
 
 #endif  // YADDNSC_COMPOSITION_SHARED_GATEWAY_HOST_HPP

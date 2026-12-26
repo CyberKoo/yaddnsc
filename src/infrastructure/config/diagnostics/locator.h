@@ -6,7 +6,7 @@
 
 #include "infrastructure/config/diagnostics/types.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 struct ScanPolicy {
     bool key_offset_after_quote{false};
@@ -23,6 +23,6 @@ struct ScanPolicy {
 /// reported as a missing-value fact, never as an indexed element.
 [[nodiscard]] Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy = {});
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_LOCATOR_H

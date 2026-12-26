@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace Utils::IpLiteral {
+namespace support::ip_literal {
 
 namespace {
 
@@ -279,4 +279,4 @@ std::string format_ipv6(const std::span<const std::uint8_t, 16> bytes) {
     return out;
 }
 
-}  // namespace Utils::IpLiteral
+}  // namespace support::ip_literal

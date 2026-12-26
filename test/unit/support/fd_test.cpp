@@ -32,7 +32,7 @@
 // ── Default construction ─────────────────────────────────────────────────────
 
 TEST(UniqueFdTest, DefaultConstructor_IsInvalid) {
-    Utils::UniqueFd fd;
+    support::UniqueFd fd;
     EXPECT_FALSE(fd);
     EXPECT_EQ(fd.get(), -1);
 }
@@ -44,7 +44,7 @@ TEST(UniqueFdTest, ConstructFromRawFd) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    Utils::UniqueFd fd(raw);
+    support::UniqueFd fd(raw);
     EXPECT_TRUE(fd);
     EXPECT_EQ(fd.get(), raw);
 }
@@ -55,8 +55,8 @@ TEST(UniqueFdTest, MoveConstructor_TransfersOwnership) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    Utils::UniqueFd fd1(raw);
-    Utils::UniqueFd fd2(std::move(fd1));
+    support::UniqueFd fd1(raw);
+    support::UniqueFd fd2(std::move(fd1));
 
     EXPECT_TRUE(fd2);
     EXPECT_EQ(fd2.get(), raw);
@@ -74,8 +74,8 @@ TEST(UniqueFdTest, MoveAssignment_TransfersOwnership) {
     ASSERT_GE(raw1, 0);
     ASSERT_GE(raw2, 0);
 
-    Utils::UniqueFd fd1(raw1);
-    Utils::UniqueFd fd2(raw2);
+    support::UniqueFd fd1(raw1);
+    support::UniqueFd fd2(raw2);
 
     fd2 = std::move(fd1);
 
@@ -92,7 +92,7 @@ TEST(UniqueFdTest, SelfMoveAssignment_NoOp) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    Utils::UniqueFd fd(raw);
+    support::UniqueFd fd(raw);
     // Deliberate self-move to verify the no-op guard; suppress the warning
     // that fires precisely because the test does this on purpose.
 #pragma GCC diagnostic push
@@ -113,7 +113,7 @@ TEST(UniqueFdTest, Reset_ReplacesFd) {
     ASSERT_GE(raw1, 0);
     ASSERT_GE(raw2, 0);
 
-    Utils::UniqueFd fd(raw1);
+    support::UniqueFd fd(raw1);
     fd.reset(raw2);
 
     EXPECT_TRUE(fd);
@@ -125,7 +125,7 @@ TEST(UniqueFdTest, Reset_ToNegative_BecomesInvalid) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    Utils::UniqueFd fd(raw);
+    support::UniqueFd fd(raw);
     fd.reset(-1);
 
     EXPECT_FALSE(fd);
@@ -136,7 +136,7 @@ TEST(UniqueFdTest, Reset_DefaultParam_BecomesInvalid) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    Utils::UniqueFd fd(raw);
+    support::UniqueFd fd(raw);
     fd.reset();
 
     EXPECT_FALSE(fd);
@@ -149,7 +149,7 @@ TEST(UniqueFdTest, Release_TransfersOwnership) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    Utils::UniqueFd fd(raw);
+    support::UniqueFd fd(raw);
     int released = fd.release();
 
     EXPECT_EQ(released, raw);
@@ -167,7 +167,7 @@ TEST(UniqueFdTest, Destructor_ClosesFd) {
     ASSERT_EQ(::pipe(fds), 0);
 
     {
-        Utils::UniqueFd read_end(fds[0]);
+        support::UniqueFd read_end(fds[0]);
 
         // Close write end manually so read end sees EOF on close.
         ::close(fds[1]);
@@ -256,10 +256,10 @@ TEST(UniqueFdTest, MakePipe_ReadOnEmptyPipe_ReturnsEagain) {
 // ── UniqueFd is move-only ─────────────────────────────────────────────────────
 
 TEST(UniqueFdTest, IsMoveOnly) {
-    EXPECT_TRUE(std::is_move_constructible_v<Utils::UniqueFd>);
-    EXPECT_TRUE(std::is_move_assignable_v<Utils::UniqueFd>);
-    EXPECT_FALSE(std::is_copy_constructible_v<Utils::UniqueFd>);
-    EXPECT_FALSE(std::is_copy_assignable_v<Utils::UniqueFd>);
+    EXPECT_TRUE(std::is_move_constructible_v<support::UniqueFd>);
+    EXPECT_TRUE(std::is_move_assignable_v<support::UniqueFd>);
+    EXPECT_FALSE(std::is_copy_constructible_v<support::UniqueFd>);
+    EXPECT_FALSE(std::is_copy_assignable_v<support::UniqueFd>);
 }
 
 // ── bool conversion ───────────────────────────────────────────────────────────
@@ -267,11 +267,11 @@ TEST(UniqueFdTest, IsMoveOnly) {
 TEST(UniqueFdTest, BoolConversion_ValidFd_ReturnsTrue) {
     int raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
-    Utils::UniqueFd fd(raw);
+    support::UniqueFd fd(raw);
     EXPECT_TRUE(static_cast<bool>(fd));
 }
 
 TEST(UniqueFdTest, BoolConversion_InvalidFd_ReturnsFalse) {
-    const Utils::UniqueFd fd;
+    const support::UniqueFd fd;
     EXPECT_FALSE(static_cast<bool>(fd));
 }

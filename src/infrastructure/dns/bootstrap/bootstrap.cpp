@@ -115,7 +115,7 @@ struct ServerResult {
         // config defect for this entry; the remaining servers can still answer.
         // Warn at warn level: the race loop below records the failure only at
         // debug level, and a skipped server is worth seeing without it.
-        const auto redacted = Utils::redacted_uri_credentials(server.address);
+        const auto redacted = support::redacted_uri_credentials(server.address);
         const std::string_view defect =
             address ? "must use a nonzero port" : "must be an IP literal with a nonzero port";
         SPDLOG_WARN(R"(Skipping bootstrap DNS server "{}": {})", redacted, defect);
@@ -165,7 +165,7 @@ struct ServerResult {
             const auto& server = servers[attempt.index];
             if (logging::level_enabled(spdlog::level::debug)) {
                 SPDLOG_DEBUG(R"(Bootstrap DNS lookup for "{}" via {}:{} failed: {})", host,
-                             Utils::redacted_uri_credentials(server.address), server.port, error.message);
+                             support::redacted_uri_credentials(server.address), server.port, error.message);
             }
             const bool definitive = error.code == domain::DnsError::INVALID_QUERY;
             if (!has_failure) {

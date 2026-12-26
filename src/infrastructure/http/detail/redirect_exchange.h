@@ -8,7 +8,9 @@
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/types.h"
 
+namespace support {
 class Uri;
+}  // namespace support
 
 namespace http {
 class Session;
@@ -24,7 +26,7 @@ namespace detail {
 
 /// Overload for callers that already hold a validated parsed Uri (such as
 /// PersistentClient), avoiding any URL serialize -> re-parse round trip.
-[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(Uri uri, Request request,
+[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri uri, Request request,
                                                                             const Options& options,
                                                                             Session* initial_session = nullptr,
                                                                             bool session_locked = false);

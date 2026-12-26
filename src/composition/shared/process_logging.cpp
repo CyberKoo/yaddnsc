@@ -9,7 +9,7 @@
 #include "infrastructure/logging/async_logging.h"
 #include "infrastructure/logging/level_scope.h"
 
-namespace Composition::internal {
+namespace composition::detail {
 
 ProcessLogging::ProcessLogging(const std::optional<app::LogLevel> requested) : session_(), level_(requested) {}
 
@@ -30,4 +30,4 @@ void report_bootstrap_failure(const std::exception& error) noexcept {
     logging::shutdown();
 }
 
-}  // namespace Composition::internal
+}  // namespace composition::detail

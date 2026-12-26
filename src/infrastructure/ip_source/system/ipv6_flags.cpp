@@ -122,7 +122,7 @@ struct Ipv6FlagSnapshot::Impl {
     mutable std::map<std::string, unsigned int, std::less<>> ifindex_cache;
 
     Impl() {
-        Utils::UniqueFd sock(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+        support::UniqueFd sock(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
         if (!sock) {
             return;
         }
@@ -185,7 +185,7 @@ struct Ipv6FlagSnapshot::Impl {
 #elif YADDNSC_HAVE_BSD_IN6_FLAGS
 
 struct Ipv6FlagSnapshot::Impl {
-    Utils::UniqueFd sock;
+    support::UniqueFd sock;
 
     Impl() noexcept
 #ifdef SOCK_CLOEXEC

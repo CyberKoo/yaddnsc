@@ -135,24 +135,24 @@ private:
 
 TEST(CliConfigTest, RunShow_ValidConfig_ReturnsZero) {
     TempConfigFile cfg{std::string(Fixtures::MINIMAL_CONFIG)};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_SUCCESS);
 }
 
 TEST(CliConfigTest, RunShow_InvalidJson_ReturnsFailure) {
     TempConfigFile cfg{std::string(Fixtures::INVALID_JSON)};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliConfigTest, RunShow_InvalidJson_PrintsErrorToStderr) {
     TempConfigFile cfg{std::string(Fixtures::INVALID_JSON)};
 
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_FAILURE);
     EXPECT_NE(err.str().find("Error: "), std::string::npos);
 }
 
 TEST(CliConfigTest, RunShow_MissingFile_ReturnsFailure) {
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{"/nonexistent/yaddnsc_config.json"}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{"/nonexistent/yaddnsc_config.json"}), EXIT_FAILURE);
 }
 
 // Intentional behaviour: config show redacts sensitive driver_params fields by
@@ -188,7 +188,7 @@ TEST(CliConfigTest, RunShow_RedactsSensitiveDriverParams) {
     TempConfigFile cfg(config_json);
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_SUCCESS);
     const std::string out = capture.str();
 
     // Every sensitive value is replaced, whatever its original type or nesting.
@@ -233,7 +233,7 @@ TEST(CliConfigTest, RunShow_RedactsUriCredentials) {
     TempConfigFile cfg(config_json);
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigShowRequest{cfg.path()}), EXIT_SUCCESS);
     const std::string out = capture.str();
 
     EXPECT_EQ(out.find("fake-user"), std::string::npos);
@@ -244,7 +244,7 @@ TEST(CliConfigTest, RunShow_RedactsUriCredentials) {
 
 TEST(CliConfigTest, RunTest_ValidConfig_ReturnsZero) {
     TempConfigFile cfg(config_with_simple_driver());
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
 }
 
 TEST(CliConfigTest, RunTest_AutoDiscoverValidConfig_ReturnsZero) {
@@ -254,14 +254,14 @@ TEST(CliConfigTest, RunTest_AutoDiscoverValidConfig_ReturnsZero) {
     ASSERT_FALSE(iface.empty()) << "no network interfaces available";
     TempConfigFile cfg(config_with_interface_source(iface, R"({"url":"http://127.0.0.1:1/ip?ip={ip_addr}"})"));
 
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
 }
 
 TEST(CliConfigTest, RunTest_ValidConfig_PrintsPassed) {
     TempConfigFile cfg(config_with_simple_driver());
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("Configuration file test passed"), std::string::npos);
 }
 
@@ -271,7 +271,7 @@ TEST(CliConfigTest, RunTest_Quiet_PrintsNothingAndPreservesLogLevel) {
     const auto previous_level = spdlog::get_level();
     LoggerCapture logs;
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}, app::LogLevel::TRACE),
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}, app::LogLevel::TRACE),
               EXIT_SUCCESS);
     EXPECT_EQ(capture.str(), "");
     EXPECT_EQ(logs.str(), "");
@@ -282,7 +282,7 @@ TEST(CliConfigTest, RunTest_QuietFailure_RestoresLogLevel) {
     // A quiet failure must still restore the global log level it lowered.
     const auto previous_level = spdlog::get_level();
     TempConfigFile cfg("{");
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path(), /*quiet=*/true}), EXIT_FAILURE);
     EXPECT_EQ(spdlog::get_level(), previous_level);
 }
 
@@ -291,7 +291,7 @@ TEST(CliConfigTest, RunTest_GlobalLogLevel_EnablesDebugLogging) {
     LoggerCapture logs;
     StdoutCapture capture;
 
-    EXPECT_EQ(Composition::run_diagnostic(app::InfoRequest{}, app::LogLevel::DEBUG), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::InfoRequest{}, app::LogLevel::DEBUG), EXIT_SUCCESS);
     EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
     EXPECT_NE(logs.str().find("Log level set to debug"), std::string::npos);
 }
@@ -303,7 +303,7 @@ TEST(CliConfigTest, RunTest_DefaultDiagnosticLevelIsWarn_SuppressesInfo) {
     {
         LoggerCapture logs;
         StdoutCapture capture;
-        EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
+        EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_SUCCESS);
         EXPECT_EQ(logs.str().find("Loaded 1 driver(s)"), std::string::npos);
         EXPECT_NE(capture.str().find("Configuration file test passed"), std::string::npos);
     }
@@ -311,7 +311,7 @@ TEST(CliConfigTest, RunTest_DefaultDiagnosticLevelIsWarn_SuppressesInfo) {
     {
         LoggerCapture logs;
         StdoutCapture capture;
-        EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}, app::LogLevel::INFO), EXIT_SUCCESS);
+        EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}, app::LogLevel::INFO), EXIT_SUCCESS);
         EXPECT_NE(logs.str().find("Loaded 1 driver(s)"), std::string::npos);
         EXPECT_NE(capture.str().find("Configuration file test passed"), std::string::npos);
     }
@@ -323,7 +323,7 @@ TEST(CliConfigTest, RunTest_EmptyDriverDir_ReturnsFailure) {
     TempConfigFile cfg(
         R"({"drivers":{"auto_discover":false,"driver_dir":"","load":["simple/simple.so"]},"resolver":{"use_custom_servers":false},"domains":[]})");
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
     EXPECT_NE(err.str().find("Configuration verification failed:"), std::string::npos);
 }
 
@@ -331,7 +331,7 @@ TEST(CliConfigTest, RunTest_BadDriver_ReturnsFailure) {
     // A driver file that does not exist → fatal plugin load failure.
     TempConfigFile cfg(config_bad_driver());
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
     EXPECT_NE(err.str().find("Fatal error: unrecoverable exception:"), std::string::npos);
 }
 
@@ -345,7 +345,7 @@ TEST(CliConfigTest, RunTest_EmptyCustomResolverFailsBeforeDriverLoading) {
     TempConfigFile cfg(config);
 
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
     EXPECT_NE(err.str().find("Configuration verification failed: use_custom_servers is enabled but no custom resolver "
                              "servers are configured"),
               std::string::npos);
@@ -355,7 +355,7 @@ TEST(CliConfigTest, RunTest_InterfaceMissing_ReturnsFailure) {
     // Environment validation: the interface the subdomain names does not
     // exist, so the config is rejected before any update runs.
     TempConfigFile cfg(config_with_interface_source("no-such-if0", R"({"url":"http://127.0.0.1:1/ip"})"));
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliConfigTest, RunTest_DriverParamRejectedByDriver_ReturnsFailure) {
@@ -366,16 +366,16 @@ TEST(CliConfigTest, RunTest_DriverParamRejectedByDriver_ReturnsFailure) {
     ASSERT_FALSE(iface.empty()) << "no network interfaces available";
     TempConfigFile cfg(config_with_interface_source(iface, "{}"));
 
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliConfigTest, RunTest_InvalidJson_ReturnsFailure) {
     TempConfigFile cfg{std::string(Fixtures::INVALID_JSON)};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliConfigTest, RunTest_MissingFile_ReturnsFailure) {
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{"/nonexistent/yaddnsc_config.json"}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{"/nonexistent/yaddnsc_config.json"}), EXIT_FAILURE);
 }
 
 TEST(CliConfigTest, RunTest_DriverNotLoaded_ReturnsFailure) {
@@ -391,7 +391,7 @@ TEST(CliConfigTest, RunTest_DriverNotLoaded_ReturnsFailure) {
     TempConfigFile cfg(invalid_domain_config);
 
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::ConfigTestRequest{cfg.path()}), EXIT_FAILURE);
     EXPECT_NE(err.str().find("Configuration verification failed: Driver cloudflare not found"), std::string::npos);
 }
 
@@ -399,11 +399,11 @@ TEST(CliConfigTest, RunTest_DriverNotLoaded_ReturnsFailure) {
 TEST(CliConfigTest, ParseThenRun_TestQuietAlias_ReturnsZero) {
     TempConfigFile cfg(config_with_simple_driver());
     const auto parsed = parse({"yaddnsc", "config", "t", "-q", "-c", cfg.path()});
-    const auto* invocation = std::get_if<Cli::Invocation>(&parsed);
+    const auto* invocation = std::get_if<cli::Invocation>(&parsed);
     ASSERT_NE(invocation, nullptr);
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(std::get<app::DiagnosticRequest>(invocation->command), invocation->log_level),
+    EXPECT_EQ(composition::run_diagnostic(std::get<app::DiagnosticRequest>(invocation->command), invocation->log_level),
               EXIT_SUCCESS);
     EXPECT_EQ(capture.str(), "");
 }
@@ -417,7 +417,7 @@ TEST(CliRunTest, Run_GlobalLogLevel_EnablesDebugLogging) {
     TempConfigFile cfg{"{"};
     LoggerCapture logs;
 
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}, app::LogLevel::DEBUG), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{cfg.path()}, app::LogLevel::DEBUG), EXIT_FAILURE);
     EXPECT_EQ(spdlog::get_level(), spdlog::level::info);
     EXPECT_NE(logs.str().find("Log level set to debug"), std::string::npos);
 }
@@ -438,7 +438,7 @@ TEST(CliRunTest, Run_EmptyCustomResolverFailsBeforeDriverLoading) {
 
     StreamCapture out{STDOUT_FILENO};
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
 
     spdlog::set_level(previous_level);
 
@@ -457,7 +457,7 @@ TEST(CliRunTest, Run_InterfaceMissing_ReturnsFailure) {
     // Environment validation failure on the run path: the named interface
     // does not exist, so the main loop never starts.
     TempConfigFile cfg(config_with_interface_source("no-such-if0", R"({"url":"http://127.0.0.1:1/ip?ip={ip_addr}"})"));
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliRunTest, Run_MultipleConfigErrors_AreAggregated) {
@@ -496,7 +496,7 @@ TEST(CliRunTest, Run_MultipleConfigErrors_AreAggregated) {
     // The run handler returns EXIT_FAILURE for an invalid config and never
     // reaches the lifecycle, so this terminates.
     LoggerCapture logs;
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
     EXPECT_NE(logs.str().find("Subdomain a.yaddnsc.test uses interface IP source but 'interface' field is empty"),
               std::string::npos);
     EXPECT_NE(logs.str().find("Subdomain b.yaddnsc.test uses interface IP source but 'interface' field is empty"),
@@ -511,7 +511,7 @@ TEST(CliRunTest, Run_DriverParamRejectedByDriver_FailsTheRun) {
     ASSERT_FALSE(iface.empty()) << "no network interfaces available";
     TempConfigFile cfg(config_with_interface_source(iface, "{}"));
 
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliRunTest, Run_MalformedConfig_ReportsConfigError) {
@@ -520,7 +520,7 @@ TEST(CliRunTest, Run_MalformedConfig_ReportsConfigError) {
     // of letting the exception escape run().
     TempConfigFile cfg{R"({ "domains": [ )"};
     LoggerCapture logs;
-    EXPECT_EQ(Daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::daemon::run(app::DaemonRequest{cfg.path()}), EXIT_FAILURE);
     // The parse diagnostic names the offending file.
     EXPECT_NE(logs.str().find(cfg.path()), std::string::npos);
 }
@@ -533,7 +533,7 @@ TEST(CliDriverTest, RunList_WithDrivers_ReturnsZero) {
     TempConfigFile cfg(config_with_simple_driver());
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_SUCCESS);
     const std::string out = capture.str();
     EXPECT_NE(out.find("Loaded drivers (1):"), std::string::npos);
     EXPECT_NE(out.find("simple"), std::string::npos);
@@ -543,15 +543,15 @@ TEST(CliDriverTest, RunList_NoDrivers_ReturnsZero) {
     TempConfigFile cfg(config_no_drivers());
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("No drivers loaded."), std::string::npos);
 }
 
 TEST(CliDriverTest, RunListAndInfo_IgnoreUnrelatedDomainValidation) {
     TempConfigFile cfg(config_with_simple_driver_no_domains());
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_SUCCESS);
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverInfoRequest{cfg.path(), "simple"}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverInfoRequest{cfg.path(), "simple"}), EXIT_SUCCESS);
     const std::string out = capture.str();
     EXPECT_NE(out.find("Loaded drivers (1):"), std::string::npos);
     EXPECT_NE(out.find("Name:        simple"), std::string::npos);
@@ -559,14 +559,14 @@ TEST(CliDriverTest, RunListAndInfo_IgnoreUnrelatedDomainValidation) {
 
 TEST(CliDriverTest, RunList_InvalidConfig_ReturnsFailure) {
     TempConfigFile cfg{"{ not json"};
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverListRequest{cfg.path()}), EXIT_FAILURE);
 }
 
 TEST(CliDriverTest, RunInfo_KnownDriver_ReturnsZero) {
     TempConfigFile cfg(config_with_simple_driver());
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverInfoRequest{cfg.path(), "simple"}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverInfoRequest{cfg.path(), "simple"}), EXIT_SUCCESS);
     const std::string out = capture.str();
     EXPECT_NE(out.find("Name:        simple"), std::string::npos);
     EXPECT_NE(out.find("Version:     "), std::string::npos);
@@ -578,7 +578,7 @@ TEST(CliDriverTest, RunInfo_UnknownDriver_ReturnsFailure) {
 
     StreamCapture err{STDERR_FILENO};
     StdoutCapture out;
-    EXPECT_EQ(Composition::run_diagnostic(app::DriverInfoRequest{cfg.path(), "not_a_driver"}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::DriverInfoRequest{cfg.path(), "not_a_driver"}), EXIT_FAILURE);
     EXPECT_EQ(err.str(), "Error: Driver 'not_a_driver' is not loaded\n");
     EXPECT_EQ(out.str().find("Name:"), std::string::npos);
 }
@@ -588,7 +588,7 @@ TEST(CliDriverTest, RunInfo_UnknownDriver_ReturnsFailure) {
 // ===========================================================================
 
 TEST(CliInterfaceTest, RunList_ReturnsZero) {
-    EXPECT_EQ(Composition::run_diagnostic(app::InterfaceListRequest{}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::InterfaceListRequest{}), EXIT_SUCCESS);
 }
 
 TEST(CliInterfaceTest, RunIp_KnownInterface_ReturnsZero) {
@@ -596,13 +596,13 @@ TEST(CliInterfaceTest, RunIp_KnownInterface_ReturnsZero) {
     ASSERT_FALSE(iface.empty()) << "no network interfaces available";
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::InterfaceIpRequest{iface}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::InterfaceIpRequest{iface}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("Interface: " + iface), std::string::npos);
 }
 
 TEST(CliInterfaceTest, RunIp_UnknownInterface_ReturnsFailure) {
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(app::InterfaceIpRequest{"yaddnsc_definitely_no_such_iface"}), EXIT_FAILURE);
+    EXPECT_EQ(composition::run_diagnostic(app::InterfaceIpRequest{"yaddnsc_definitely_no_such_iface"}), EXIT_FAILURE);
     EXPECT_NE(err.str().find("Error: Interface yaddnsc_definitely_no_such_iface not found"), std::string::npos);
 }
 
@@ -614,7 +614,7 @@ TEST(CliDnsTest, RunResolver_Default_ReturnsZero) {
     TempConfigFile cfg{std::string(Fixtures::MINIMAL_CONFIG)};
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("DNS resolver configuration:"), std::string::npos);
 }
 
@@ -623,7 +623,7 @@ TEST(CliDnsTest, RunResolver_UriServers_ReturnsZero) {
         R"({"drivers":{"auto_discover":false,"load":[]},"resolver":{"use_custom_servers":true,"servers":[{"address":"https://1.1.1.1/dns-query","port":443}]},"domains":[]})"};
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("https://1.1.1.1/dns-query"), std::string::npos);
 }
 
@@ -632,7 +632,7 @@ TEST(CliDnsTest, RunResolver_BareServers_ReturnsZero) {
         R"({"drivers":{"auto_discover":false,"load":[]},"resolver":{"use_custom_servers":true,"servers":[{"address":"8.8.8.8","port":53}]},"domains":[]})"};
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("8.8.8.8:53"), std::string::npos);
 }
 
@@ -641,7 +641,7 @@ TEST(CliDnsTest, RunResolver_SingleEntryList_ReturnsZero) {
         R"({"drivers":{"auto_discover":false,"load":[]},"resolver":{"use_custom_servers":true,"servers":[{"address":"9.9.9.9","port":53}]},"domains":[]})"};
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
     EXPECT_NE(capture.str().find("9.9.9.9:53"), std::string::npos);
 }
 
@@ -661,7 +661,7 @@ TEST(CliDnsTest, RunResolver_MultipleServers_AreAllListed) {
 )"};
 
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
     const std::string out = capture.str();
     EXPECT_NE(out.find("1.1.1.1:53"), std::string::npos);
     EXPECT_NE(out.find("tls://8.8.8.8"), std::string::npos);
@@ -680,19 +680,19 @@ TEST(CliDnsTest, RunResolver_UnparsableAddress_FallsBackToRaw) {
 }
 )"};
 
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolverRequest{cfg.path()}), EXIT_SUCCESS);
 }
 
 TEST(CliDnsTest, RunResolve_InvalidResolverStillFails) {
     TempConfigFile cfg{
         R"({"drivers":{"auto_discover":false,"load":[]},"resolver":{"use_custom_servers":true,"servers":[]},"domains":[]})"};
-    EXPECT_EQ(Composition::run_diagnostic(app::DnsResolveRequest{cfg.path(), "example.com", domain::RecordKind::A}),
+    EXPECT_EQ(composition::run_diagnostic(app::DnsResolveRequest{cfg.path(), "example.com", domain::RecordKind::A}),
               EXIT_FAILURE);
 }
 
 TEST(CliDnsTest, RunResolve_MissingConfig_ReturnsFailure) {
     StreamCapture err{STDERR_FILENO};
-    EXPECT_EQ(Composition::run_diagnostic(
+    EXPECT_EQ(composition::run_diagnostic(
                   app::DnsResolveRequest{"/nonexistent/yaddnsc_config.json", "example.com", domain::RecordKind::A}),
               EXIT_FAILURE);
     EXPECT_NE(err.str().find("Error: "), std::string::npos);
@@ -700,7 +700,7 @@ TEST(CliDnsTest, RunResolve_MissingConfig_ReturnsFailure) {
 
 TEST(CliInfoTest, RunInfo_PrintsKeyFields) {
     StdoutCapture capture;
-    EXPECT_EQ(Composition::run_diagnostic(app::InfoRequest{}), EXIT_SUCCESS);
+    EXPECT_EQ(composition::run_diagnostic(app::InfoRequest{}), EXIT_SUCCESS);
     const std::string out = capture.str();
 
     EXPECT_NE(out.find("Version:"), std::string::npos);

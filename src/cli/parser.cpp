@@ -155,7 +155,7 @@ void register_info(CLI::App& app, CliLayout& cli) {
     cli.info_cmd = app.add_subcommand("info", "Show build configuration");
 }
 
-[[nodiscard]] std::optional<Cli::Command> extract_selected_command(CliLayout& cli) {
+[[nodiscard]] std::optional<cli::Command> extract_selected_command(CliLayout& cli) {
     if (cli.run_cmd->parsed()) {
         return std::move(cli.run);
     }
@@ -194,12 +194,12 @@ void register_info(CLI::App& app, CliLayout& cli) {
 
 }  // anonymous namespace
 
-Cli::ParseResult Cli::parse(int argc, char* argv[]) {
+cli::ParseResult cli::parse(int argc, char* argv[]) {
     GlobalOptions options;
     CliLayout cli;
 
     CLI::App app{"Yet another DDNS client"};
-    app.set_version_flag("-v,--version", std::string(YADDNSC::get_full_version()), "Print version information");
+    app.set_version_flag("-v,--version", std::string(yaddnsc::get_full_version()), "Print version information");
     std::vector<std::string> allowed_log_levels;
     allowed_log_levels.reserve(LOG_LEVEL_OPTIONS.size());
     std::string log_level_description{"Set process-wide log level: "};
@@ -226,12 +226,12 @@ Cli::ParseResult Cli::parse(int argc, char* argv[]) {
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
-        return Cli::EarlyExit{.code = app.exit(e)};
+        return cli::EarlyExit{.code = app.exit(e)};
     }
 
     auto command = extract_selected_command(cli);
     if (!command.has_value()) {
-        return Cli::ParseError{.message = "no subcommand specified. Use --help to see available commands."};
+        return cli::ParseError{.message = "no subcommand specified. Use --help to see available commands."};
     }
 
     std::optional<app::LogLevel> log_level;
@@ -242,5 +242,5 @@ Cli::ParseResult Cli::parse(int argc, char* argv[]) {
         log_level = app::LogLevel::DEBUG;
     }
 
-    return Cli::Invocation{.command = std::move(*command), .log_level = log_level};
+    return cli::Invocation{.command = std::move(*command), .log_level = log_level};
 }

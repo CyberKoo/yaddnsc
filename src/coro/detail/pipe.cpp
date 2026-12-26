@@ -63,7 +63,7 @@ int make_pipe_fcntl(int fds[2]) noexcept {
 
 }  // namespace
 
-std::pair<Utils::UniqueFd, Utils::UniqueFd> make_pipe() noexcept {
+std::pair<support::UniqueFd, support::UniqueFd> make_pipe() noexcept {
     int fds[2] = {-1, -1};
 
 #ifdef YADDNSC_HAVE_PIPE2
@@ -80,7 +80,7 @@ std::pair<Utils::UniqueFd, Utils::UniqueFd> make_pipe() noexcept {
     }
 #endif
 
-    return {Utils::UniqueFd(fds[0]), Utils::UniqueFd(fds[1])};
+    return {support::UniqueFd(fds[0]), support::UniqueFd(fds[1])};
 }
 
 }  // namespace coro::detail

@@ -104,7 +104,7 @@ private:
     std::shared_ptr<const QuicContext> context_;
     // Declaration order guarantees reverse destruction: io_pump_ unregisters
     // poll before conn_ frees SSL, which precedes closing the borrowed fd_.
-    Utils::UniqueFd fd_;
+    support::UniqueFd fd_;
     detail::SslPtr conn_;
     ConnectionState state_{ConnectionState::CLOSED};
     coro::AsyncMutex connect_mutex_;

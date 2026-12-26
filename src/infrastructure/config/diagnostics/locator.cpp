@@ -10,7 +10,7 @@
 
 #include "infrastructure/config/diagnostics/json_lexer.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 namespace {
 
 using detail::classify;
@@ -386,4 +386,4 @@ Site locate(std::string_view buffer, std::size_t offset, ScanPolicy policy) {
     return scanner.run();
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace Utils {
+namespace support {
 
 /// Replace URI userinfo ("scheme://user:pass@host/...") with "***".
 ///
@@ -36,6 +36,6 @@ inline void redact_uri_credentials(std::string& text) {
     return text;
 }
 
-}  // namespace Utils
+}  // namespace support
 
 #endif  // YADDNSC_SUPPORT_REDACT_HPP

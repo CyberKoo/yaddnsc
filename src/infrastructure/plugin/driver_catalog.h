@@ -13,10 +13,9 @@
 
 namespace plugin {
 class PluginPackage;
-}
 
-/// Name-to-package registry. Loading lives in DriverLoader; the catalog only
-/// owns registration, lookup and translation to the application query port.
+/// Name-to-package registry. Loading lives in DriverLoader; the catalog
+/// only owns registration, lookup and translation to the application query port.
 ///
 /// Thread safety: mutation is not thread-safe and is restricted to startup or
 /// teardown. register_package() and unload_driver() must be serialized with
@@ -26,17 +25,17 @@ class PluginPackage;
 class DriverCatalog : public app::DriverCatalogPort {
 public:
     DriverCatalog() = default;
-    explicit DriverCatalog(std::vector<std::shared_ptr<const plugin::PluginPackage>> packages);
+    explicit DriverCatalog(std::vector<std::shared_ptr<const PluginPackage>> packages);
 
     /// Register a validated package. A duplicate name keeps the first package.
-    void register_package(std::shared_ptr<const plugin::PluginPackage> package);
+    void register_package(std::shared_ptr<const PluginPackage> package);
 
     /// Remove a package from the registry. In-flight sessions retain a lease.
     /// Returns NOT_FOUND if no package has the given name.
     [[nodiscard]] std::expected<void, domain::DriverError> unload_driver(std::string_view name);
 
     /// Look up a loaded package; nullptr when absent.
-    [[nodiscard]] std::shared_ptr<const plugin::PluginPackage> find(std::string_view name) const;
+    [[nodiscard]] std::shared_ptr<const PluginPackage> find(std::string_view name) const;
 
     /// Application port: names of all currently loaded packages.
     [[nodiscard]] std::vector<std::string> loaded_drivers() const override;
@@ -46,7 +45,9 @@ public:
         std::string_view name) const override;
 
 private:
-    std::map<std::string, std::shared_ptr<const plugin::PluginPackage>, std::less<>> modules_;
+    std::map<std::string, std::shared_ptr<const PluginPackage>, std::less<>> modules_;
 };
+
+}  // namespace plugin
 
 #endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_DRIVER_CATALOG_H

@@ -47,9 +47,9 @@ struct Argv {
 }
 
 /// Parse helper: builds argv and runs the pure parser.
-[[nodiscard]] inline Cli::ParseResult parse(std::vector<std::string> args) {
+[[nodiscard]] inline cli::ParseResult parse(std::vector<std::string> args) {
     auto argv = make_argv(std::move(args));
-    return Cli::parse(argv.argc(), argv.data());
+    return cli::parse(argv.argc(), argv.data());
 }
 
 class TempConfigFile {

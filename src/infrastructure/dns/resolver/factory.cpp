@@ -107,8 +107,8 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const do
             const auto& uri = endpoint->uri;
             const auto type = endpoint_kind_label(endpoint->kind);
             SPDLOG_DEBUG("DNS resolver #{}: \"{}\" ({})", backends.size(),
-                         Utils::redacted_uri_credentials(uri.get_schema().empty() ? std::string(uri.get_host_literal())
-                                                                                  : uri.get_origin()),
+                         support::redacted_uri_credentials(
+                             uri.get_schema().empty() ? std::string(uri.get_host_literal()) : uri.get_origin()),
                          type);
         }
     }

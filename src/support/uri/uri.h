@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+namespace support {
+
 /// Error conditions reported by Uri parsing and reference resolution.
 enum class UriError {
     INVALID_BASE_URI,       ///< resolution requires a scheme and non-empty authority
@@ -175,5 +177,7 @@ private:
     Slice query_string_;
     std::string host_bracketed_;  ///< "[host]" spelling of an IPv6 host; empty otherwise
 };
+
+}  // namespace support
 
 #endif  // YADDNSC_SUPPORT_URI_URI_H

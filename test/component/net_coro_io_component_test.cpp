@@ -168,7 +168,7 @@ private:
         if (raw < 0) {
             return;
         }
-        Utils::UniqueFd connection{raw};
+        support::UniqueFd connection{raw};
         std::string buffer;
         for (int request = 0; request < max_requests; ++request) {
             while (buffer.find("\r\n\r\n") == std::string::npos) {
@@ -190,7 +190,7 @@ private:
         }
     }
 
-    Utils::UniqueFd listener_;
+    support::UniqueFd listener_;
     std::uint16_t port_{0};
     std::jthread thread_;
 };
@@ -285,7 +285,7 @@ public:
 
 private:
     pid_t pid_{-1};
-    Utils::UniqueFd stdout_fd_;
+    support::UniqueFd stdout_fd_;
 };
 
 /// Create a throwaway self-signed certificate for an IP-SAN endpoint.
@@ -443,7 +443,7 @@ TEST(NetCoroDns, doh_resolvesThroughThePersistentHttpSession) {
 
     http::Options options;
     options.tls_context = client_context({.verify_peer = false});
-    dns::DohResolver resolver{*Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
+    dns::DohResolver resolver{*support::Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
 
     auto resolve = [&]() -> coro::Task<std::pair<bool, bool>> {
         auto first = co_await resolver.query("yaddnsc.test", domain::RecordKind::A);
@@ -472,7 +472,7 @@ TEST(NetCoroDns, doh_enforcesResponseSemantics) {
 
     http::Options options;
     options.tls_context = client_context({.verify_peer = false});
-    dns::DohResolver resolver{*Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
+    dns::DohResolver resolver{*support::Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
 
     using QueryResult = std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>;
     auto resolve = [&]() -> coro::Task<std::array<QueryResult, 4>> {
@@ -505,7 +505,7 @@ TEST(NetCoroDns, doh_enforcesResponseSemantics) {
     }
     std::vector<std::unique_ptr<dns::Resolver>> resolvers;
     resolvers.push_back(std::make_unique<dns::DohResolver>(
-        *Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options));
+        *support::Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options));
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(loopback_v4(), CLASSIC_PORT));
     dns::Dispatcher dispatcher{std::move(resolvers), domain::ResolverStrategy::FALLBACK};
     const auto fallback = run_task(dispatcher.resolve("doh-malformed.yaddnsc.test", domain::RecordKind::A));
@@ -591,7 +591,7 @@ TEST(NetCoroDns, doh_scopeTimeout_abortsTheQuery) {
 
     http::Options options;
     options.tls_context = client_context({.verify_peer = false});
-    dns::DohResolver resolver{*Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
+    dns::DohResolver resolver{*support::Uri::parse(fmt::format("https://127.0.0.1:{}/dns-query", DOH_PORT)), options};
 
     // doh_server.py prints "HELD" once it receives this name and then never
     // answers, so cancelling on that readiness signal deterministically tests
@@ -860,7 +860,7 @@ TEST(NetCoroDns, strayFloodCannotResetTheUdpBudgetOrStarveItsTimer) {
 
 TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
     // A listening backlog completes TCP connect but never supplies a DNS reply.
-    Utils::UniqueFd listener{::socket(AF_INET, SOCK_STREAM, 0)};
+    support::UniqueFd listener{::socket(AF_INET, SOCK_STREAM, 0)};
     ASSERT_GE(listener.get(), 0);
     sockaddr_in address{};
     address.sin_family = AF_INET;

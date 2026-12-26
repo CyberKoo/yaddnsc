@@ -29,7 +29,7 @@
 
 namespace {
 
-using namespace Config::Diagnostic;
+using namespace config::diagnostic;
 
 /// locate() at the first value position of `{"k":<token>}`.
 [[nodiscard]] Site locate_value_of(std::string_view token) {

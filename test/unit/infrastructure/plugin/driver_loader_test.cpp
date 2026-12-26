@@ -3,7 +3,7 @@
 // src/infrastructure/plugin/driver_catalog.cpp
 //
 // Loads a real .so driver (simple.so) from the build tree, exercises
-// DriverLoader::load() and the DriverCatalog it feeds: register_package(),
+// DriverLoader::load() and the plugin::DriverCatalog it feeds: register_package(),
 // find(), loaded_drivers(), describe() and unload_driver().
 //
 // The loader reports instead of throwing: a manual load failure is an
@@ -55,7 +55,7 @@
 
 /// Register every package of a load report into a catalog: the loader owns
 /// discovery and validation, the catalog only owns registration.
-void register_all(DriverCatalog& catalog, const plugin::DriverLoadReport& report) {
+void register_all(plugin::DriverCatalog& catalog, const plugin::DriverLoadReport& report) {
     for (const auto& package : report.packages) {
         catalog.register_package(package);
     }
@@ -81,7 +81,7 @@ TEST(DriverLoaderTest, LoadSimpleDriver_ByName) {
     ASSERT_TRUE(loaded) << loaded.error().message;
     ASSERT_EQ(loaded->packages.size(), 1u);
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_all(catalog, *loaded);
 
     // Verify the driver was registered.
@@ -190,14 +190,14 @@ TEST(DriverLoaderTest, TheSameDriverListedTwice_LoadsOnePackage) {
 }
 
 // ===========================================================================
-//  DriverCatalog
+//  plugin::DriverCatalog
 // ===========================================================================
 
 TEST(DriverCatalogTest, UnloadDriver) {
     const auto loaded = DriverLoader::load(make_load_settings("simple/simple.so"));
     ASSERT_TRUE(loaded) << loaded.error().message;
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_all(catalog, *loaded);
 
     // Verify it's loaded.
@@ -209,14 +209,14 @@ TEST(DriverCatalogTest, UnloadDriver) {
 }
 
 TEST(DriverCatalogTest, UnloadDriver_NotFound_Throws) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     const auto unloaded = catalog.unload_driver("nonexistent");
     ASSERT_FALSE(unloaded.has_value());
     EXPECT_EQ(unloaded.error().code, domain::DriverError::Code::NOT_FOUND);
 }
 
 TEST(DriverCatalogTest, Find_NotFound_ReturnsNullptr) {
-    const DriverCatalog catalog;
+    const plugin::DriverCatalog catalog;
     EXPECT_EQ(catalog.find("nonexistent"), nullptr);
 }
 
@@ -225,7 +225,7 @@ TEST(DriverCatalogTest, RegisteringTheSameDriverTwice_KeepsTheFirstPackage) {
     ASSERT_TRUE(loaded) << loaded.error().message;
     ASSERT_EQ(loaded->packages.size(), 1u);
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     catalog.register_package(loaded->packages.front());
     // A duplicate name keeps the first package instead of replacing it.
     catalog.register_package(loaded->packages.front());
@@ -287,7 +287,7 @@ TEST(DriverLoaderTest, LoadByAbsolutePath) {
     ASSERT_TRUE(loaded) << loaded.error().message;
     ASSERT_EQ(loaded->packages.size(), 1u);
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_all(catalog, *loaded);
     const auto names = catalog.loaded_drivers();
     ASSERT_EQ(names.size(), 1u);
@@ -321,7 +321,7 @@ TEST(DriverLoaderTest, AutoDiscover_SkipsBadLibraries) {
     ASSERT_TRUE(loaded);
     ASSERT_EQ(loaded->packages.size(), 1u);
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_all(catalog, *loaded);
     const auto names = catalog.loaded_drivers();
     ASSERT_EQ(names.size(), 1u);
@@ -367,7 +367,7 @@ TEST(DriverLoaderTest, AutoDiscover_IgnoresNonSharedFiles) {
     // neither loaded nor reported as a skip.
     EXPECT_TRUE(loaded->skipped.empty());
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_all(catalog, *loaded);
     EXPECT_EQ(catalog.loaded_drivers().size(), 1u);
     EXPECT_EQ(catalog.loaded_drivers()[0], "simple");
@@ -423,7 +423,7 @@ TEST(DriverLoaderTest, AutoDiscover_ReportsThatTheManualLoadListIsIgnored) {
 // ===========================================================================
 
 TEST(DriverCatalogTest, Describe_MissingDriver_ReturnsNotFound) {
-    const DriverCatalog catalog;
+    const plugin::DriverCatalog catalog;
     const auto result = catalog.describe("missing");
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, domain::DriverError::Code::NOT_FOUND);
@@ -434,7 +434,7 @@ TEST(DriverCatalogTest, Describe_LoadedDriver_ReturnsOwnedDescription) {
     const auto loaded = DriverLoader::load(make_load_settings("simple/simple.so"));
     ASSERT_TRUE(loaded) << loaded.error().message;
 
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_all(catalog, *loaded);
 
     const auto result = catalog.describe("simple");
@@ -452,7 +452,7 @@ TEST(DriverCatalogTest, Describe_LoadedDriver_ReturnsOwnedDescription) {
 }
 
 TEST(SharedLibraryTest, UnloadedHandle_DoesNotResolveProcessGlobals) {
-    const SharedLibrary empty;
+    const plugin::SharedLibrary empty;
     EXPECT_FALSE(empty.loaded());
     EXPECT_EQ(empty.resolve("printf"), nullptr);
     EXPECT_EQ(empty.resolve(nullptr), nullptr);

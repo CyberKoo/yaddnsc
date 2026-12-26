@@ -7,7 +7,7 @@
 #include <string_view>
 #include <utility>
 
-namespace Config::Diagnostic::detail {
+namespace config::diagnostic::detail {
 namespace {
 
 [[nodiscard]] int hex_digit(const char c) noexcept {
@@ -263,4 +263,4 @@ StringToken scan_string(const std::string_view buffer, const std::size_t start, 
             .malformed = malformed || limit >= buffer.size()};
 }
 
-}  // namespace Config::Diagnostic::detail
+}  // namespace config::diagnostic::detail

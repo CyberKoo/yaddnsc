@@ -8,7 +8,7 @@
 
 #include <concepts>
 
-namespace Utils {
+namespace support {
 /// Concept for types that can be hashed via std::hash.
 template<typename T>
 concept Hashable = requires(T t) {
@@ -33,6 +33,6 @@ std::size_t dedupe(std::vector<T>& vec) {
 
     return before - vec.size();
 }
-}  // namespace Utils
+}  // namespace support
 
 #endif  // YADDNSC_SUPPORT_ALGORITHM_HPP

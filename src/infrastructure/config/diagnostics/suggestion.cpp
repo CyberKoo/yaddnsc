@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 namespace {
 /// Levenshtein distance; small inputs only (configuration key names).
 [[nodiscard]] std::size_t edit_distance(std::string_view a, std::string_view b) {
@@ -45,4 +45,4 @@ std::string closest_key(const std::string& name, const std::vector<std::string>&
     return (best_distance <= limit && !tied) ? best : std::string{};
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

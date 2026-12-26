@@ -252,7 +252,7 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
     }
 
     if (strategy_ == domain::ResolverStrategy::SHUFFLE)
-        std::ranges::shuffle(all, Utils::Random::engine());
+        std::ranges::shuffle(all, support::random::engine());
     BatchErrors errors;
     // Exhaust alternatives first. At most one recovery round for transient
     // failures, never for malformed/negative answers. Ancestor budgets still

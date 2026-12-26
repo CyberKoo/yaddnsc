@@ -370,7 +370,7 @@ private:
             if (raw < 0) {
                 continue;
             }
-            Utils::UniqueFd connection{raw};
+            support::UniqueFd connection{raw};
             if (stop_.load()) {
                 return;
             }
@@ -455,9 +455,9 @@ private:
     Mode mode_;
     int family_ = AF_INET;
     std::uint16_t port_ = 0;
-    Utils::UniqueFd listener_;
-    Utils::UniqueFd wake_read_;
-    Utils::UniqueFd wake_write_;
+    support::UniqueFd listener_;
+    support::UniqueFd wake_read_;
+    support::UniqueFd wake_write_;
     std::jthread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> reset_done_{false};
@@ -578,7 +578,7 @@ TEST(TlsCapture, stop_InterruptsAcceptAndIncompleteCaptureWithoutClaimingComplet
     for (const std::size_t bytes : {std::size_t{0}, std::size_t{1}, std::size_t{6}}) {
         LoopbackPeer peer{loopback_v4(), LoopbackPeer::Mode::CAPTURE};
         ASSERT_TRUE(peer.valid());
-        const Utils::UniqueFd client{::socket(AF_INET, SOCK_STREAM, 0)};
+        const support::UniqueFd client{::socket(AF_INET, SOCK_STREAM, 0)};
         ASSERT_TRUE(client);
         sockaddr_storage address{};
         const auto length = encode_loopback(loopback_v4(), peer.port(), address);

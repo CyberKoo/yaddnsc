@@ -24,7 +24,7 @@ namespace coro::detail {
 ///
 /// Returns a pair of (read_end, write_end).
 /// On failure, both fds are invalid (operator bool returns false for both).
-[[nodiscard]] std::pair<Utils::UniqueFd, Utils::UniqueFd> make_pipe() noexcept;
+[[nodiscard]] std::pair<support::UniqueFd, support::UniqueFd> make_pipe() noexcept;
 
 }  // namespace coro::detail
 

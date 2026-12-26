@@ -55,7 +55,7 @@ void install_loop_trace_sink(coro::Loop& loop) {
 }
 }  // namespace
 
-namespace Composition::internal {
+namespace composition::detail {
 /// Fill in the effective bootstrap DNS server list: the configured
 /// bootstrap_dns wins; otherwise fall back to /etc/resolv.conf nameservers.
 /// An empty result is not fatal — IP-literal targets still work — but every
@@ -80,7 +80,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 [[nodiscard]] http::Options make_coro_http_options(const domain::ResolverSettings& resolver,
                                                    std::shared_ptr<const net::TlsContext> tls_context) {
     http::Options opts;
-    opts.user_agent = YADDNSC::get_full_version();
+    opts.user_agent = yaddnsc::get_full_version();
     opts.resolve = dns::make_bootstrap_resolver(resolver.bootstrap_servers, DNS_POLICY);
     opts.tls_context = std::move(tls_context);
     return opts;
@@ -137,7 +137,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     return loop;
 }
 
-[[nodiscard]] std::unique_ptr<plugin::DriverGateway> make_driver_gateway(const DriverCatalog& catalog,
+[[nodiscard]] std::unique_ptr<plugin::DriverGateway> make_driver_gateway(const plugin::DriverCatalog& catalog,
                                                                          const logging::ExternalLogger& logger,
                                                                          coro::Loop& loop, coro::Nursery& cycle_nursery,
                                                                          const http::Options& http_options) {
@@ -177,7 +177,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 /// No runtime dependency may re-normalize the raw DTO afterwards.
 [[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_runtime_config(
     const std::string& config_path) {
-    auto config = Config::load_and_validate_runtime_config(config_path);
+    auto config = config::load_and_validate_runtime_config(config_path);
     if (!config.has_value()) {
         return std::unexpected(std::move(config.error()));
     }
@@ -187,7 +187,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 
 [[nodiscard]] std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_resolver_config(
     const std::string& config_path) {
-    auto resolver = Config::load_and_validate_resolver_settings(config_path);
+    auto resolver = config::load_and_validate_resolver_settings(config_path);
     if (!resolver.has_value()) {
         return std::unexpected(std::move(resolver.error()));
     }
@@ -196,7 +196,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 }
 
 /// Fill a catalog with the configured drivers.
-std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::DriverSettings& settings) {
+std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain::DriverSettings& settings) {
     auto loaded = DriverLoader::load(settings);
     if (!loaded) {
         const auto kind = loaded.error().code == plugin::DriverLoadError::Code::INVALID_SETTINGS
@@ -212,7 +212,7 @@ std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::Driver
         SPDLOG_WARN("Skipping driver '{}': {}", plugin::driver_library_name(skipped.driver), skipped.message);
     }
 
-    DriverCatalog catalog{std::move(loaded->packages)};
+    plugin::DriverCatalog catalog{std::move(loaded->packages)};
     const auto drivers = catalog.loaded_drivers();
     if (drivers.empty()) {
         SPDLOG_WARN("No drivers were loaded; DDNS updates will not be performed");
@@ -222,16 +222,16 @@ std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::Driver
     return catalog;
 }
 
-std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::RuntimeConfig& config) {
+std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain::RuntimeConfig& config) {
     return load_catalog(config.drivers);
 }
 
-std::expected<DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& config_path) {
-    auto settings = Config::load_driver_settings(config_path);
+std::expected<plugin::DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& config_path) {
+    auto settings = config::load_driver_settings(config_path);
     if (!settings) {
         return std::unexpected(CatalogLoadError{CatalogLoadError::Kind::CONFIG, std::move(settings.error().message)});
     }
     return load_catalog(*settings);
 }
 
-}  // namespace Composition::internal
+}  // namespace composition::detail

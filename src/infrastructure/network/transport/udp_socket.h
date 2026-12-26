@@ -86,7 +86,7 @@ private:
     [[nodiscard]] std::expected<void, IoError> ensure_open();
 
     domain::AddressFamily family_;
-    Utils::UniqueFd fd_;
+    support::UniqueFd fd_;
     std::vector<detail::MulticastMembership> memberships_;
     bool bound_ = false;
 };

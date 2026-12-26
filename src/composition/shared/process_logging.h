@@ -8,7 +8,7 @@
 #include "infrastructure/logging/async_logging.h"
 #include "infrastructure/logging/level_scope.h"
 
-namespace Composition::internal {
+namespace composition::detail {
 
 /// RAII owner of the process-wide asynchronous logging session and its
 /// verbosity override. Construct after installing process signal masks so the
@@ -41,6 +41,6 @@ private:
 /// tearing down the logging pipeline. Safe when ProcessLogging failed to start.
 void report_bootstrap_failure(const std::exception& error) noexcept;
 
-}  // namespace Composition::internal
+}  // namespace composition::detail
 
 #endif  // YADDNSC_COMPOSITION_SHARED_PROCESS_LOGGING_H

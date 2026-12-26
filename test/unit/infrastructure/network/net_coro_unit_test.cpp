@@ -67,18 +67,19 @@ public:
         if (::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
             return std::nullopt;
         }
-        return SocketPair{Utils::UniqueFd{fds[0]}, Utils::UniqueFd{fds[1]}};
+        return SocketPair{support::UniqueFd{fds[0]}, support::UniqueFd{fds[1]}};
     }
 
-    SocketPair(Utils::UniqueFd first, Utils::UniqueFd second) : first_(std::move(first)), second_(std::move(second)) {}
+    SocketPair(support::UniqueFd first, support::UniqueFd second)
+        : first_(std::move(first)), second_(std::move(second)) {}
 
     [[nodiscard]] int first() const noexcept { return first_.get(); }
 
     [[nodiscard]] int second() const noexcept { return second_.get(); }
 
 private:
-    Utils::UniqueFd first_;
-    Utils::UniqueFd second_;
+    support::UniqueFd first_;
+    support::UniqueFd second_;
 };
 
 /// A one-connection loopback TCP server on its own thread.
@@ -124,7 +125,7 @@ private:
         if (raw < 0) {
             return;
         }
-        Utils::UniqueFd connection{raw};
+        support::UniqueFd connection{raw};
         if (mode_ == Mode::CLOSE) {
             return;
         }
@@ -174,7 +175,7 @@ private:
 
     Mode mode_;
     std::uint16_t port_ = 0;
-    Utils::UniqueFd listener_;
+    support::UniqueFd listener_;
     std::jthread thread_;
 };
 

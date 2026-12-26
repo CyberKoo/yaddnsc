@@ -19,7 +19,7 @@ namespace domain {
 // ===========================================================================
 
 std::optional<Inet4Address> Inet4Address::parse(const std::string_view addr) noexcept {
-    const auto parsed = Utils::IpLiteral::parse_ipv4(addr);
+    const auto parsed = support::ip_literal::parse_ipv4(addr);
     if (!parsed) {
         return std::nullopt;
     }
@@ -37,7 +37,7 @@ Inet4Address Inet4Address::from_array(const AddrType& addr) noexcept {
 }
 
 std::string Inet4Address::to_string() const {
-    return Utils::IpLiteral::format_ipv4(addr_);
+    return support::ip_literal::format_ipv4(addr_);
 }
 
 // ===========================================================================
@@ -68,7 +68,7 @@ std::optional<Inet6Address> Inet6Address::parse(const std::string_view addr) noe
         scope_id = val;
     }
 
-    const auto parsed = Utils::IpLiteral::parse_ipv6(literal);
+    const auto parsed = support::ip_literal::parse_ipv6(literal);
     if (!parsed) {
         return std::nullopt;
     }
@@ -87,7 +87,7 @@ Inet6Address Inet6Address::from_array(const AddrType& addr, const std::uint32_t 
 }
 
 std::string Inet6Address::to_string() const {
-    return Utils::IpLiteral::format_ipv6(addr_);
+    return support::ip_literal::format_ipv6(addr_);
 }
 
 // ===========================================================================

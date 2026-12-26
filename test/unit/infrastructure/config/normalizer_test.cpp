@@ -4,7 +4,7 @@
 // Verified:
 //   - Legacy resolver fields (use_custom_servers + address/port) are folded
 //     into the server list; disabled custom DNS materializes the default.
-//   - SubdomainConfig::update_interval carries the EFFECTIVE value
+//   - Subdomainconfig::update_interval carries the EFFECTIVE value
 //     (subdomain override if > 0, else the domain-level interval).
 //   - driver_params is dumped to opaque JSON text preserving fields/values.
 //   - normalize() never validates: statically-invalid configs still convert.
@@ -32,8 +32,8 @@
 namespace {
 
 /// Parse raw JSON into an AppConfig (test helper; fails the test on error).
-[[nodiscard]] Config::AppConfig parse_raw(std::string_view json) {
-    Config::AppConfig cfg{};
+[[nodiscard]] config::AppConfig parse_raw(std::string_view json) {
+    config::AppConfig cfg{};
     const auto ec = glz::read<glz::opts{.error_on_missing_keys = false}>(cfg, json);
     EXPECT_EQ(ec, glz::error_code::none) << glz::format_error(ec, json);
     return cfg;
@@ -63,7 +63,7 @@ constexpr std::string_view MINIMAL_CONFIG = R"({
 // ===========================================================================
 
 TEST(NormalizerTest, Resolver_NoCustomServer_MaterializesDefaultServer) {
-    const auto config = Config::normalize(parse_raw(MINIMAL_CONFIG));
+    const auto config = config::normalize(parse_raw(MINIMAL_CONFIG));
     ASSERT_EQ(config.resolver.servers.size(), 1U);
     EXPECT_EQ(config.resolver.servers.front().address, "1.1.1.1");
     EXPECT_EQ(config.resolver.servers.front().port, 53);
@@ -82,7 +82,7 @@ TEST(NormalizerTest, Resolver_CustomServers_CopiedThrough) {
         },
         "domains": []
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     ASSERT_EQ(config.resolver.servers.size(), 2U);
     EXPECT_EQ(config.resolver.servers[0].address, "1.1.1.1");
     EXPECT_EQ(config.resolver.servers[0].port, 53);
@@ -95,7 +95,7 @@ TEST(NormalizerTest, Resolver_CustomServerWithoutAnyAddress_StaysEmpty) {
         "resolver": { "use_custom_servers": true },
         "domains": []
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_TRUE(config.resolver.servers.empty());
 }
 
@@ -104,7 +104,7 @@ TEST(NormalizerTest, Resolver_CustomServersIgnoredWhenNotCustom) {
         "resolver": { "use_custom_servers": false, "servers": [{"address": "8.8.8.8", "port": 5353}] },
         "domains": []
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     ASSERT_EQ(config.resolver.servers.size(), 1U);
     EXPECT_EQ(config.resolver.servers.front().address, "1.1.1.1");
 }
@@ -115,7 +115,7 @@ TEST(NormalizerTest, Resolver_ShuffleStrategy_Preserved) {
                       "servers": [{"address": "1.1.1.1", "port": 53}] },
         "domains": []
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_EQ(config.resolver.strategy, domain::ResolverStrategy::SHUFFLE);
     ASSERT_EQ(config.resolver.servers.size(), 1U);
 }
@@ -125,7 +125,7 @@ TEST(NormalizerTest, Resolver_ShuffleStrategy_Preserved) {
 // ===========================================================================
 
 TEST(NormalizerTest, DriverDir_Unset_StaysNullopt) {
-    const auto config = Config::normalize(parse_raw(MINIMAL_CONFIG));
+    const auto config = config::normalize(parse_raw(MINIMAL_CONFIG));
     EXPECT_FALSE(config.drivers.driver_dir.has_value());
     EXPECT_FALSE(config.drivers.auto_discover);
     EXPECT_TRUE(config.drivers.load.empty());
@@ -136,7 +136,7 @@ TEST(NormalizerTest, DriverDir_Set_ConvertedToPath) {
         "drivers": { "driver_dir": "/opt/drivers", "auto_discover": true, "load": ["a.so", "b.so"] },
         "domains": []
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     ASSERT_TRUE(config.drivers.driver_dir.has_value());
     EXPECT_EQ(*config.drivers.driver_dir, std::filesystem::path("/opt/drivers"));
     EXPECT_TRUE(config.drivers.auto_discover);
@@ -149,7 +149,7 @@ TEST(NormalizerTest, DriverDir_EmptyString_PreservedAsEmptyPath) {
         "drivers": { "driver_dir": "", "load": ["a.so"] },
         "domains": []
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     ASSERT_TRUE(config.drivers.driver_dir.has_value());
     EXPECT_TRUE(config.drivers.driver_dir->empty());
 }
@@ -159,14 +159,14 @@ TEST(NormalizerTest, DriverDir_EmptyString_PreservedAsEmptyPath) {
 // ===========================================================================
 
 TEST(NormalizerTest, SubdomainInterval_InheritsDomainValue) {
-    const auto config = Config::normalize(parse_raw(MINIMAL_CONFIG));
+    const auto config = config::normalize(parse_raw(MINIMAL_CONFIG));
     EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 300);
 }
 
 TEST(NormalizerTest, SubdomainInterval_OverrideWins) {
     auto raw = parse_raw(MINIMAL_CONFIG);
     raw.domains[0].subdomains[0].update_interval = 120;
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 120);
     // Domain-level value is untouched.
     EXPECT_EQ(config.domains[0].update_interval, 300);
@@ -175,7 +175,7 @@ TEST(NormalizerTest, SubdomainInterval_OverrideWins) {
 TEST(NormalizerTest, SubdomainInterval_ZeroMeansInherit) {
     auto raw = parse_raw(MINIMAL_CONFIG);
     raw.domains[0].subdomains[0].update_interval = 0;
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 300);
 }
 
@@ -190,7 +190,7 @@ TEST(NormalizerTest, SubdomainType_Missing_FallsBackToA) {
             ]
         }]
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     // Legacy configs without "type" keep running as A records (warn logged).
     EXPECT_EQ(config.domains[0].subdomains[0].type, domain::RecordKind::A);
 }
@@ -200,7 +200,7 @@ TEST(NormalizerTest, SubdomainType_Missing_FallsBackToA) {
 // ===========================================================================
 
 TEST(NormalizerTest, DriverParam_Unset_BecomesEmptyObject) {
-    const auto config = Config::normalize(parse_raw(MINIMAL_CONFIG));
+    const auto config = config::normalize(parse_raw(MINIMAL_CONFIG));
     // An unset driver_params arrives as glz::generic null; the driver must
     // receive "{}" — never the literal "null".
     EXPECT_EQ(config.domains[0].subdomains[0].driver_params, "{}");
@@ -219,7 +219,7 @@ TEST(NormalizerTest, DriverParam_ExplicitNull_BecomesEmptyObject) {
             }]
         }]
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_EQ(config.domains[0].subdomains[0].driver_params, "{}");
 }
 
@@ -236,7 +236,7 @@ TEST(NormalizerTest, DriverParam_PreservesFieldsAndValues) {
             }]
         }]
     })");
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     const auto& param = config.domains[0].subdomains[0].driver_params;
 
     // Opaque JSON text: must round-trip with every field intact.
@@ -261,7 +261,7 @@ TEST(NormalizerTest, SubdomainFields_PassedThrough) {
     sub.allow_ula = true;
     sub.allow_local_link = true;
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     const auto& out = config.domains[0].subdomains[0];
     EXPECT_EQ(out.name, "www");
     EXPECT_EQ(out.type, domain::RecordKind::AAAA);
@@ -276,7 +276,7 @@ TEST(NormalizerTest, DomainFields_PassedThrough) {
     auto raw = parse_raw(MINIMAL_CONFIG);
     raw.domains[0].force_update = 600;
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_EQ(config.domains[0].name, "example.com");
     EXPECT_EQ(config.domains[0].update_interval, 300);
     EXPECT_EQ(config.domains[0].force_update, 600);
@@ -293,7 +293,7 @@ TEST(NormalizerTest, StaticallyInvalidConfig_StillNormalizes) {
     auto raw = parse_raw(MINIMAL_CONFIG);
     raw.domains[0].update_interval = 1;
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 1);
 }
 
@@ -306,7 +306,7 @@ TEST(NormalizerTest, BootstrapDns_ParsedFromJsonIntoBootstrapServers) {
     })");
     EXPECT_EQ(raw.bootstrap_dns, "9.9.9.9");
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     ASSERT_EQ(config.resolver.bootstrap_servers.size(), 1U);
     EXPECT_EQ(config.resolver.bootstrap_servers[0].address, "9.9.9.9");
     EXPECT_EQ(config.resolver.bootstrap_servers[0].port, 53);
@@ -315,7 +315,7 @@ TEST(NormalizerTest, BootstrapDns_ParsedFromJsonIntoBootstrapServers) {
 TEST(NormalizerTest, BootstrapDns_Unset_LeavesBootstrapServersEmpty) {
     const auto raw = parse_raw(MINIMAL_CONFIG);
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     EXPECT_TRUE(config.resolver.bootstrap_servers.empty());
 }
 
@@ -331,7 +331,7 @@ TEST(NormalizerTest, BootstrapDns_BracketedIPv6_NormalisedToBareAddress) {
         "bootstrap_dns": "[2606:4700:4700::1111]"
     })");
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
     ASSERT_EQ(config.resolver.bootstrap_servers.size(), 1U);
     EXPECT_EQ(config.resolver.bootstrap_servers[0].address, "2606:4700:4700::1111");
     EXPECT_EQ(config.resolver.bootstrap_servers[0].port, 53);
@@ -355,7 +355,7 @@ TEST(NormalizerTest, SubdomainWithNeitherTypeNorIpSource_FallsBackToBothDefaults
         ]
     })");
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
 
     ASSERT_EQ(config.domains.size(), 1U);
     ASSERT_EQ(config.domains[0].subdomains.size(), 1U);
@@ -378,7 +378,7 @@ TEST(NormalizerTest, SubdomainWithTypeButNoIpSource_KeepsTypeAndDefaultsTheSourc
         ]
     })");
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
 
     ASSERT_EQ(config.domains.size(), 1U);
     ASSERT_EQ(config.domains[0].subdomains.size(), 1U);
@@ -398,7 +398,7 @@ TEST(NormalizerTest, BootstrapServerThatDoesNotParse_IsNotEmittedIntoRuntimeConf
         "bootstrap_dns": "not a uri"
     })");
 
-    const auto config = Config::normalize(raw);
+    const auto config = config::normalize(raw);
 
     EXPECT_TRUE(config.resolver.bootstrap_servers.empty());
 }

@@ -7,7 +7,7 @@
 #include "domain/error/error.h"
 #include "infrastructure/config/detail/config.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 
-namespace Config {
+namespace config {
 
 /// Serialize a diagnostic view of a config with sensitive driver fields redacted.
 ///
@@ -23,6 +23,6 @@ namespace Config {
 ///                failure.
 [[nodiscard]] std::expected<std::string, domain::ConfigError> redacted_json(AppConfig config);
 
-}  // namespace Config
+}  // namespace config
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_REDACTION_H

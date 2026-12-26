@@ -389,7 +389,7 @@ TEST(ReadWindow, take_rest_EmptiesTheWindow) {
 
 TEST(HttpRedirect, moved_permanently_RewritesToGetAndKeepsTheOrigin) {
     const http::Request current;
-    const auto uri = Uri::parse("https://example.test/old").value();
+    const auto uri = support::Uri::parse("https://example.test/old").value();
     http::Options options;
 
     const auto evaluation = http::evaluate_redirect(301, {{"Location", "/new?q=1"}}, 0, options, current, uri);
@@ -405,7 +405,7 @@ TEST(HttpRedirect, moved_permanently_RewritesToGetAndKeepsTheOrigin) {
 
 TEST(HttpRedirect, Resolve_RelativeReferences_UsesUriResolution) {
     const http::Request current;
-    const auto uri = Uri::parse("https://example.test/a//b?q=old").value();
+    const auto uri = support::Uri::parse("https://example.test/a//b?q=old").value();
     const http::Options options;
     const std::pair<std::string_view, std::string_view> cases[] = {
         {"next", "/a//next"},
@@ -439,7 +439,7 @@ TEST(HttpRedirect, temporary_redirect_307_PreservesMethodAndBody) {
     current.body = "payload";
     current.content_type = "application/dns-message";
     current.replay_safe = true;
-    const auto uri = Uri::parse("https://example.test/old").value();
+    const auto uri = support::Uri::parse("https://example.test/old").value();
     http::Options options;
 
     const auto evaluation =
@@ -475,7 +475,7 @@ TEST(HttpRedirect, cross_origin_307_308_WithBodyIsNotFollowed) {
         for (const auto& [current_url, location] : cases) {
             SCOPED_TRACE(status);
             SCOPED_TRACE(location);
-            const auto uri = Uri::parse(current_url).value();
+            const auto uri = support::Uri::parse(current_url).value();
             auto evaluation =
                 http::evaluate_redirect(status, {{"Location", std::string(location)}}, 0, options, current, uri);
             EXPECT_FALSE(evaluation.plan.has_value());
@@ -497,7 +497,7 @@ TEST(HttpRedirect, cross_origin_DropsCredentials) {
     current.headers.emplace("Authorization", "Bearer secret");
     current.headers.emplace("Cookie", "session=1");
     current.headers.emplace("X-Keep", "yes");
-    const auto uri = Uri::parse("https://example.test/old").value();
+    const auto uri = support::Uri::parse("https://example.test/old").value();
     http::Options options;
 
     const auto evaluation =
@@ -512,7 +512,7 @@ TEST(HttpRedirect, cross_origin_DropsCredentials) {
 
 TEST(HttpRedirect, https_to_http_downgrade_IsNotFollowed) {
     const http::Request current;
-    const auto uri = Uri::parse("https://example.test/old").value();
+    const auto uri = support::Uri::parse("https://example.test/old").value();
     http::Options options;
 
     const auto evaluation =
@@ -524,7 +524,7 @@ TEST(HttpRedirect, https_to_http_downgrade_IsNotFollowed) {
 
 TEST(HttpRedirect, beyondTheLimit_ReportsTheLimit) {
     const http::Request current;
-    const auto uri = Uri::parse("https://example.test/old").value();
+    const auto uri = support::Uri::parse("https://example.test/old").value();
     http::Options options;
     options.max_redirects = 2;
 
@@ -536,7 +536,7 @@ TEST(HttpRedirect, beyondTheLimit_ReportsTheLimit) {
 
 TEST(HttpRedirect, disabledFollowing_LeavesTheResponseAlone) {
     const http::Request current;
-    const auto uri = Uri::parse("https://example.test/old").value();
+    const auto uri = support::Uri::parse("https://example.test/old").value();
     http::Options options;
     options.follow_redirects = false;
 

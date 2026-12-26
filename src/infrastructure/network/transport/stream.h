@@ -12,13 +12,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <span>
 
-#include <expected>
-
-#include "domain/network/inet_address.h"
 #include "coro/task.hpp"
+#include "domain/network/inet_address.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
 

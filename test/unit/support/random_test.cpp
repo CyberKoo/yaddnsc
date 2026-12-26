@@ -31,13 +31,13 @@ TEST(RandomCryptoTest, HealthySource_ReturnsCheckedValue) {
 
 TEST(RandomEngineTest, ReturnsReferenceToMt19937) {
     // Verify the return type is std::mt19937& (not a copy).
-    auto& eng = Utils::Random::engine();
+    auto& eng = support::random::engine();
     using EngineType = std::mt19937;
     EXPECT_TRUE((std::is_same_v<decltype(eng), EngineType&>) );
 }
 
 TEST(RandomEngineTest, ProducesValuesInRange) {
-    auto& eng = Utils::Random::engine();
+    auto& eng = support::random::engine();
     // mt19937 produces values in [0, 2^32-1].
     for (int i = 0; i < 100; ++i) {
         auto val = eng();
@@ -47,7 +47,7 @@ TEST(RandomEngineTest, ProducesValuesInRange) {
 }
 
 TEST(RandomEngineTest, StateAdvancesAcrossCalls) {
-    auto& eng = Utils::Random::engine();
+    auto& eng = support::random::engine();
     auto v1 = eng();
     auto v2 = eng();
     // Extremely unlikely that two consecutive draws are equal.
@@ -57,8 +57,8 @@ TEST(RandomEngineTest, StateAdvancesAcrossCalls) {
 TEST(RandomEngineTest, RepeatedCallsReturnSameEngine) {
     // The engine should be thread-local; calling twice from the same
     // thread should return the same object (advancing internal state).
-    auto& eng1 = Utils::Random::engine();
-    auto& eng2 = Utils::Random::engine();
+    auto& eng1 = support::random::engine();
+    auto& eng2 = support::random::engine();
 
     EXPECT_EQ(&eng1, &eng2);
 
@@ -72,7 +72,7 @@ TEST(RandomEngineTest, RepeatedCallsReturnSameEngine) {
 
 TEST(RandomEngineTest, ReasonableDistribution) {
     // Quick sanity: produce 1000 values and verify they span the range.
-    auto& eng = Utils::Random::engine();
+    auto& eng = support::random::engine();
     std::set<std::uint32_t> seen;
     for (int i = 0; i < 1000; ++i) {
         seen.insert(static_cast<std::uint32_t>(eng()));

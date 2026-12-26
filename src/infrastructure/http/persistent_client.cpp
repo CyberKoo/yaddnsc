@@ -21,7 +21,7 @@ namespace http {
 namespace {
 
 [[nodiscard]] std::expected<Origin, Error> parse_origin_checked(const std::string_view base_url) {
-    auto parsed = Uri::parse(base_url);
+    auto parsed = support::Uri::parse(base_url);
     const std::string_view scheme = parsed.has_value() ? parsed->get_schema() : std::string_view{};
     if (!parsed.has_value() || (scheme != "http" && scheme != "https") || parsed->get_host().empty()) {
         return std::unexpected(
@@ -84,7 +84,7 @@ coro::Task<std::expected<Response, Error>> PersistentClient::exchange_impl(std::
     if (target.empty()) {
         target = "/";
     }
-    auto parsed = Uri::parse(target);
+    auto parsed = support::Uri::parse(target);
     if (!parsed) {
         co_return std::unexpected(
             Error{ErrorCode::INVALID_URL, fmt::format(R"(invalid URL: "{}")", redacted_url(target))});
@@ -102,7 +102,7 @@ coro::Task<std::expected<Response, Error>> PersistentClient::exchange_impl(std::
                                                       session_locked);
     }
 
-    auto resolved = Uri::parse(make_absolute_url(session_.scheme(), session_.host(), session_.port(), target));
+    auto resolved = support::Uri::parse(make_absolute_url(session_.scheme(), session_.host(), session_.port(), target));
     if (!resolved) {
         co_return std::unexpected(Error{ErrorCode::INVALID_URL, "invalid request URL"});
     }

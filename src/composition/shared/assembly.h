@@ -32,9 +32,9 @@ namespace logging {
 class ExternalLogger;
 }  // namespace logging
 
-namespace Composition::internal {
+namespace composition::detail {
 
-/// Failure returned when assembling a DriverCatalog from config/driver files.
+/// Failure returned when assembling a plugin::DriverCatalog from config/driver files.
 struct CatalogLoadError {
     enum class Kind { CONFIG, PLUGIN };
     Kind kind;
@@ -60,9 +60,10 @@ inline constexpr app::UpdatePolicy UPDATE_POLICY{
     const std::string& path);
 [[nodiscard]] std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_resolver_config(
     const std::string& path);
-[[nodiscard]] std::expected<DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& path);
-[[nodiscard]] std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::DriverSettings& settings);
-[[nodiscard]] std::expected<DriverCatalog, CatalogLoadError> load_catalog(const domain::RuntimeConfig& config);
+[[nodiscard]] std::expected<plugin::DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& path);
+[[nodiscard]] std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(
+    const domain::DriverSettings& settings);
+[[nodiscard]] std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain::RuntimeConfig& config);
 [[nodiscard]] std::vector<std::string> collect_config_error_messages(std::span<const domain::ConfigError> errors);
 [[nodiscard]] std::string format_config_errors(std::span<const domain::ConfigError> errors);
 [[nodiscard]] std::shared_ptr<const net::TlsContext> make_default_tls_context();
@@ -80,9 +81,9 @@ inline constexpr app::UpdatePolicy UPDATE_POLICY{
 /// The single driver-gateway recipe: one catalog, one logger, one loop and the
 /// shared HTTP policy. `cycle_nursery` owns the gateway's cycle children, so
 /// the returned owner must live at least as long as that nursery.
-[[nodiscard]] std::unique_ptr<plugin::DriverGateway> make_driver_gateway(const DriverCatalog& catalog,
+[[nodiscard]] std::unique_ptr<plugin::DriverGateway> make_driver_gateway(const plugin::DriverCatalog& catalog,
                                                                          const logging::ExternalLogger& logger,
                                                                          coro::Loop& loop, coro::Nursery& cycle_nursery,
                                                                          const http::Options& http_options);
-}  // namespace Composition::internal
+}  // namespace composition::detail
 #endif  // YADDNSC_COMPOSITION_SHARED_ASSEMBLY_H

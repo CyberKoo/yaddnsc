@@ -71,8 +71,8 @@ std::expected<dns::EdnsInfo, domain::DnsErrorInfo> dns::RecordParser::parse_edns
             return parse_error(fmt::format("EDNS0 option header truncated at RDATA offset {}", pos));
         }
         EdnsOption opt{};
-        opt.code = Utils::Bytes::read_u16_be(rdata.subspan(pos));
-        const auto opt_len = static_cast<size_t>(Utils::Bytes::read_u16_be(rdata.subspan(pos + 2)));
+        opt.code = support::bytes::read_u16_be(rdata.subspan(pos));
+        const auto opt_len = static_cast<size_t>(support::bytes::read_u16_be(rdata.subspan(pos + 2)));
         pos += 4;
         if (pos + opt_len > rdata.size()) [[unlikely]] {
             return parse_error(
@@ -98,10 +98,10 @@ std::expected<dns::ResourceRecord, domain::DnsErrorInfo> dns::RecordParser::pars
     if (offset + RR_FIXED_SIZE > data.size()) [[unlikely]] {
         return parse_error(fmt::format("DNS RR header truncated at offset {}", offset));
     }
-    rr.type = Utils::Bytes::read_u16_be(data.subspan(offset));
-    rr.qclass = Utils::Bytes::read_u16_be(data.subspan(offset + 2));
-    rr.ttl = Utils::Bytes::read_u32_be(data.subspan(offset + 4));
-    const auto rd_length = static_cast<size_t>(Utils::Bytes::read_u16_be(data.subspan(offset + 8)));
+    rr.type = support::bytes::read_u16_be(data.subspan(offset));
+    rr.qclass = support::bytes::read_u16_be(data.subspan(offset + 2));
+    rr.ttl = support::bytes::read_u32_be(data.subspan(offset + 4));
+    const auto rd_length = static_cast<size_t>(support::bytes::read_u16_be(data.subspan(offset + 8)));
     offset += RR_FIXED_SIZE;
     if (offset + rd_length > data.size()) [[unlikely]] {
         return parse_error(fmt::format("DNS RDATA truncated at offset {} (declared {})", offset, rd_length));
@@ -123,7 +123,7 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
     }
 
     ParsedMessage m{};
-    m.id = Utils::Bytes::read_u16_be(data);
+    m.id = support::bytes::read_u16_be(data);
     const auto flags2 = data[2];
     const auto flags3 = data[3];
     m.qr = (flags2 & FLAGS_QR) != 0;
@@ -134,10 +134,10 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
     m.ra = (flags3 & FLAGS3_RA) != 0;
     m.rcode = static_cast<Rcode>(flags3 & FLAGS3_RCODE);
 
-    m.qdcount = Utils::Bytes::read_u16_be(data.subspan(4));
-    m.ancount = Utils::Bytes::read_u16_be(data.subspan(6));
-    m.nscount = Utils::Bytes::read_u16_be(data.subspan(8));
-    m.arcount = Utils::Bytes::read_u16_be(data.subspan(10));
+    m.qdcount = support::bytes::read_u16_be(data.subspan(4));
+    m.ancount = support::bytes::read_u16_be(data.subspan(6));
+    m.nscount = support::bytes::read_u16_be(data.subspan(8));
+    m.arcount = support::bytes::read_u16_be(data.subspan(10));
 
     const auto minimum_size = HEADER_SIZE + size_t{m.qdcount} * QUESTION_FIXED_SIZE + size_t{m.qdcount} +
                               (size_t{m.ancount} + m.nscount + m.arcount) * (RR_FIXED_SIZE + 1);
@@ -157,8 +157,8 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
         }
         Question q{};
         q.qname = std::move(*qname);
-        q.qtype = Utils::Bytes::read_u16_be(data.subspan(offset));
-        q.qclass = Utils::Bytes::read_u16_be(data.subspan(offset + 2));
+        q.qtype = support::bytes::read_u16_be(data.subspan(offset));
+        q.qclass = support::bytes::read_u16_be(data.subspan(offset + 2));
         offset += QUESTION_FIXED_SIZE;
         m.questions.push_back(std::move(q));
     }

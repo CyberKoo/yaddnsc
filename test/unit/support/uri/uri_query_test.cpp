@@ -24,13 +24,13 @@
 // ===========================================================================
 
 TEST(UriQueryTest, Empty) {
-    auto uri = Uri::parse("http://example.com").value();
+    auto uri = support::Uri::parse("http://example.com").value();
     auto params = uri.get_query_params();
     EXPECT_TRUE(params.empty());
 }
 
 TEST(UriQueryTest, Single) {
-    auto uri = Uri::parse("http://example.com?key=val").value();
+    auto uri = support::Uri::parse("http://example.com?key=val").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].first, "key");
@@ -38,7 +38,7 @@ TEST(UriQueryTest, Single) {
 }
 
 TEST(UriQueryTest, Multiple) {
-    auto uri = Uri::parse("http://example.com?a=1&b=2&c=3").value();
+    auto uri = support::Uri::parse("http://example.com?a=1&b=2&c=3").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 3U);
     EXPECT_EQ(params[0].first, "a");
@@ -48,7 +48,7 @@ TEST(UriQueryTest, Multiple) {
 }
 
 TEST(UriQueryTest, ValueAbsent) {
-    auto uri = Uri::parse("http://example.com?key").value();
+    auto uri = support::Uri::parse("http://example.com?key").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].first, "key");
@@ -56,7 +56,7 @@ TEST(UriQueryTest, ValueAbsent) {
 }
 
 TEST(UriQueryTest, EmptySegmentsSkipped) {
-    auto uri = Uri::parse("http://example.com?a=1&&b=2").value();
+    auto uri = support::Uri::parse("http://example.com?a=1&&b=2").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 2U);
     EXPECT_EQ(params[0].first, "a");
@@ -64,14 +64,14 @@ TEST(UriQueryTest, EmptySegmentsSkipped) {
 }
 
 TEST(UriQueryTest, PlusToSpace) {
-    auto uri = Uri::parse("http://example.com?name=hello+world").value();
+    auto uri = support::Uri::parse("http://example.com?name=hello+world").value();
     auto params = uri.get_query_params(true);
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].second, "hello world");
 }
 
 TEST(UriQueryTest, PlusKeptWhenDisabled) {
-    auto uri = Uri::parse("http://example.com?name=hello+world").value();
+    auto uri = support::Uri::parse("http://example.com?name=hello+world").value();
     auto params = uri.get_query_params(false);
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].second, "hello+world");
@@ -79,14 +79,14 @@ TEST(UriQueryTest, PlusKeptWhenDisabled) {
 
 TEST(UriQueryTest, EncodedPlusStaysPlus) {
     // "%2B" is an encoded literal '+' — it must survive plus_to_space.
-    auto uri = Uri::parse("http://example.com?a=%2B").value();
+    auto uri = support::Uri::parse("http://example.com?a=%2B").value();
     auto params = uri.get_query_params(true);
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].second, "+");
 }
 
 TEST(UriQueryTest, EncodedPlusVsRawPlus) {
-    auto uri = Uri::parse("http://example.com?a=%2B&b=+").value();
+    auto uri = support::Uri::parse("http://example.com?a=%2B&b=+").value();
     auto params = uri.get_query_params(true);
     ASSERT_EQ(params.size(), 2U);
     EXPECT_EQ(params[0].second, "+");
@@ -94,7 +94,7 @@ TEST(UriQueryTest, EncodedPlusVsRawPlus) {
 }
 
 TEST(UriQueryTest, PercentDecoded) {
-    auto uri = Uri::parse("http://example.com?q=%E4%BD%A0%E5%A5%BD").value();
+    auto uri = support::Uri::parse("http://example.com?q=%E4%BD%A0%E5%A5%BD").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].second, "\xe4\xbd\xa0\xe5\xa5\xbd");
@@ -105,7 +105,7 @@ TEST(UriQueryTest, PercentDecoded) {
 // ===========================================================================
 
 TEST(UriQueryTest, TrailingAmpersand) {
-    auto uri = Uri::parse("http://example.com?a=1&b=2&").value();
+    auto uri = support::Uri::parse("http://example.com?a=1&b=2&").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 2U);
     EXPECT_EQ(params[0].first, "a");
@@ -113,14 +113,14 @@ TEST(UriQueryTest, TrailingAmpersand) {
 }
 
 TEST(UriQueryTest, LeadingAmpersand) {
-    auto uri = Uri::parse("http://example.com?&a=1").value();
+    auto uri = support::Uri::parse("http://example.com?&a=1").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 1U);
     EXPECT_EQ(params[0].first, "a");
 }
 
 TEST(UriQueryTest, DoubleAmpersand) {
-    auto uri = Uri::parse("http://example.com?a=1&&b=2&c=3&&").value();
+    auto uri = support::Uri::parse("http://example.com?a=1&&b=2&c=3&&").value();
     auto params = uri.get_query_params();
     ASSERT_EQ(params.size(), 3U);
     EXPECT_EQ(params[0].first, "a");

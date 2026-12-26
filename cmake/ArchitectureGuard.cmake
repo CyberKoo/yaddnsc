@@ -286,7 +286,7 @@ list(REMOVE_DUPLICATES infrastructure_defined_type_names)
 
 # These implementation namespace roots must not be named, imported, reopened or
 # aliased by application code. coro has its own public API policy below.
-set(infrastructure_namespaces "infrastructure|net|dns|http|ipsource|Config|configuration|logging|plugin|Utils::Cert")
+set(infrastructure_namespaces "infrastructure|net|dns|http|ipsource|config|configuration|logging|plugin")
 
 # Coroutine symbol boundary: normalize simple aliases to coro, then reject
 # implementation types and namespace imports. Scope.cancel()/cancelled() and

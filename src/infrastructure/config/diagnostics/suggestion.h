@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 /// Closest candidate to @p name, or "" when no candidate is close or two tie.
 ///
@@ -12,6 +12,6 @@ namespace Config::Diagnostic {
 /// the returned spelling with the candidates it already lists.
 [[nodiscard]] std::string closest_key(const std::string& name, const std::vector<std::string>& candidates);
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_SUGGESTION_H

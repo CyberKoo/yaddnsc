@@ -29,7 +29,7 @@ namespace {
     if (options.ca_bundle) {
         return options.ca_bundle;
     }
-    return Utils::Cert::discover_ca_bundle();
+    return net::cert::discover_ca_bundle();
 }
 
 }  // namespace

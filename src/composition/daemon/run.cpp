@@ -34,13 +34,13 @@ namespace coro {
 class Loop;
 }  // namespace coro
 
-namespace Daemon::internal {
+namespace composition::daemon::detail {
 
 int run_exit_code(const app::MainLoopOutcome outcome) noexcept {
     return outcome == app::MainLoopOutcome::GRACEFUL_SHUTDOWN ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-}  // namespace Daemon::internal
+}  // namespace composition::daemon::detail
 
 namespace {
 
@@ -58,7 +58,7 @@ private:
 
 struct DaemonAssembly {
     domain::RuntimeConfig runtime;
-    DriverCatalog driver_catalog;
+    plugin::DriverCatalog driver_catalog;
     std::shared_ptr<const net::TlsContext> tls_context;
     http::Options http_options;
     std::unique_ptr<dns::Dispatcher> dispatcher;
@@ -78,18 +78,18 @@ struct DaemonAssembly {
 /// or configuration/plugin/environment rejection.
 [[nodiscard]] std::expected<DaemonAssembly, int> prepare_daemon(const app::DaemonRequest& request,
                                                                 const coro::StopSignals& signals) {
-    auto runtime_config = Composition::internal::load_runtime_config(request.config_path);
+    auto runtime_config = composition::detail::load_runtime_config(request.config_path);
     if (!runtime_config.has_value()) {
-        SPDLOG_ERROR("{}", Composition::internal::format_config_errors(runtime_config.error()));
+        SPDLOG_ERROR("{}", composition::detail::format_config_errors(runtime_config.error()));
         return std::unexpected(EXIT_FAILURE);
     }
     if (startup_interrupted(signals)) {
         return std::unexpected(EXIT_SUCCESS);
     }
 
-    auto driver_catalog = Composition::internal::load_catalog(*runtime_config);
+    auto driver_catalog = composition::detail::load_catalog(*runtime_config);
     if (!driver_catalog.has_value()) {
-        if (driver_catalog.error().kind == Composition::internal::CatalogLoadError::Kind::PLUGIN) {
+        if (driver_catalog.error().kind == composition::detail::CatalogLoadError::Kind::PLUGIN) {
             SPDLOG_ERROR("Failed to load driver plugin: {}", driver_catalog.error().message);
         } else {
             SPDLOG_ERROR("{}", driver_catalog.error().message);
@@ -102,22 +102,22 @@ struct DaemonAssembly {
 
     const ipsource::SystemNetworkInterfaces interfaces;
     if (const auto env = app::validate_environment(*runtime_config, *driver_catalog, interfaces); !env.has_value()) {
-        SPDLOG_ERROR("{}", Composition::internal::format_config_errors(env.error()));
+        SPDLOG_ERROR("{}", composition::detail::format_config_errors(env.error()));
         return std::unexpected(EXIT_FAILURE);
     }
 
-    auto tls_context = Composition::internal::make_default_tls_context();
+    auto tls_context = composition::detail::make_default_tls_context();
     if (startup_interrupted(signals)) {
         return std::unexpected(EXIT_SUCCESS);
     }
 
-    auto http_options = Composition::internal::make_coro_http_options(runtime_config->resolver, tls_context);
-    auto dispatcher = Composition::internal::make_dispatcher(runtime_config->resolver, http_options);
+    auto http_options = composition::detail::make_coro_http_options(runtime_config->resolver, tls_context);
+    auto dispatcher = composition::detail::make_dispatcher(runtime_config->resolver, http_options);
     if (!dispatcher.has_value()) {
         SPDLOG_ERROR("{}", dispatcher.error().message);
         return std::unexpected(EXIT_FAILURE);
     }
-    auto loop = Composition::internal::make_traced_loop();
+    auto loop = composition::detail::make_traced_loop();
 
     return DaemonAssembly{
         .runtime = std::move(*runtime_config),
@@ -141,29 +141,29 @@ int run_daemon(const app::DaemonRequest& request, const coro::StopSignals& signa
     CoroStopSignalAdapter stop_signal{signals};
 
     auto outcome = app::MainLoopOutcome::CONFIGURATION_REJECTED;
-    Composition::internal::run_with_driver_gateway(
-        *assembly.loop, assembly.driver_catalog, logger, assembly.http_options,
-        [&](plugin::DriverGateway& gateway) -> coro::Task<void> {
-            const app::Services services{
-                .resolver = *assembly.dispatcher,
-                .ip_source = ip_source,
-                .gateway = gateway,
-                .logger = logger,
-                .policy = Composition::internal::UPDATE_POLICY,
-            };
-            outcome = co_await app::main_loop(assembly.runtime, services, gateway, stop_signal);
-        });
-    return Daemon::internal::run_exit_code(outcome);
+    composition::detail::run_with_driver_gateway(*assembly.loop, assembly.driver_catalog, logger, assembly.http_options,
+                                                 [&](plugin::DriverGateway& gateway) -> coro::Task<void> {
+                                                     const app::Services services{
+                                                         .resolver = *assembly.dispatcher,
+                                                         .ip_source = ip_source,
+                                                         .gateway = gateway,
+                                                         .logger = logger,
+                                                         .policy = composition::detail::UPDATE_POLICY,
+                                                     };
+                                                     outcome = co_await app::main_loop(assembly.runtime, services,
+                                                                                       gateway, stop_signal);
+                                                 });
+    return composition::daemon::detail::run_exit_code(outcome);
 }
 
 }  // namespace
 
-int Daemon::run(const app::DaemonRequest& request, const std::optional<app::LogLevel> log_level) {
+int composition::daemon::run(const app::DaemonRequest& request, const std::optional<app::LogLevel> log_level) {
     try {
         // StopSignals must be constructed before ProcessLogging so the async
         // drain thread inherits the signal mask.
         const coro::StopSignals signals;
-        const Composition::internal::ProcessLogging logging{log_level.value_or(app::LogLevel::INFO)};
+        const composition::detail::ProcessLogging logging{log_level.value_or(app::LogLevel::INFO)};
         try {
             return run_daemon(request, signals);
         } catch (const std::exception& e) {
@@ -171,7 +171,7 @@ int Daemon::run(const app::DaemonRequest& request, const std::optional<app::LogL
         }
         return EXIT_FAILURE;
     } catch (const std::exception& error) {
-        Composition::internal::report_bootstrap_failure(error);
+        composition::detail::report_bootstrap_failure(error);
         return EXIT_FAILURE;
     }
 }

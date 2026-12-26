@@ -18,6 +18,7 @@
 
 #include "support/ip_literal.h"
 
+namespace support {
 namespace {
 /// Known scheme-to-default-port mappings.
 ///
@@ -388,7 +389,7 @@ std::expected<void, UriError> Uri::parse_authority(std::string_view auth, Slice&
 
         // IPvFuture and zone IDs (RFC 6874) are not supported — no use case
         // in this project.
-        if (!Utils::IpLiteral::parse_ipv6(auth.substr(1, closing - 1))) {
+        if (!support::ip_literal::parse_ipv6(auth.substr(1, closing - 1))) {
             return std::unexpected(UriError::INVALID_IPV6_LITERAL);
         }
 
@@ -407,7 +408,7 @@ std::expected<void, UriError> Uri::parse_authority(std::string_view auth, Slice&
     // Bare IPv6 (e.g. ::1, 2001:db8::1)
     // Only attempt IPv6 literal parsing when auth contains ':' — plain
     // hostnames and IPv4 addresses never have one.
-    if (auth.contains(':') && Utils::IpLiteral::parse_ipv6(auth)) {
+    if (auth.contains(':') && support::ip_literal::parse_ipv6(auth)) {
         host_out.assign(auth_raw_offset, auth.size());
         is_ipv6_out = true;
         return {};
@@ -551,3 +552,5 @@ std::vector<std::pair<std::string, std::string>> Uri::get_query_params(bool plus
 
     return params;
 }
+
+}  // namespace support

@@ -2,7 +2,7 @@
 
 #include <glaze/glaze.hpp>
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 ParseFailure adapt_error(glz::error_code code) {
     switch (code) {
@@ -56,4 +56,4 @@ ParseFailure adapt_error(glz::error_code code) {
     }
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

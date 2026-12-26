@@ -93,7 +93,7 @@ struct PluginState {
 class PluginControl {
 public:
     explicit PluginControl(const std::string& path) {
-        auto library = SharedLibrary::open(path);
+        auto library = plugin::SharedLibrary::open(path);
         if (!library.has_value()) {
             return;
         }
@@ -142,7 +142,7 @@ private:
     using GetState = void (*)(std::uint64_t*, std::uint64_t*, std::uint64_t*, std::uint64_t*, std::uint64_t*,
                               std::uint64_t*);
 
-    SharedLibrary library_;
+    plugin::SharedLibrary library_;
     void (*reset_)() = nullptr;
     GetState get_ = nullptr;
     std::uint64_t (*thread_violations_)() = nullptr;
@@ -257,7 +257,7 @@ private:
     }
 
     void handle(const int raw) {
-        const Utils::UniqueFd connection{raw};
+        const support::UniqueFd connection{raw};
         std::string buffer;
         std::array<char, 1024> chunk{};
         while (buffer.find("\r\n\r\n") == std::string::npos) {
@@ -294,7 +294,7 @@ private:
     }
 
     std::optional<Barrier> barrier_;
-    Utils::UniqueFd listener_;
+    support::UniqueFd listener_;
     std::uint16_t port_{0};
     std::atomic<std::uint32_t> requests_{0};
     std::mutex mutex_;
@@ -316,7 +316,7 @@ private:
 }
 
 /// Load one driver image and register it in the catalog.
-void register_driver(DriverCatalog& catalog, const std::string& path) {
+void register_driver(plugin::DriverCatalog& catalog, const std::string& path) {
     auto loaded = PluginLoader::load(path);
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
     catalog.register_package(*loaded);
@@ -343,7 +343,7 @@ class CoroDriverGatewayTest : public ::testing::Test {
 protected:
     void SetUp() override { register_driver(catalog_, std::string(PLUGIN_PATH)); }
 
-    DriverCatalog catalog_;
+    plugin::DriverCatalog catalog_;
     NullLogger logger_;
 };
 
@@ -896,7 +896,7 @@ TEST_F(CoroDriverGatewayTest, AsyncWaitDoesNotBlockTheOnlyWorkerAndSyncModeCoexi
 }
 
 TEST_F(CoroDriverGatewayTest, CancellationStopsHttpBeforeSlowResumeReturnsAndDestroyWaitsForJoin) {
-    auto library = SharedLibrary::open(std::string(ASYNC_SLOW_RESUME_PATH));
+    auto library = plugin::SharedLibrary::open(std::string(ASYNC_SLOW_RESUME_PATH));
     ASSERT_TRUE(library.has_value()) << library.error();
     const auto configure =
         reinterpret_cast<void (*)(void*, void (*)(void*))>(library->resolve("async_slow_resume_configure"));  // NOLINT
@@ -1569,7 +1569,7 @@ TEST_F(CoroDriverGatewayTest, AbandonedQueuedCycle_DoesNotEnterTheDriver) {
 // ---------------------------------------------------------------------------
 
 TEST(CoroDriverGatewayFirewall, EntryPointExceptionsBecomeDriverErrors) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_driver(catalog, std::string(THROWING_FIXTURE));
     NullLogger logger;
 
@@ -1691,7 +1691,7 @@ TEST_F(CoroDriverGatewayTest, ValidationCancelledStatus_IsFailureValueWithoutCan
 }
 
 TEST(CoroDriverGatewayValidate, MissingValidateEntryFailsConfigTest) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     register_driver(catalog, std::string(NO_VALIDATE_FIXTURE));
     NullLogger logger;
 
@@ -1990,10 +1990,10 @@ TEST(Bridge, SessionLiveSet_DoesNotKeepRequestOrSessionAliveWithoutRetirementEra
 }
 
 TEST(CoroDriverGatewayPhases, SavedServicesRejectHttpDuringCreateValidateDestroyAndAcceptOptionalErrors) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     NullLogger logger;
     register_driver(catalog, std::string(PHASE_HTTP_FIXTURE));
-    auto library = SharedLibrary::open(PHASE_HTTP_FIXTURE);
+    auto library = plugin::SharedLibrary::open(PHASE_HTTP_FIXTURE);
     ASSERT_TRUE(library);
     const auto destroy_status = reinterpret_cast<yaddnsc_status (*)()>(library->resolve("test_destroy_http_status"));
     ASSERT_NE(destroy_status, nullptr);

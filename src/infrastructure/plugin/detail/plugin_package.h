@@ -10,10 +10,9 @@ namespace domain {
 struct DriverUpdateCommand;
 }
 
-class SharedLibrary;
-
 namespace plugin {
 class DriverSession;
+class SharedLibrary;
 struct SessionDependencies;
 
 /// Host-owned, domain-facing metadata for one validated driver package.

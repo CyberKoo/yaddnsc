@@ -5,7 +5,7 @@
 
 #include <unistd.h>
 
-namespace Utils {
+namespace support {
 /// RAII wrapper for a file descriptor.
 ///
 /// Automatically closes the fd on destruction. Move-only — no copies.
@@ -73,6 +73,6 @@ private:
     int fd_ = -1;
 };
 
-}  // namespace Utils
+}  // namespace support
 
 #endif  // YADDNSC_SUPPORT_PLATFORM_FD_HPP

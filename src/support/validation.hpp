@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace Utils {
+namespace support {
 /// Maximum length of a fully qualified domain name (RFC 1035).
 static constexpr int DOMAIN_NAME_MAX_LEN = 253;
 
@@ -99,6 +99,6 @@ namespace detail {
     }
     return false;
 }
-}  // namespace Utils
+}  // namespace support
 
 #endif  // YADDNSC_SUPPORT_VALIDATION_HPP

@@ -7,17 +7,17 @@
 #include "application/requests.h"
 #include "application/tasks/main_loop.h"
 
-namespace Daemon {
+namespace composition::daemon {
 
 /// Own the long-running process lifecycle, including stop signals, logging,
 /// dependency assembly and the update loop. Call on the main thread.
 /// A nullopt log level keeps the logging backend default.
 [[nodiscard]] int run(const app::DaemonRequest& request, std::optional<app::LogLevel> log_level = std::nullopt);
 
-namespace internal {
+namespace detail {
 [[nodiscard]] int run_exit_code(app::MainLoopOutcome outcome) noexcept;
-}  // namespace internal
+}  // namespace detail
 
-}  // namespace Daemon
+}  // namespace composition::daemon
 
 #endif  // YADDNSC_COMPOSITION_DAEMON_RUN_H

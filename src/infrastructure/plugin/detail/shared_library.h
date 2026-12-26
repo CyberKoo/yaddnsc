@@ -4,6 +4,8 @@
 #include <expected>
 #include <string>
 
+namespace plugin {
+
 /// SharedLibrary — move-only RAII wrapper over dlopen/dlclose.
 ///
 /// Opened with RTLD_NOW | RTLD_LOCAL: missing symbols fail at load time
@@ -39,5 +41,7 @@ private:
     void* handle_ = nullptr;
     std::string path_;
 };
+
+}  // namespace plugin
 
 #endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_DETAIL_SHARED_LIBRARY_H

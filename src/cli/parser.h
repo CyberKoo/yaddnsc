@@ -10,7 +10,7 @@
 
 #include "command.h"
 
-namespace Cli {
+namespace cli {
 
 /// Parsed command invocation paired with its optional process-wide log override.
 struct Invocation {
@@ -39,6 +39,6 @@ using ParseResult = std::variant<Invocation, EarlyExit, ParseError>;
 /// override is returned separately from the command request.
 [[nodiscard]] ParseResult parse(int argc, char* argv[]);
 
-}  // namespace Cli
+}  // namespace cli
 
 #endif  // YADDNSC_CLI_PARSER_H

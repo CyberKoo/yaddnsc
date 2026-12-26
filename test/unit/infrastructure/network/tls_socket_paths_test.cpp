@@ -49,7 +49,7 @@ constexpr int CLOSED_FD = -1;
 /// An unbound UDP socket of the requested family. Never connected and never
 /// used to send: it exists so the option-setting helpers have a real
 /// descriptor.
-[[nodiscard]] std::expected<Utils::UniqueFd, net::IoError> open_udp_socket() {
+[[nodiscard]] std::expected<support::UniqueFd, net::IoError> open_udp_socket() {
     return net::detail::open_udp_socket(domain::AddressFamily::IPV4);
 }
 
@@ -169,8 +169,8 @@ TEST(SocketOpsPaths, SetSocketOption_LiveSocket_AcceptsABufferLengthOption) {
 // ---------------------------------------------------------------------------
 
 TEST(CertDiscoveryPaths, DiscoverCaBundle_RepeatedCalls_ReturnTheSameMemoisedResult) {
-    const auto first = Utils::Cert::discover_ca_bundle();
-    const auto second = Utils::Cert::discover_ca_bundle();
+    const auto first = net::cert::discover_ca_bundle();
+    const auto second = net::cert::discover_ca_bundle();
 
     EXPECT_EQ(second, first);
     if (first.has_value()) {

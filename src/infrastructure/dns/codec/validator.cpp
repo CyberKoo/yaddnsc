@@ -72,7 +72,7 @@ private:
 
 std::expected<Question, domain::DnsErrorInfo> parse_request(const std::span<const std::uint8_t> request) {
     if (request.size() < HEADER_SIZE || (request[2] & 0x80) != 0 ||
-        Utils::Bytes::read_u16_be(request.subspan(4)) != 1) {
+        support::bytes::read_u16_be(request.subspan(4)) != 1) {
         return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,
                                                     "DNS request has an invalid header or question count"});
     }
@@ -116,7 +116,7 @@ std::expected<bool, domain::DnsErrorInfo> match_response(const std::span<const s
     if ((response[2] & 0x80) == 0) {
         return std::unexpected(domain::DnsErrorInfo{domain::DnsError::PARSE, "DNS response has QR=0 (not a response)"});
     }
-    const auto count = Utils::Bytes::read_u16_be(response.subspan(4));
+    const auto count = support::bytes::read_u16_be(response.subspan(4));
     if (count == 0 && (response[3] & 0x0f) != 0) {
         return true;
     }

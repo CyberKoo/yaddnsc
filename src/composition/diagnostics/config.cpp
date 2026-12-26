@@ -21,45 +21,45 @@
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
 
-namespace Composition::detail {
+namespace composition::detail {
 
 int run_config_show(const app::ConfigShowRequest& request) {
     // Intentionally load only the raw DTO; showing configuration needs no runtime validation.
-    auto redacted = Config::load_redacted_json(request.config_path);
+    auto redacted = config::load_redacted_json(request.config_path);
     if (!redacted.has_value()) {
-        return Cli::present_error(redacted.error().message);
+        return cli::present_error(redacted.error().message);
     }
-    return Cli::present_config_show(*redacted);
+    return cli::present_config_show(*redacted);
 }
 
 int run_config_test(const app::ConfigTestRequest& request) {
-    using Error = Cli::ConfigTestError;
+    using Error = cli::ConfigTestError;
 
     try {
-        auto loaded = internal::load_runtime_config(request.config_path);
+        auto loaded = detail::load_runtime_config(request.config_path);
         if (!loaded.has_value()) {
-            return Cli::present_config_test(
+            return cli::present_config_test(
                 {.quiet = request.quiet,
                  .error = Error{.kind = Error::Kind::VERIFICATION,
-                                .messages = internal::collect_config_error_messages(loaded.error())}});
+                                .messages = detail::collect_config_error_messages(loaded.error())}});
         }
         const auto config = std::move(*loaded);
 
-        auto driver_catalog = internal::load_catalog(config);
+        auto driver_catalog = detail::load_catalog(config);
         if (!driver_catalog.has_value()) {
-            const auto kind = driver_catalog.error().kind == internal::CatalogLoadError::Kind::PLUGIN
+            const auto kind = driver_catalog.error().kind == detail::CatalogLoadError::Kind::PLUGIN
                                   ? Error::Kind::FATAL
                                   : Error::Kind::VERIFICATION;
-            return Cli::present_config_test(
+            return cli::present_config_test(
                 {.quiet = request.quiet, .error = Error{.kind = kind, .messages = {driver_catalog.error().message}}});
         }
 
         const ipsource::SystemNetworkInterfaces interfaces;
         if (const auto env = app::validate_environment(config, *driver_catalog, interfaces); !env.has_value()) {
-            return Cli::present_config_test(
+            return cli::present_config_test(
                 {.quiet = request.quiet,
                  .error = Error{.kind = Error::Kind::VERIFICATION,
-                                .messages = internal::collect_config_error_messages(env.error())}});
+                                .messages = detail::collect_config_error_messages(env.error())}});
         }
 
         // Driver-side driver_params validation through the optional ABI entry:
@@ -71,25 +71,25 @@ int run_config_test(const app::ConfigTestRequest& request) {
         // validate_config runs in the VALIDATE phase, so the plugin cannot
         // reach HTTP and neither a TLS context nor a bootstrap resolver is needed.
         const http::Options http_options{};
-        auto loop = internal::make_traced_loop();
+        auto loop = detail::make_traced_loop();
         std::string rejection;
-        internal::run_with_driver_gateway(
+        detail::run_with_driver_gateway(
             *loop, *driver_catalog, logger, http_options, [&](plugin::DriverGateway& gateway) -> coro::Task<void> {
                 auto outcome = co_await app::validate_driver_configs(
-                    gateway, config, app::ConfigValidationMode::REQUIRE_VALIDATION, internal::CONFIG_VALIDATION_BUDGET);
+                    gateway, config, app::ConfigValidationMode::REQUIRE_VALIDATION, detail::CONFIG_VALIDATION_BUDGET);
                 rejection = std::move(outcome.rejection);
             });
 
         if (!rejection.empty()) {
-            return Cli::present_config_test(
+            return cli::present_config_test(
                 {.quiet = request.quiet,
                  .error = Error{.kind = Error::Kind::VERIFICATION, .messages = {std::move(rejection)}}});
         }
-        return Cli::present_config_test({.quiet = request.quiet, .error = std::nullopt});
+        return cli::present_config_test({.quiet = request.quiet, .error = std::nullopt});
     } catch (const std::exception& e) {
-        return Cli::present_config_test(
+        return cli::present_config_test(
             {.quiet = request.quiet, .error = Error{.kind = Error::Kind::GENERIC, .messages = {e.what()}}});
     }
 }
 
-}  // namespace Composition::detail
+}  // namespace composition::detail

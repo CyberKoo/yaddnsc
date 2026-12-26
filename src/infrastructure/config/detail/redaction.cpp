@@ -19,7 +19,7 @@
 #include "support/redact.hpp"
 
 namespace {
-using Utils::redact_uri_credentials;
+using support::redact_uri_credentials;
 
 /// Key-name matching is a substring rule on purpose: driver parameter names are
 /// provider-defined, so the set of secret-bearing keys is not enumerable here.
@@ -47,7 +47,7 @@ void redact_sensitive_fields(glz::generic& value) {
 }
 }  // namespace
 
-std::expected<std::string, domain::ConfigError> Config::redacted_json(AppConfig config) {
+std::expected<std::string, domain::ConfigError> config::redacted_json(AppConfig config) {
     for (auto& server : config.resolver.servers) {
         redact_uri_credentials(server.address);
     }

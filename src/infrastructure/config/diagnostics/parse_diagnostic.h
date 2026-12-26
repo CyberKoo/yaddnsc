@@ -7,7 +7,7 @@
 
 #include "infrastructure/config/diagnostics/types.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 /// Describe a failed JSON read of the application configuration.
 ///
@@ -30,6 +30,6 @@ namespace Config::Diagnostic {
 [[nodiscard]] std::string describe_parse_error(const std::string& config_path, std::string_view buffer,
                                                std::size_t error_offset, const ParseFailure& failure);
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_PARSE_DIAGNOSTIC_H

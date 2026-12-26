@@ -8,7 +8,7 @@
 #include "infrastructure/config/diagnostics/schema.h"
 #include "infrastructure/config/diagnostics/types.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 std::string describe_parse_error(const std::string& config_path, std::string_view buffer, std::size_t error_offset,
                                  const ParseFailure& failure) {
@@ -30,4 +30,4 @@ std::string describe_parse_error(const std::string& config_path, std::string_vie
     return render(config_path, diagnosis);
 }
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic

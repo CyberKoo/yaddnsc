@@ -164,8 +164,8 @@ std::expected<Question, domain::DnsErrorInfo> decode_first_question(const std::s
     }
     Question question{};
     question.qname = std::move(*qname);
-    question.qtype = Utils::Bytes::read_u16_be(data.subspan(offset));
-    question.qclass = Utils::Bytes::read_u16_be(data.subspan(offset + 2));
+    question.qtype = support::bytes::read_u16_be(data.subspan(offset));
+    question.qclass = support::bytes::read_u16_be(data.subspan(offset + 2));
     return question;
 }
 

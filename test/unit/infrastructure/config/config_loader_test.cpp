@@ -71,14 +71,14 @@
 TEST(ConfigLoaderTest, LoadValidConfig_Succeeds) {
     auto path = write_temp_config(get_minimal_valid_config());
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     EXPECT_TRUE(cfg.has_value());
 
     std::filesystem::remove(path);
 }
 
 TEST(ConfigLoaderTest, NonExistentFile_ReturnsFileReadError) {
-    const auto cfg = Config::load_config("/tmp/nonexistent_config_12345.json");
+    const auto cfg = config::load_config("/tmp/nonexistent_config_12345.json");
     ASSERT_FALSE(cfg.has_value());
     EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::FILE_READ_FAILED);
 }
@@ -86,7 +86,7 @@ TEST(ConfigLoaderTest, NonExistentFile_ReturnsFileReadError) {
 TEST(ConfigLoaderTest, InvalidJson_ReturnsParseError) {
     auto path = write_temp_config("{invalid json content!!!}");
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     ASSERT_FALSE(cfg.has_value());
     EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::PARSE_FAILED);
 
@@ -99,7 +99,7 @@ TEST(ConfigLoaderTest, InvalidJson_ErrorDoesNotLeakConfigContent) {
     // logged as a fatal error.
     auto path = write_temp_config(R"({"token": "supersecret456", "broken")");
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     ASSERT_FALSE(cfg.has_value());
     const std::string& msg = cfg.error().message;
     EXPECT_EQ(msg.find("supersecret456"), std::string::npos) << "message leaked config content: " << msg;
@@ -113,7 +113,7 @@ TEST(ConfigLoaderTest, InvalidJson_ErrorDoesNotLeakCredentialOnTheFailingLine) {
     auto path = write_temp_config(
         R"({"drivers": {"auto_discover": false, "api_token": "leaked789", "nope": 1}, "resolver": {"use_custom_servers": false, "strategy": "fallback"}, "domains": []})");
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     ASSERT_FALSE(cfg.has_value());
     const std::string& msg = cfg.error().message;
     EXPECT_EQ(msg.find("leaked789"), std::string::npos) << "message leaked a config value: " << msg;
@@ -132,7 +132,7 @@ TEST(ConfigLoaderTest, InvalidJson_ErrorDoesNotLeakCredentialOnTheFailingLine) {
 /// Load @p content and return the message of the expected failure.
 [[nodiscard]] std::string load_failure_message(std::string_view content) {
     const auto path = write_temp_config(content);
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     std::filesystem::remove(path);
     return cfg.has_value() ? std::string{} : cfg.error().message;
 }
@@ -329,15 +329,15 @@ TEST(ConfigLoaderTest, DescribeParseError_EmptyBufferWithFileOperationError_Repo
     };
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.reason);
-        const auto message = Config::Diagnostic::describe_parse_error("unreadable.json", "", 0,
-                                                                      Config::Diagnostic::adapt_error(test_case.code));
+        const auto message = config::diagnostic::describe_parse_error("unreadable.json", "", 0,
+                                                                      config::diagnostic::adapt_error(test_case.code));
         EXPECT_EQ(message, "config file \"unreadable.json\": " + std::string(test_case.reason));
     }
 }
 
 TEST(ConfigLoaderTest, DescribeParseError_EmptyInputWithoutIoError_ReportsEmptyFileAtFirstByte) {
-    EXPECT_EQ(Config::Diagnostic::describe_parse_error("empty.json", "", 0,
-                                                       Config::Diagnostic::adapt_error(glz::error_code::no_read_input)),
+    EXPECT_EQ(config::diagnostic::describe_parse_error("empty.json", "", 0,
+                                                       config::diagnostic::adapt_error(glz::error_code::no_read_input)),
               "config file \"empty.json\" (line 1, column 1): the file is empty");
 }
 
@@ -361,7 +361,7 @@ TEST(ConfigLoaderTest, LoadConfig_MalformedSyntax_ReportsSyntaxRatherThanEnumOrT
          "(line 1, column 25):", glz::error_code::unexpected_enum, 25},
     };
     for (const auto& test_case : cases) {
-        Config::AppConfig config;
+        config::AppConfig config;
         const auto error = glz::read_json(config, test_case.content);
         SCOPED_TRACE(std::string(test_case.content));
         SCOPED_TRACE("Glaze code=" + glz::format_error(error.ec) + ", offset=" + std::to_string(error.count));
@@ -378,7 +378,7 @@ TEST(ConfigLoaderTest, LoadConfig_MalformedSyntax_ReportsSyntaxRatherThanEnumOrT
 }
 
 TEST(ConfigLoaderTest, LoadConfig_CompletedArrayElementWithoutSeparator_ReportsContainerBoundary) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
 
     struct Case {
         std::string_view content;
@@ -395,7 +395,7 @@ TEST(ConfigLoaderTest, LoadConfig_CompletedArrayElementWithoutSeparator_ReportsC
     };
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.content);
-        Config::AppConfig config;
+        config::AppConfig config;
         const auto error = glz::read_json(config, test_case.content);
         ASSERT_TRUE(error);
         EXPECT_EQ(error.ec, glz::error_code::expected_bracket);
@@ -413,9 +413,9 @@ TEST(ConfigLoaderTest, LoadConfig_CompletedArrayElementWithoutSeparator_ReportsC
 }
 
 TEST(ConfigLoaderTest, LoadConfig_CompletedObjectMemberAtEof_PreservesActualCommaFailure) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const std::string_view content = R"({"drivers":{"auto_discover":true)";
-    Config::AppConfig config;
+    config::AppConfig config;
     const auto error = glz::read_json(config, content);
     ASSERT_TRUE(error);
     EXPECT_EQ(error.ec, glz::error_code::expected_comma);
@@ -431,7 +431,7 @@ TEST(ConfigLoaderTest, LoadConfig_CompletedObjectMemberAtEof_PreservesActualComm
 }
 
 TEST(ConfigLoaderTest, DescribeParseError_ObjectBoundaryAtEof_ReportsObjectSeparatorAndContainerPath) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     // Inject the adapter code: AppConfig's object reader reports expected_comma at EOF instead.
     const std::string_view content = R"({"drivers":{"auto_discover":true)";
     EXPECT_EQ(
@@ -467,7 +467,7 @@ TEST(ConfigLoaderTest, LoadConfig_SeparatorWhereArrayElementExpected_ReportsMiss
     };
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.content);
-        Config::AppConfig config;
+        config::AppConfig config;
         const auto error = glz::read_json(config, test_case.content);
         SCOPED_TRACE("Glaze code=" + glz::format_error(error.ec) + ", offset=" + std::to_string(error.count));
         ASSERT_TRUE(error);
@@ -515,7 +515,7 @@ TEST(ConfigLoaderTest, LoadConfig_GarbageTokenWhereValueExpected_ReportsUnexpect
     };
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.content);
-        Config::AppConfig config;
+        config::AppConfig config;
         const auto error = glz::read_json(config, test_case.content);
         SCOPED_TRACE("Glaze code=" + glz::format_error(error.ec) + ", offset=" + std::to_string(error.count));
         ASSERT_TRUE(error);
@@ -554,7 +554,7 @@ TEST(ConfigLoaderTest, LoadConfig_MissingMemberValueInObject_ReportsMissingValue
     };
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.content);
-        Config::AppConfig config;
+        config::AppConfig config;
         const auto error = glz::read_json(config, test_case.content);
         SCOPED_TRACE("Glaze code=" + glz::format_error(error.ec) + ", offset=" + std::to_string(error.count));
         ASSERT_TRUE(error);
@@ -571,10 +571,10 @@ TEST(ConfigLoaderTest, LoadConfig_MissingMemberValueInObject_ReportsMissingValue
 }
 
 TEST(ConfigLoaderTest, LoadConfig_EscapedKnownKey_PreservesGlazeRejectionAndNamesDecodedKey) {
-    Config::AppConfig literal_config;
+    config::AppConfig literal_config;
     ASSERT_FALSE(glz::read_json(literal_config, R"({"drivers":{"load":[]}})"));
     const std::string_view content = R"({"drivers":{"\u006coad":[]}})";
-    Config::AppConfig config;
+    config::AppConfig config;
     const auto error = glz::read_json(config, content);
     SCOPED_TRACE("Glaze code=" + glz::format_error(error.ec) + ", offset=" + std::to_string(error.count));
     ASSERT_TRUE(error);
@@ -600,7 +600,7 @@ TEST(ConfigLoaderTest, LoadConfig_UnicodeAndEscapedUnknownKeys_NamesDecodedKeyAn
     for (const auto& test_case : cases) {
         SCOPED_TRACE(test_case.key);
         const std::string content = R"({"drivers":{")" + std::string(test_case.key) + "\":1}}";
-        Config::AppConfig config;
+        config::AppConfig config;
         const auto error = glz::read_json(config, content);
         ASSERT_TRUE(error);
         EXPECT_EQ(error.ec, glz::error_code::unknown_key);
@@ -626,15 +626,15 @@ TEST(ConfigLoaderTest, LoadConfig_UnicodeBeforeFailure_UsesByteColumns) {
 TEST(ConfigLoaderTest, DescribeParseError_LargeUnrelatedSuffix_PreservesEarlierDiagnostic) {
     const std::string prefix = R"({"drivers":{"load":["one",2)";
     const auto offset = prefix.size() - 1;
-    const auto expected = Config::Diagnostic::describe_parse_error(
-        "suffix.json", prefix, offset, Config::Diagnostic::adapt_error(glz::error_code::expected_quote));
+    const auto expected = config::diagnostic::describe_parse_error(
+        "suffix.json", prefix, offset, config::diagnostic::adapt_error(glz::error_code::expected_quote));
     ASSERT_NE(expected.find("\"drivers.load[1]\" expects a string"), std::string::npos) << expected;
     for (const auto* suffix : {"]}}", R"(\q","nope":)", "[{"}) {
         std::string content = prefix;
         content.append(1024 * 1024, ' ');
         content += suffix;
-        EXPECT_EQ(Config::Diagnostic::describe_parse_error(
-                      "suffix.json", content, offset, Config::Diagnostic::adapt_error(glz::error_code::expected_quote)),
+        EXPECT_EQ(config::diagnostic::describe_parse_error(
+                      "suffix.json", content, offset, config::diagnostic::adapt_error(glz::error_code::expected_quote)),
                   expected);
     }
 }
@@ -656,8 +656,8 @@ TEST(ConfigLoaderTest, DescribeParseError_DeepNestedInput_ReportsCompleteNonzero
     }
     content += "]}]}";
     path += ".allow_ula";
-    const auto message = Config::Diagnostic::describe_parse_error(
-        "deep.json", content, offset, Config::Diagnostic::adapt_error(glz::error_code::expected_true_or_false));
+    const auto message = config::diagnostic::describe_parse_error(
+        "deep.json", content, offset, config::diagnostic::adapt_error(glz::error_code::expected_true_or_false));
     EXPECT_NE(message.find("\"" + path + "\""), std::string::npos) << message;
     EXPECT_NE(message.find("(line 1, column " + std::to_string(offset + 1) + "):"), std::string::npos) << message;
     EXPECT_EQ(message.find("invalid JSON"), std::string::npos) << message;
@@ -666,7 +666,7 @@ TEST(ConfigLoaderTest, DescribeParseError_DeepNestedInput_ReportsCompleteNonzero
 TEST(ConfigLoaderTest, EmptyFile_ReturnsParseError) {
     auto path = write_temp_config("");
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     ASSERT_FALSE(cfg.has_value());
     EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::PARSE_FAILED);
 
@@ -677,7 +677,7 @@ TEST(ConfigLoaderTest, MissingRequiredField_ReturnsParseError) {
     // Missing "resolver" section.
     auto path = write_temp_config(R"({"drivers": {"directory": "/x", "load": []}})");
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     ASSERT_FALSE(cfg.has_value());
     EXPECT_EQ(cfg.error().code, domain::ConfigError::Code::PARSE_FAILED);
 
@@ -687,7 +687,7 @@ TEST(ConfigLoaderTest, MissingRequiredField_ReturnsParseError) {
 TEST(ConfigLoaderTest, ConfigFields_ArePopulated) {
     auto path = write_temp_config(get_minimal_valid_config());
 
-    const auto cfg = Config::load_config(path);
+    const auto cfg = config::load_config(path);
     ASSERT_TRUE(cfg.has_value());
     EXPECT_FALSE(cfg->resolver.use_custom_servers);
     EXPECT_TRUE(cfg->domains.empty());
@@ -699,7 +699,7 @@ TEST(ConfigLoaderTest, ConfigFields_ArePopulated) {
 // ── Diagnostic component contracts ─────────────────────────────────────────
 
 TEST(DiagnosticLocatorTest, Locate_WhitespaceBeforeNestedArrayValue_ReturnsExactComponentsAndBytePosition) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const std::string_view buffer = "{\"a.b[0]\":[{}, {\"items\":[\"域名\",\n  true]}]}";
     const auto site = locate(buffer, buffer.find('\n'));
 
@@ -725,7 +725,7 @@ TEST(DiagnosticLocatorTest, Locate_WhitespaceBeforeNestedArrayValue_ReturnsExact
 }
 
 TEST(DiagnosticLocatorTest, Locate_KeyOffsetAfterQuotePolicy_DecodesKeyAndDistinguishesColon) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const bool has_colon : {false, true}) {
         SCOPED_TRACE(has_colon);
         const std::string buffer = std::string{R"({"outer":{"a\u002eb")"} + (has_colon ? ":1}}" : " 1}}");
@@ -745,7 +745,7 @@ TEST(DiagnosticLocatorTest, Locate_KeyOffsetAfterQuotePolicy_DecodesKeyAndDistin
 }
 
 TEST(DiagnosticLocatorTest, Locate_CompleteStringPolicy_InspectsLocalTokenNotUnrelatedSuffix) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const auto* token : {R"("bad\q")", R"("unterminated)"}) {
         const std::string buffer = std::string{R"({"custom":)"} + token;
         const auto offset = buffer.find(':') + 1;
@@ -761,7 +761,7 @@ TEST(DiagnosticLocatorTest, Locate_CompleteStringPolicy_InspectsLocalTokenNotUnr
 }
 
 TEST(DiagnosticLocatorTest, Locate_MalformedScalar_ReturnsTokenFactRatherThanAppSchemaExpectation) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const auto* token : {"tru", "nullx", "2x", "01", "1e+"}) {
         SCOPED_TRACE(token);
         const std::string buffer = std::string{R"({"custom":)"} + token + '}';
@@ -775,7 +775,7 @@ TEST(DiagnosticLocatorTest, Locate_MalformedScalar_ReturnsTokenFactRatherThanApp
 }
 
 TEST(DiagnosticLocatorTest, Locate_CompletedValuesBeforeInvalidSeparatorOrEof_ReturnsContainerBoundaryFacts) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
 
     struct Case {
         std::string_view buffer;
@@ -827,7 +827,7 @@ TEST(DiagnosticLocatorTest, Locate_CompletedValuesBeforeInvalidSeparatorOrEof_Re
 }
 
 TEST(DiagnosticLocatorTest, Locate_IncompleteValueOrValidSeparator_DoesNotInventContainerBoundary) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const std::string_view buffer : {R"({"items":["unterminated)", R"({"items":[tru)", R"({"items":[1e+)",
                                           R"({"items":[{"key":)", R"({"items":[{"key":1,)", R"({"items":[)",
                                           R"({"items":["a",)", R"({"items":["a", "b"]})", R"({"items":["a"]})"}) {
@@ -841,7 +841,7 @@ TEST(DiagnosticLocatorTest, Locate_IncompleteValueOrValidSeparator_DoesNotInvent
 }
 
 TEST(DiagnosticLocatorTest, Locate_SeparatorWhereElementExpected_ReturnsMissingValueFact) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
 
     struct Case {
         std::string_view buffer;
@@ -880,7 +880,7 @@ TEST(DiagnosticLocatorTest, Locate_SeparatorWhereElementExpected_ReturnsMissingV
 }
 
 TEST(DiagnosticLocatorTest, Locate_EmptyArrayEofOrRealElement_DoesNotInventMissingValue) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     // A cleanly closed empty array is not missing a value.
     const std::string_view empty = R"({"items":[])";
     EXPECT_EQ(locate(empty, empty.find(']')).missing_value.container, JsonKind::NONE);
@@ -903,7 +903,7 @@ TEST(DiagnosticLocatorTest, Locate_EmptyArrayEofOrRealElement_DoesNotInventMissi
 }
 
 TEST(DiagnosticLocatorTest, Locate_SeparatorWhereMemberValueExpected_ReturnsObjectMissingValueFact) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
 
     // The fact must appear whether the reader stopped at the offending token
     // (lookahead) or consumed it before giving up (past-the-token offsets).
@@ -933,7 +933,7 @@ TEST(DiagnosticLocatorTest, Locate_SeparatorWhereMemberValueExpected_ReturnsObje
 }
 
 TEST(DiagnosticLocatorTest, Locate_TokenThatCannotStartAValue_ReturnsUnexpectedKindWithoutMissingValue) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     // A garbage token is reported as the unexpected site itself, so no
     // missing-value fact may be invented for it.
     const std::string_view element = R"({"items":[x]})";
@@ -958,7 +958,7 @@ TEST(DiagnosticLocatorTest, Locate_TokenThatCannotStartAValue_ReturnsUnexpectedK
 }
 
 TEST(DiagnosticSchemaTest, ExpectationFor_IndexedAndNullablePaths_ReturnsTypeAndDeclaredConstants) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const auto optional_string = expectation_for({{.key = "drivers"}, {.key = "driver_dir"}});
     EXPECT_EQ(optional_string.type, JsonKind::STRING);
     EXPECT_TRUE(optional_string.nullable);
@@ -984,7 +984,7 @@ TEST(DiagnosticSchemaTest, ExpectationFor_IndexedAndNullablePaths_ReturnsTypeAnd
 }
 
 TEST(DiagnosticSchemaTest, MemberNamesFor_ObjectAndUnknownPaths_ReturnsNamesWithoutGuessingPathSyntax) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     EXPECT_THAT(member_names_for({{.key = "drivers"}}),
                 testing::UnorderedElementsAre("driver_dir", "auto_discover", "load"));
     EXPECT_THAT(member_names_for({{.key = "resolver"}, {.key = "servers"}, {.key = {}, .index = 4, .is_index = true}}),
@@ -999,7 +999,7 @@ TEST(DiagnosticSchemaTest, MemberNamesFor_ObjectAndUnknownPaths_ReturnsNamesWith
 }
 
 TEST(DiagnosticDecisionTest, Decide_IoFailureWithEmptyAndMalformedFacts_IgnoresContentDiagnostics) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Site site{.parent_path = {},
                     .key = {},
                     .kind = JsonKind::STRING,
@@ -1022,7 +1022,7 @@ TEST(DiagnosticDecisionTest, Decide_IoFailureWithEmptyAndMalformedFacts_IgnoresC
 }
 
 TEST(DiagnosticDecisionTest, FactRequirements_IoOrEmptyInput_NeedsNeitherLocationNorSchemaAndMatchesDecision) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const SchemaFacts schema{.expected = {.type = JsonKind::ARRAY, .values = {}}, .member_names = {"custom"}};
     for (const auto kind : {ErrorKind::FILE_OPEN, ErrorKind::FILE_CLOSE, ErrorKind::FILE_INCLUDE,
                             ErrorKind::FILE_EXTENSION, ErrorKind::UNKNOWN_KEY, ErrorKind::ENUM}) {
@@ -1051,7 +1051,7 @@ TEST(DiagnosticDecisionTest, FactRequirements_IoOrEmptyInput_NeedsNeitherLocatio
 }
 
 TEST(DiagnosticDecisionTest, SchemaNeed_TokenAndSchemaRoutes_RequestsOnlyFactsUsedByDecision) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
 
     struct Case {
         ErrorKind failure;
@@ -1115,7 +1115,7 @@ TEST(DiagnosticDecisionTest, SchemaNeed_TokenAndSchemaRoutes_RequestsOnlyFactsUs
 }
 
 TEST(DiagnosticDecisionTest, Decide_SyntaxAndMalformedFacts_TakePriorityOverInjectedSchema) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const SchemaFacts schema{.expected = {.type = JsonKind::STRING, .values = {"only"}}, .member_names = {"custom"}};
     const Site site{.parent_path = {}, .key = {}, .kind = JsonKind::BOOLEAN, .path = {{.key = "custom"}}};
     for (const auto kind : {ErrorKind::EXPECTED_COMMA, ErrorKind::INVALID_ESCAPE}) {
@@ -1139,7 +1139,7 @@ TEST(DiagnosticDecisionTest, Decide_SyntaxAndMalformedFacts_TakePriorityOverInje
 }
 
 TEST(DiagnosticDecisionTest, Decide_ContainerBoundary_UsesBoundaryPositionAndNeedsNoSchema) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const SchemaFacts schema{.expected = {.type = JsonKind::BOOLEAN, .values = {"unused"}}, .member_names = {"unused"}};
     for (const auto container : {JsonKind::ARRAY, JsonKind::OBJECT}) {
         for (const auto kind : {ErrorKind::EXPECTED_BRACKET, ErrorKind::EXPECTED_BRACE, ErrorKind::UNEXPECTED_END}) {
@@ -1193,7 +1193,7 @@ TEST(DiagnosticDecisionTest, Decide_ContainerBoundary_UsesBoundaryPositionAndNee
 }
 
 TEST(DiagnosticDecisionTest, Decide_TypeOrEnumRejectionWithCompletedValue_DoesNotUseBoundary) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const bool enumeration : {false, true}) {
         SCOPED_TRACE(enumeration);
         const std::string_view buffer =
@@ -1226,7 +1226,7 @@ TEST(DiagnosticDecisionTest, Decide_TypeOrEnumRejectionWithCompletedValue_DoesNo
 }
 
 TEST(DiagnosticDecisionTest, Decide_MalformedTokenWithBoundaryFacts_PreservesTokenFailurePriority) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const bool string : {false, true}) {
         const Site site{.parent_path = {},
                         .key = {},
@@ -1242,7 +1242,7 @@ TEST(DiagnosticDecisionTest, Decide_MalformedTokenWithBoundaryFacts_PreservesTok
 }
 
 TEST(DiagnosticDecisionTest, Decide_MissingValueFact_OverridesReaderCodeAndNeedsNoSchema) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const SchemaFacts schema{.expected = {.type = JsonKind::STRING, .values = {"unused"}}, .member_names = {"unused"}};
     for (const auto kind : {ErrorKind::EXPECTED_QUOTE, ErrorKind::EXPECTED_BRACE, ErrorKind::EXPECTED_BRACKET,
                             ErrorKind::UNEXPECTED_END}) {
@@ -1301,7 +1301,7 @@ TEST(DiagnosticDecisionTest, Decide_MissingValueFact_OverridesReaderCodeAndNeeds
 }
 
 TEST(DiagnosticDecisionTest, Decide_UnexpectedTokenAtValuePosition_OverridesReaderCodeAndNeedsNoSchema) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const SchemaFacts schema{.expected = {.type = JsonKind::STRING, .values = {"unused"}}, .member_names = {"unused"}};
     const Site site{.line = 1,
                     .column = 26,
@@ -1341,7 +1341,7 @@ TEST(DiagnosticDecisionTest, Decide_UnexpectedTokenAtValuePosition_OverridesRead
 }
 
 TEST(DiagnosticDecisionTest, Decide_InjectedTypeFacts_ExplainsMismatchWithoutLookingUpAppSchema) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Site site{.parent_path = {}, .key = {}, .kind = JsonKind::BOOLEAN, .path = {{.key = "not_an_app_property"}}};
     const SchemaFacts schema{.expected = {.type = JsonKind::ARRAY, .values = {}}, .member_names = {}};
     for (const auto kind : {ErrorKind::SYNTAX, ErrorKind::NUMBER, ErrorKind::OTHER}) {
@@ -1356,7 +1356,7 @@ TEST(DiagnosticDecisionTest, Decide_InjectedTypeFacts_ExplainsMismatchWithoutLoo
 }
 
 TEST(DiagnosticDecisionTest, Decide_CompatibleNumericOrNullableFacts_DoesNotInventTypeMismatch) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     for (const auto kind : {JsonKind::NUMBER, JsonKind::NULL_VALUE}) {
         const Site site{.parent_path = {}, .key = {}, .kind = kind, .path = {}};
         const SchemaFacts schema{.expected = {.type = JsonKind::INTEGER, .values = {}, .nullable = true},
@@ -1374,7 +1374,7 @@ TEST(DiagnosticDecisionTest, Decide_CompatibleNumericOrNullableFacts_DoesNotInve
 }
 
 TEST(DiagnosticDecisionTest, Decide_InjectedConstants_UsesEnumFailureButNotUnrelatedStringConstraint) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const SchemaFacts schema{.expected = {.type = JsonKind::STRING, .values = {"first", "second"}}, .member_names = {}};
     const auto enumeration = decide({.kind = ErrorKind::ENUM, .identifier = {}},
                                     {.parent_path = {}, .key = {}, .kind = JsonKind::STRING, .path = {}}, {}, schema);
@@ -1393,7 +1393,7 @@ TEST(DiagnosticDecisionTest, Decide_InjectedConstants_UsesEnumFailureButNotUnrel
 }
 
 TEST(DiagnosticDecisionTest, Decide_InjectedMemberNames_SelectsUniqueSuggestionButNotTies) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Site site{.parent_path = {}, .key = "cot", .at_key = true, .path = {}};
     const auto unique = decide({.kind = ErrorKind::UNKNOWN_KEY, .identifier = {}}, site, {},
                                {.expected = {}, .member_names = {"cat", "unrelated"}});
@@ -1408,7 +1408,7 @@ TEST(DiagnosticDecisionTest, Decide_InjectedMemberNames_SelectsUniqueSuggestionB
 }
 
 TEST(DiagnosticRendererTest, Render_InjectedDiagnosis_UsesDecidedReasonAndStructuralPathOnly) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Path path{{.key = "custom"}, {.key = {}, .index = 2, .is_index = true}, {.key = "mode"}};
     const Diagnosis diagnosis{.site = {.line = 8,
                                        .column = 13,
@@ -1432,7 +1432,7 @@ TEST(DiagnosticRendererTest, Render_InjectedDiagnosis_UsesDecidedReasonAndStruct
 }
 
 TEST(DiagnosticRendererTest, Render_InjectedPresentationFlags_ControlsFramingPositionAndLocation) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Path path{{.key = "custom"}};
     Diagnosis diagnosis{.site = {.line = 99, .column = 88, .parent_path = {}, .key = {}, .path = path},
                         .path = path,
@@ -1456,7 +1456,7 @@ TEST(DiagnosticRendererTest, Render_InjectedPresentationFlags_ControlsFramingPos
 }
 
 TEST(DiagnosticRendererTest, Render_ContainerBoundaryReasons_UsesDecidedPositionAndOptionalContainerPath) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Path path{{.key = "outer"}, {.key = {}, .index = 2, .is_index = true}, {.key = "items"}};
     for (const auto reason : {Reason::ARRAY_SEPARATOR_OR_CLOSE, Reason::OBJECT_SEPARATOR_OR_CLOSE}) {
         Diagnosis diagnosis{.site = {.line = 3,
@@ -1487,7 +1487,7 @@ TEST(DiagnosticRendererTest, Render_ContainerBoundaryReasons_UsesDecidedPosition
 }
 
 TEST(DiagnosticRendererTest, Render_MissingValueReason_NamesFoundTokenAndContainerPath) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const Path path{{.key = "drivers"}, {.key = "load"}};
     Diagnosis diagnosis{.site = {.line = 1,
                                  .column = 25,
@@ -1515,7 +1515,7 @@ TEST(DiagnosticRendererTest, Render_MissingValueReason_NamesFoundTokenAndContain
 }
 
 TEST(DiagnosticRendererTest, Render_UnexpectedTokenReason_UsesDecidedPositionAndPath) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     // The offending character is never echoed: input content stays out of the message.
     const Path path{{.key = "drivers"}, {.key = "load"}, {.key = {}, .index = 1, .is_index = true}};
     Diagnosis diagnosis{
@@ -1540,7 +1540,7 @@ TEST(DiagnosticRendererTest, Render_UnexpectedTokenReason_UsesDecidedPositionAnd
 }
 
 TEST(DiagnosticErrorAdapterTest, AdaptError_LibraryBoundary_ReturnsInternalKindsAndScanningPolicies) {
-    using namespace Config::Diagnostic;
+    using namespace config::diagnostic;
     const auto unknown = adapt_error(glz::error_code::unknown_key);
     EXPECT_EQ(unknown.kind, ErrorKind::UNKNOWN_KEY);
     EXPECT_TRUE(unknown.identifier.empty());

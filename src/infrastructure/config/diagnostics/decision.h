@@ -6,7 +6,7 @@
 
 #include "infrastructure/config/diagnostics/types.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 struct SchemaFacts {
     Expectation expected;
@@ -87,6 +87,6 @@ enum class SchemaNeed { NONE, EXPECTATION, MEMBER_NAMES };
 [[nodiscard]] Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input,
                                const SchemaFacts& schema);
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_DECISION_H

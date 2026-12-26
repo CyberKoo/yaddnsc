@@ -19,7 +19,7 @@
 // Config::load_config — read and parse the JSON configuration file.
 // ===========================================================================
 
-std::expected<Config::AppConfig, domain::ConfigError> Config::load_config(const std::string& config_path) {
+std::expected<config::AppConfig, domain::ConfigError> config::load_config(const std::string& config_path) {
     // Open once directly instead of checking filesystem::exists() first to
     // avoid a TOCTOU race and redundant stat/open syscalls.
     errno = 0;
@@ -31,16 +31,16 @@ std::expected<Config::AppConfig, domain::ConfigError> Config::load_config(const 
         }
         return std::unexpected(domain::ConfigError{
             domain::ConfigError::Code::FILE_READ_FAILED,
-            Config::Diagnostic::describe_parse_error(
-                config_path, "", 0, Config::Diagnostic::adapt_error(glz::error_code::file_open_failure))});
+            config::diagnostic::describe_parse_error(
+                config_path, "", 0, config::diagnostic::adapt_error(glz::error_code::file_open_failure))});
     }
 
     std::string buffer(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
     if (file.bad()) {
         return std::unexpected(domain::ConfigError{
             domain::ConfigError::Code::FILE_READ_FAILED,
-            Config::Diagnostic::describe_parse_error(
-                config_path, "", 0, Config::Diagnostic::adapt_error(glz::error_code::file_open_failure))});
+            config::diagnostic::describe_parse_error(
+                config_path, "", 0, config::diagnostic::adapt_error(glz::error_code::file_open_failure))});
     }
 
     AppConfig cfg{};
@@ -50,8 +50,8 @@ std::expected<Config::AppConfig, domain::ConfigError> Config::load_config(const 
         // the message is logged as a fatal error.
         return std::unexpected(
             domain::ConfigError{domain::ConfigError::Code::PARSE_FAILED,
-                                Config::Diagnostic::describe_parse_error(config_path, buffer, ec.count,
-                                                                         Config::Diagnostic::adapt_error(ec.ec))});
+                                config::diagnostic::describe_parse_error(config_path, buffer, ec.count,
+                                                                         config::diagnostic::adapt_error(ec.ec))});
     }
 
     return cfg;

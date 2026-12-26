@@ -64,7 +64,7 @@ class RenamedBackend final : public app::NetworkInterfacesPort {};
 struct BackendState {};
 class BorrowedForwardOnly;
 namespace net { class Stream {}; }
-namespace Config { struct SubdomainConfig {}; }
+namespace config { struct SubdomainConfig {}; }
 )";
     std::ofstream(dir.path() / test.path) << test.source;
     const auto output = dir.path() / "output.txt";
@@ -201,11 +201,11 @@ struct ProbePorts { ProbePort& probe; OtherPort& other; };
         GuardCase{"InfrastructureSplitQualifier", "::net\n :: Stream* stream;", false},
         GuardCase{"DnsType", "dns::Resolver* resolver;", false}, GuardCase{"HttpType", "http::Client* client;", false},
         GuardCase{"IpSourceType", "ipsource::InterfaceIpSource* source;", false},
-        GuardCase{"ConfigType", "Config::AppConfig* config;", false},
+        GuardCase{"ConfigType", "config::AppConfig* config;", false},
         GuardCase{"LoggingAlias", "namespace backend = logging;", false},
         GuardCase{"PluginType", "plugin::Loader* loader;", false},
         GuardCase{"InfrastructureRoot", "infrastructure::Backend* backend;", false},
-        GuardCase{"CertificateHelper", "Utils::Cert::load();", false},
+        GuardCase{"CertificateHelper", "net::cert::load();", false},
         GuardCase{"ReasonableForwards", R"(class ApplicationHelper;
 struct ApplicationState;
 class BorrowedForwardOnly;

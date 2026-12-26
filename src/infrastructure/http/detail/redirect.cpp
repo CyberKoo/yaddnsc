@@ -28,7 +28,7 @@ void strip_auth_headers(Request& request) {
 
 RedirectEval evaluate_redirect(const int status, const std::multimap<std::string, std::string>& headers,
                                const int redirect_count, const Options& options, const Request& current,
-                               const Uri& current_uri) {
+                               const support::Uri& current_uri) {
     if (!is_redirect_status(status)) {
         return {};
     }

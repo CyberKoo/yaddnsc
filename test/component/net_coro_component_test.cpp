@@ -119,7 +119,7 @@ private:
         if (raw < 0) {
             return;
         }
-        Utils::UniqueFd connection{raw};
+        support::UniqueFd connection{raw};
         std::array<char, BUFFER_SIZE> buffer{};
         for (;;) {
             const ssize_t received = ::recv(connection.get(), buffer.data(), buffer.size(), 0);
@@ -163,7 +163,7 @@ private:
 
     Mode mode_;
     std::uint16_t port_ = 0;
-    Utils::UniqueFd listener_;
+    support::UniqueFd listener_;
     std::jthread thread_;
 };
 
@@ -280,7 +280,7 @@ private:
     }
 
     pid_t pid_ = -1;
-    Utils::UniqueFd stdout_fd_;
+    support::UniqueFd stdout_fd_;
     std::string directory_;
     std::string cert_path_;
 };

@@ -21,7 +21,7 @@
 
 #include "min_update_interval.h"
 
-namespace Config {
+namespace config {
 namespace {
 using Code = domain::ConfigError::Code;
 
@@ -49,7 +49,7 @@ void validate_ip_source(std::vector<domain::ConfigError>& errors, const std::str
             push_error(errors, Code::EMPTY_IP_SOURCE_PARAM,
                        fmt::format("Subdomain {} uses HTTP IP source but ip_source_param is empty", fqdn));
         } else {
-            const auto uri = Uri::parse(subdomain.ip_source_param);
+            const auto uri = support::Uri::parse(subdomain.ip_source_param);
             if (!uri.has_value()) {
                 push_error(errors, Code::INVALID_IP_SOURCE_URL,
                            fmt::format("Subdomain {} has invalid ip_source_param '{}': {}", fqdn,
@@ -70,7 +70,7 @@ void validate_ip_source(std::vector<domain::ConfigError>& errors, const std::str
             return;
         }
 
-        if (!Utils::is_valid_domain(subdomain.ip_source_param)) {
+        if (!support::is_valid_domain(subdomain.ip_source_param)) {
             push_error(errors, Code::INVALID_MDNS_NAME,
                        fmt::format("Subdomain {} has invalid domain name '{}' for mDNS IP source", fqdn,
                                    subdomain.ip_source_param));
@@ -180,4 +180,4 @@ auto validate_static(const AppConfig& raw) -> std::vector<domain::ConfigError> {
     return errors;
 }
 
-}  // namespace Config
+}  // namespace config

@@ -53,7 +53,7 @@ using ControlGetState = void (*)(uint64_t*, uint64_t*, uint64_t*, uint64_t*, uin
 /// The control library is a second dlopen of the already-loaded module, so
 /// it shares the plugin's globals; it only keeps the mapping alive.
 struct PluginControl {
-    SharedLibrary library;
+    plugin::SharedLibrary library;
     ControlSetFailures set_failures = nullptr;
     ControlResetState reset_state = nullptr;
     ControlGetState get_state = nullptr;
@@ -61,7 +61,7 @@ struct PluginControl {
 
 [[nodiscard]] PluginControl resolve_control() {
     PluginControl control;
-    auto library = SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto library = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
     EXPECT_TRUE(library.has_value()) << library.error();
     if (!library) {
         return control;
@@ -152,7 +152,7 @@ TEST(PluginLifecycle, ConcurrentInstancesOfOneModule) {
 }
 
 TEST(PluginLifecycle, InstanceLeaseKeepsModuleAliveAfterCatalogRemoval) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     {
         // The catalog keeps the only package reference: the test proves that
         // the instance lease alone keeps the image mapped afterwards.
@@ -189,7 +189,7 @@ TEST(PluginLifecycle, InstanceLeaseKeepsModuleAliveAfterCatalogRemoval) {
 }
 
 TEST(PluginLifecycle, DestroyRunsAfterFailedUpdate) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     {
         auto loaded = test::load_sync_package(std::string(PLUGIN_PATH));
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
@@ -446,7 +446,7 @@ TEST(PluginLifecycle, SharedLibraryRejectsPathWithEmbeddedNul) {
     path.push_back('\0');
     path += "ignored";
 
-    const auto library = SharedLibrary::open(path);
+    const auto library = plugin::SharedLibrary::open(path);
 
     ASSERT_FALSE(library.has_value());
     EXPECT_THAT(library.error(), ::testing::HasSubstr("embedded NUL byte"));
@@ -600,7 +600,7 @@ TEST(PluginLifecycle, CreateFailureAfterStoringHandleDestroysAndClearsIt) {
 
     // Second dlopen of the same module: shares the fixture's globals and
     // keeps the mapping alive for the control exports.
-    auto control_library = SharedLibrary::open(LEAKY_CREATE_FIXTURE);
+    auto control_library = plugin::SharedLibrary::open(LEAKY_CREATE_FIXTURE);
     ASSERT_TRUE(control_library.has_value()) << control_library.error();
     using SetMode = void (*)(int);
     using GetState = void (*)(uint64_t*, uintptr_t*);
@@ -666,7 +666,7 @@ protected:
         auto loaded = test::load_async_package(ASYNC_CREATE_CLEANUP_FIXTURE);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         package = *loaded;
-        auto library = SharedLibrary::open(ASYNC_CREATE_CLEANUP_FIXTURE);
+        auto library = plugin::SharedLibrary::open(ASYNC_CREATE_CLEANUP_FIXTURE);
         ASSERT_TRUE(library.has_value()) << library.error();
         control = std::move(*library);
         set_scenario =
@@ -688,7 +688,7 @@ protected:
     }
 
     std::optional<std::shared_ptr<const plugin::AsyncPluginPackage>> package;
-    std::optional<SharedLibrary> control;
+    std::optional<plugin::SharedLibrary> control;
     void (*set_scenario)(int) = nullptr;
     void (*get_state)(uint64_t*, uint64_t*, uintptr_t*) = nullptr;
     yaddnsc_async_services services{};
@@ -818,7 +818,7 @@ TEST(PluginLifecycle, CreateNullOutDriverIsInvalidArgument) {
 TEST(PluginLifecycle, CreateOkWithNullHandleIsInternalError) {
     auto loaded = test::load_sync_package(CREATE_CONTRACT_FIXTURE);
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
-    auto control_library = SharedLibrary::open(CREATE_CONTRACT_FIXTURE);
+    auto control_library = plugin::SharedLibrary::open(CREATE_CONTRACT_FIXTURE);
     ASSERT_TRUE(control_library.has_value()) << control_library.error();
     using SetMode = void (*)(int);
     using GetState = void (*)(uint64_t*, uintptr_t*);
@@ -847,7 +847,7 @@ TEST(PluginLifecycle, CreateOkWithNullHandleIsInternalError) {
 TEST(PluginLifecycle, CreateFailureWithoutHandleLeavesNullAndDoesNotDestroyCallerPointer) {
     auto loaded = test::load_sync_package(CREATE_CONTRACT_FIXTURE);
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
-    auto control_library = SharedLibrary::open(CREATE_CONTRACT_FIXTURE);
+    auto control_library = plugin::SharedLibrary::open(CREATE_CONTRACT_FIXTURE);
     ASSERT_TRUE(control_library.has_value()) << control_library.error();
     using SetMode = void (*)(int);
     using GetState = void (*)(uint64_t*, uintptr_t*);
@@ -875,7 +875,7 @@ TEST(PluginLifecycle, CreateFailureWithoutHandleLeavesNullAndDoesNotDestroyCalle
 }
 
 TEST(PluginLifecycle, ManualLoadFailsFastOnAbiMismatch) {
-    DriverCatalog catalog;
+    plugin::DriverCatalog catalog;
     domain::DriverSettings settings;
     settings.auto_discover = false;
     settings.load.emplace_back(BAD_REVISION_FIXTURE);  // absolute path is used as-is
@@ -907,7 +907,7 @@ TEST(PluginLifecycle, AutoDiscoverSkipsAbiMismatchedLibraries) {
     ASSERT_EQ(loaded->skipped.size(), 1u);
     EXPECT_EQ(loaded->skipped.front().code, plugin::DriverLoadError::Code::ABI_MISMATCH);
 
-    DriverCatalog catalog{loaded->packages};
+    plugin::DriverCatalog catalog{loaded->packages};
     EXPECT_TRUE(catalog.loaded_drivers().empty());
 
     std::filesystem::remove_all(dir);

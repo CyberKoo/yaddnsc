@@ -6,7 +6,7 @@
 
 #include <string_view>
 
-namespace YADDNSC {
+namespace yaddnsc {
     constexpr std::string_view YADDNSC_VERSION_MAJOR = "@PROJECT_VERSION_MAJOR@";
 
     constexpr std::string_view YADDNSC_VERSION_MINOR = "@PROJECT_VERSION_MINOR@";
@@ -26,5 +26,5 @@ namespace YADDNSC {
     [[nodiscard]] constexpr std::string_view get_version() {
         return "@PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@.@PROJECT_VERSION_PATCH@";
     }
-}  // namespace YADDNSC
+}  // namespace yaddnsc
 #endif // YADDNSC_VERSION_H

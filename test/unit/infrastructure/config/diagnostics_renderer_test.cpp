@@ -25,14 +25,14 @@
 
 namespace {
 
-using Config::Diagnostic::Diagnosis;
-using Config::Diagnostic::ErrorKind;
-using Config::Diagnostic::Framing;
-using Config::Diagnostic::JsonKind;
-using Config::Diagnostic::Path;
-using Config::Diagnostic::PathComponent;
-using Config::Diagnostic::Reason;
-using Config::Diagnostic::render;
+using config::diagnostic::Diagnosis;
+using config::diagnostic::ErrorKind;
+using config::diagnostic::Framing;
+using config::diagnostic::JsonKind;
+using config::diagnostic::Path;
+using config::diagnostic::PathComponent;
+using config::diagnostic::Reason;
+using config::diagnostic::render;
 
 constexpr std::string_view kConfigPath = "/etc/yaddnsc/config.json";
 

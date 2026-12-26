@@ -7,14 +7,14 @@
 #include "infrastructure/config/detail/ip_literal.h"
 #include "support/uri/uri.h"
 
-namespace Config {
+namespace config {
 
 BootstrapDns resolve_bootstrap_dns(std::string_view field) {
     if (field.empty()) {
         return {.address = {}, .valid = true};
     }
 
-    const auto uri = Uri::parse(field);
+    const auto uri = support::Uri::parse(field);
     if (!uri) {
         return {.address = std::string{field}, .valid = false};
     }
@@ -29,4 +29,4 @@ BootstrapDns resolve_bootstrap_dns(std::string_view field) {
                      uri->get_query_string().empty()};
 }
 
-}  // namespace Config
+}  // namespace config

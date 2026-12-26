@@ -14,7 +14,7 @@ namespace http {
 /// loop never serializes and re-parses between hops.
 struct RedirectPlan {
     Request next;
-    Uri uri;
+    support::Uri uri;
     Origin origin{};
     std::string target;
     bool cross_origin{false};
@@ -30,7 +30,7 @@ struct RedirectEval {
 /// 307/308 hops carrying a body are refused.
 [[nodiscard]] RedirectEval evaluate_redirect(int status, const std::multimap<std::string, std::string>& headers,
                                              int redirect_count, const Options& options, const Request& current,
-                                             const Uri& current_uri);
+                                             const support::Uri& current_uri);
 
 }  // namespace http
 

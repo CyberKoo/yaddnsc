@@ -113,10 +113,10 @@ TEST(DnsFactoryTest, StaticValidationAndFactoryAgreeOnEndpoints) {
                                                              {"https://dns.test:0/dns-query", 53},
                                                              {"ftp://dns.test", 53}}) {
         SCOPED_TRACE(server.address);
-        Config::AppConfig raw;
+        config::AppConfig raw;
         raw.resolver.use_custom_servers = true;
         raw.resolver.servers = {server};
-        const auto errors = Config::validate_static(raw);
+        const auto errors = config::validate_static(raw);
         const bool rejected = std::ranges::any_of(
             errors, [](const auto& error) { return error.code == domain::ConfigError::Code::INVALID_RESOLVER; });
         const bool factory_rejected = !build(server).has_value();
@@ -143,7 +143,7 @@ TEST(DnsFactoryTest, DirectFactoryRejectsZeroPortsAndIgnoredComponents) {
 // that contract, so losing the "tls" entry there fails here instead of the
 // resolver dialling port 0 in production.
 TEST(DnsFactoryTest, DotWithoutExplicitPort_UsesTheWellKnownTlsPort) {
-    const auto uri = Uri::parse("tls://dns.test");
+    const auto uri = support::Uri::parse("tls://dns.test");
     ASSERT_TRUE(uri.has_value());
     EXPECT_EQ(uri->get_port(), 853);
     EXPECT_TRUE(build({"tls://dns.test", 853}).has_value());

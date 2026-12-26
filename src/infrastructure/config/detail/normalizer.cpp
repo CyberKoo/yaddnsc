@@ -19,7 +19,7 @@
 
 #include "resolver_config.h"
 
-namespace Config {
+namespace config {
 
 auto normalize_driver_settings(const DriverConfig& raw) -> domain::DriverSettings {
     domain::DriverSettings settings;
@@ -107,4 +107,4 @@ auto normalize(const AppConfig& raw) -> domain::RuntimeConfig {
     return normalize_with_warnings(raw).config;
 }
 
-}  // namespace Config
+}  // namespace config

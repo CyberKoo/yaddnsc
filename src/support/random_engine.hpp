@@ -11,7 +11,7 @@
 
 #include <random>
 
-namespace Utils::Random {
+namespace support::random {
 /// Thread-local Mersenne Twister engine (seeded once per thread).
 ///
 /// Seeded from std::random_device on first access.  Suitable for
@@ -21,6 +21,6 @@ namespace Utils::Random {
     thread_local std::mt19937 eng(std::random_device{}());
     return eng;
 }
-}  // namespace Utils::Random
+}  // namespace support::random
 
 #endif  // YADDNSC_SUPPORT_RANDOM_ENGINE_HPP

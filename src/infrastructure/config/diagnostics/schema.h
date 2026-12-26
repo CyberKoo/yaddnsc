@@ -6,12 +6,12 @@
 
 #include "infrastructure/config/diagnostics/types.h"
 
-namespace Config::Diagnostic {
+namespace config::diagnostic {
 
 /// Schema facts used by the decision layer; it emits no user-facing prose.
 [[nodiscard]] Expectation expectation_for(const Path& path);
 [[nodiscard]] std::vector<std::string> member_names_for(const Path& object_path);
 
-}  // namespace Config::Diagnostic
+}  // namespace config::diagnostic
 
 #endif  // YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_SCHEMA_H

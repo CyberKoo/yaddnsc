@@ -16,22 +16,24 @@
 #include "infrastructure/plugin/driver_loader.h"
 #include "support/fmt.hpp"
 
-DriverCatalog::DriverCatalog(std::vector<std::shared_ptr<const plugin::PluginPackage>> packages) {
+namespace plugin {
+
+DriverCatalog::DriverCatalog(std::vector<std::shared_ptr<const PluginPackage>> packages) {
     for (auto& package : packages) {
         register_package(std::move(package));
     }
 }
 
-void DriverCatalog::register_package(std::shared_ptr<const plugin::PluginPackage> package) {
+void DriverCatalog::register_package(std::shared_ptr<const PluginPackage> package) {
     const std::string driver_name = package->descriptor().name;
     const std::string path = package->path();
     auto [_, inserted] = modules_.emplace(driver_name, std::move(package));
     if (!inserted) {
-        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", driver_name, plugin::driver_library_name(path));
+        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", driver_name, driver_library_name(path));
         return;
     }
 
-    SPDLOG_DEBUG("Loaded driver '{}' ({})", driver_name, plugin::driver_library_name(path));
+    SPDLOG_DEBUG("Loaded driver '{}' ({})", driver_name, driver_library_name(path));
     [[maybe_unused]] const auto& descriptor = modules_.at(driver_name)->descriptor();
     SPDLOG_TRACE("Driver '{}' ({}), developed by {}, version {}", descriptor.name, descriptor.description,
                  descriptor.author, descriptor.version);
@@ -48,7 +50,7 @@ std::expected<void, domain::DriverError> DriverCatalog::unload_driver(const std:
     return {};
 }
 
-std::shared_ptr<const plugin::PluginPackage> DriverCatalog::find(const std::string_view name) const {
+std::shared_ptr<const PluginPackage> DriverCatalog::find(const std::string_view name) const {
     if (const auto it = modules_.find(name); it != modules_.end()) {
         return it->second;
     }
@@ -78,3 +80,5 @@ std::expected<app::DriverDescription, domain::DriverError> DriverCatalog::descri
         .supports_validate = package->supports_validate(),
     };
 }
+
+}  // namespace plugin
