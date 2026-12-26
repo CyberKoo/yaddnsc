@@ -164,6 +164,7 @@ target_link_libraries(yaddnsc_dns
 # Also owns dns/error.cpp: DnsError is the port-level shared error vocabulary.
 add_library(yaddnsc_domain STATIC
     src/domain/update/update_decision.cpp
+    src/domain/update/update_schedule.cpp
     src/domain/network/inet_address.cpp
     src/domain/network/address_policy.cpp
     src/domain/error/dns_error.cpp

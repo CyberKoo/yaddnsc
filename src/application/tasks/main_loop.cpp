@@ -15,7 +15,6 @@
 #include "application/services.h"
 #include "application/tasks/subdomain_task.h"
 #include "coro/cancel_scope.h"
-#include "coro/cancel_slot.hpp"
 #include "coro/fwd.h"
 #include "coro/nursery.hpp"
 #include "coro/with_nursery.hpp"
@@ -26,10 +25,10 @@ namespace app {
 namespace {
 
 /// The process adapter latches the request and handles repeated Ctrl-C itself.
-coro::Task<void> watch_stop(StopSignalPort& stop_signal, const LoggerPort& logger, coro::CancelSlot& work_cancel) {
+coro::Task<void> watch_stop(StopSignalPort& stop_signal, const LoggerPort& logger, coro::Nursery& session) {
     co_await stop_signal.wait_for_stop();
     YLOG_INFO(logger, "Received stop signal, shutting down...");
-    work_cancel.cancel();
+    session.cancel();
 }
 
 /// Number of configured subdomain records — the unit the work phase announces
@@ -67,44 +66,11 @@ coro::Task<void> watch_stop(StopSignalPort& stop_signal, const LoggerPort& logge
     co_return !stop_signal.stop_requested();
 }
 
-void spawn_subdomain_loops(coro::Nursery& work, const domain::RuntimeConfig& config, const Services& services) {
-    YLOG_INFO(services.logger, "Starting update loops for {} record(s)", count_records(config));
-    for (const auto& domain : config.domains) {
-        for (const auto& subdomain : domain.subdomains) {
-            work.spawn(subdomain_task(domain, subdomain, services));
-        }
-    }
-}
-
-/// Validate driver configs, then supervise one update loop per subdomain until
-/// stop is requested or every task exits.
-[[nodiscard]] coro::Task<bool> run_update_loops(const domain::RuntimeConfig& config, const Services& services,
-                                                DriverValidationPort& validation, const StopSignalPort& stop_signal,
-                                                coro::CancelSlot& work_cancel) {
-    bool started = false;
-    co_await coro::with_nursery(
-        coro::CancelSlot::Bind{},
-        [&](coro::Nursery& work, coro::CancelSlot::Bind& binding) -> coro::Task<void> {
-            // Keep work_cancel bound to work.scope() for the whole supervised
-            // phase so watch_stop cancels both validation and running loops.
-            binding = work_cancel.bind(work.scope());
-            if (!co_await validate_startup(config, services, validation, stop_signal, work.scope())) {
-                work.cancel();
-                co_return;
-            }
-            started = true;
-            spawn_subdomain_loops(work, config, services);
-        },
-        coro::NurseryPolicy::SUPERVISOR);
-    co_return started;
-}
-
 [[nodiscard]] MainLoopOutcome classify_outcome(const std::size_t task_count, const bool ran_updates,
                                                const bool stop_requested, const LoggerPort& logger) {
     if (!ran_updates && !stop_requested) {
-        // run_update_loops returns false only when validation rejected the
-        // configuration; the rejection itself is already logged. Fail startup
-        // so a supervisor does not restart into the same mistake.
+        // Validation rejected the configuration and already logged the reason.
+        // Fail startup so a supervisor does not restart into the same mistake.
         return MainLoopOutcome::CONFIGURATION_REJECTED;
     }
     if (task_count > 0 && !stop_requested) {
@@ -123,12 +89,28 @@ void spawn_subdomain_loops(coro::Nursery& work, const domain::RuntimeConfig& con
 coro::Task<MainLoopOutcome> main_loop(const domain::RuntimeConfig& config, Services services,
                                       DriverValidationPort& validation, StopSignalPort& stop_signal) {
     const std::size_t task_count = count_records(config);
-    coro::CancelSlot work_cancel;
     bool ran_updates = false;
 
     co_await coro::with_nursery([&](coro::Nursery& session) -> coro::Task<void> {
-        session.spawn(watch_stop(stop_signal, services.logger, work_cancel));
-        ran_updates = co_await run_update_loops(config, services, validation, stop_signal, work_cancel);
+        session.spawn_discard(watch_stop(stop_signal, services.logger, session));
+        if (!co_await validate_startup(config, services, validation, stop_signal, session.scope())) {
+            session.cancel();
+            co_return;
+        }
+        session.scope().throw_if_cancelled();
+
+        ran_updates = true;
+        co_await coro::with_nursery(
+            [&](coro::Nursery& work) -> coro::Task<void> {
+                YLOG_INFO(services.logger, "Starting update loops for {} record(s)", task_count);
+                for (const auto& domain : config.domains) {
+                    for (const auto& subdomain : domain.subdomains) {
+                        work.spawn_discard(subdomain_task(domain, subdomain, services));
+                    }
+                }
+                co_return;
+            },
+            coro::NurseryPolicy::SUPERVISOR);
         session.cancel();
     });
 

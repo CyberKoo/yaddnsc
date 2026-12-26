@@ -35,6 +35,9 @@ add_unit_test(address_policy SOURCE domain/network/address_policy_test.cpp)
 # (implementation in src/domain/update/update_decision.cpp, via yaddnsc_domain)
 add_unit_test(update_decision SOURCE domain/update/update_decision_test.cpp)
 
+# update_schedule — domain::UpdateSchedule cadence, force-update and backoff state machine
+add_unit_test(update_schedule SOURCE domain/update/update_schedule_test.cpp)
+
 # inet_address — uses src/domain/network/inet_address.cpp (via yaddnsc_domain)
 add_unit_test(inet_address SOURCE domain/network/inet_address_test.cpp)
 
@@ -72,7 +75,7 @@ add_unit_test(logger_port SOURCE application/logger_port_test.cpp)
 add_unit_test(main_loop SOURCE application/main_loop_test.cpp)
 target_link_libraries(test_main_loop PRIVATE yaddnsc_application yaddnsc_coro yaddnsc_domain)
 
-# diagnostics_paths — list_drivers / list_interfaces enumeration shapes and
+# diagnostics_paths — list_drivers enumeration shapes and
 # port failures, the dns_resolve record-kind table, the validation sweep's
 # zero/multi-domain and dedup branches
 add_unit_test(diagnostics_paths SOURCE application/diagnostics_paths_test.cpp)
