@@ -17,6 +17,9 @@ namespace coro {
 /// a std::logic_error. The object must outlive every wait and submitted worker.
 class StopSignals {
 public:
+    /// Installs the SIGINT/SIGTERM handlers and the wakeup pipe.
+    /// Throws std::system_error on pipe/handler setup failure and
+    /// std::logic_error when another owner already exists.
     StopSignals();
     ~StopSignals() noexcept;
     StopSignals(const StopSignals&) = delete;

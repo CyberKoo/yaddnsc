@@ -41,6 +41,12 @@ public:
     void notify() noexcept { state_.notify(); }
 
     /// Wait for the next notification.
+    ///
+    /// Resolves once for any number of notify() calls since the previous
+    /// wait — notifications coalesce rather than queue. Only one wait may be
+    /// live at a time; a second concurrent await throws std::logic_error.
+    /// Cancellation of the awaiting scope throws coro::Cancelled. The
+    /// returned operation may be reused; each await owns independent state.
     [[nodiscard]] detail::NotificationWaitable wait() noexcept { return detail::NotificationWaitable{state_}; }
 
 private:

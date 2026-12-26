@@ -18,15 +18,34 @@
 namespace coro {
 
 /// A single-consumer result capability, shared across copies and next<T>().
+///
+/// Ownership: copies of a Handle refer to the same child result; there is no
+/// independent state per copy. Exactly one consumer — one awaiting copy or one
+/// Nursery::next<T>() pickup — claims the result. A consumed result is also
+/// excluded from the GroupError a supervised nursery collects.
+/// Thread safety: loop thread only, like the nursery that produced it.
 template<typename T>
 class Handle {
 public:
+    /// An empty handle awaits nothing and always throws when awaited.
     Handle() = default;
 
+    /// True when the child's result is available and not yet consumed.
+    ///
+    /// This is a snapshot, not a reservation: valid() does not claim the
+    /// result, and awaiting can still fail when another consumer (a Handle
+    /// copy or next<T>()) claimed it in between.
     [[nodiscard]] bool valid() const noexcept {
         return entry_ != nullptr && entry_->owner != nullptr && entry_->available();
     }
 
+    /// Claim and await the child's result.
+    ///
+    /// Yields the child's value; a defect that aborted the child is rethrown
+    /// at this await point. Throws std::logic_error when the handle is empty
+    /// or the result is already reserved or consumed by another consumer.
+    /// Cancelling the awaiting scope throws coro::Cancelled and releases the
+    /// claim without consuming the result or cancelling the producer.
     detail::JoinAwaiter<T> operator co_await() noexcept { return detail::JoinAwaiter<T>{entry_}; }
 
 private:
@@ -50,6 +69,14 @@ public:
     Nursery(const Nursery&) = delete;
     Nursery& operator=(const Nursery&) = delete;
 
+    /// Start `task` as a child of this nursery and return its result handle.
+    ///
+    /// The child is scheduled onto the loop's ready queue; it never starts
+    /// inline here. Throws std::logic_error when `task` is not valid or the
+    /// nursery no longer admits children — admission closes when the
+    /// with_nursery body exits or the nursery is torn down, and under
+    /// FAIL_FAST already when the first child defect surfaces. Loop thread
+    /// only, like the rest of the nursery.
     template<typename T>
     Handle<T> spawn(Task<T> task) {
         check_admission(task.valid());
@@ -58,12 +85,30 @@ public:
         return Handle<T>{std::move(entry)};
     }
 
+    /// Start `task` as a child whose result is never published.
+    ///
+    /// The child is invisible to next<T>() and hands out no Handle. Its
+    /// defects still follow the nursery policy: under FAIL_FAST the first
+    /// defect cancels the nursery and propagates; under SUPERVISOR a failure
+    /// is unobserved by construction and joins the GroupError. Same admission
+    /// contract as spawn().
     void spawn_discard(Task<void> task) {
         check_admission(task.valid());
         auto entry = state_->prepare_child<void>(nullptr);
         start_nursery_child(task, *entry);
     }
 
+    /// Await the next unconsumed child result of type `T`.
+    ///
+    /// Yields std::optional<Result<T>>: the child's value or, when the child
+    /// failed, its captured exception — a child failure arrives inside the
+    /// Result and is never thrown here. nullopt means no result of type `T`
+    /// is available or in flight at that moment; it is not a permanent
+    /// end-of-stream, because later spawn() calls can produce more.
+    /// A consumed result is picked up at most once across next<T>() and every
+    /// Handle. Throws coro::Cancelled when the awaiting scope is cancelled,
+    /// and std::logic_error when awaited outside the nursery's own frame
+    /// tree.
     template<typename T>
     [[nodiscard]] detail::NextAwaitable<T> next() {
         return detail::NextAwaitable<T>{*state_};

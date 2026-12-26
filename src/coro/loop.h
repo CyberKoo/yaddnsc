@@ -39,23 +39,56 @@ class PollReactor;
 /// post() and post_node() are the only cross-thread entry points.
 class Loop {
 public:
+    /// Observer callback for loop trace events.
+    ///
+    /// Invoked on the loop thread, synchronously with the event it observes.
+    /// The message is valid only for the duration of the call; copy it to
+    /// retain it. Must not throw and must never block, post back into the
+    /// loop, or destroy the loop.
     using TraceSink = void (*)(void* context, std::string_view message, const std::source_location& where) noexcept;
 
+    /// Uses an internal SystemClock as the time source.
     Loop();
+
+    /// Borrows `clock` as the time source; the clock must outlive the loop.
     explicit Loop(Clock& clock);
+
+    /// Precondition: the loop is not running and no execution or offload
+    /// admission waiter is still live; a violation terminates in production
+    /// (assertion in Debug). Joins the offload workers before teardown.
     ~Loop() noexcept;
 
     Loop(const Loop&) = delete;
     Loop& operator=(const Loop&) = delete;
 
+    /// Current time on the loop's clock.
     [[nodiscard]] TimePoint now() const noexcept { return clock_->now(); }
 
+    /// Enqueue `fn` to run on the loop thread. Thread-safe.
+    ///
+    /// This is the cross-thread entry point: closures are drained in the
+    /// order they were observed, never inline in the caller. May throw
+    /// std::bad_alloc when enqueuing allocates. The loop must outlive every
+    /// post; a closure posted after the final run() is never executed.
     void post(std::function<void()> fn);
 
+    /// Install the trace observer; a null sink disables tracing.
+    ///
+    /// The sink and `context` stay in use until replaced or the loop is
+    /// destroyed, so both must remain valid for that long. Loop thread only.
     void set_trace_sink(TraceSink sink, void* context) noexcept;
 
+    /// The configured offload worker count.
     [[nodiscard]] unsigned offload_workers() const noexcept;
+
+    /// The default worker count: hardware concurrency clamped into [2, 4].
     [[nodiscard]] static unsigned default_offload_workers() noexcept;
+
+    /// Set the offload worker count, clamped to at least one.
+    ///
+    /// Precondition: no offload has been admitted yet; the worker pool is
+    /// created lazily on first use and a later change terminates in
+    /// production (assertion in Debug).
     void set_offload_workers(unsigned workers) noexcept;
 
 private:

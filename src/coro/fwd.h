@@ -23,7 +23,15 @@ class SystemClock;
 class Nursery;
 
 /// Child defect policy: stop siblings at first defect, or report unobserved errors at exit.
-enum class NurseryPolicy { FAIL_FAST, SUPERVISOR };
+enum class NurseryPolicy {
+    /// The first child defect cancels the remaining children and propagates
+    /// out of with_nursery() once the nursery has drained.
+    FAIL_FAST,
+    /// Children keep running after a sibling defect; failures whose results
+    /// were never consumed are collected and thrown as a GroupError when the
+    /// nursery scope exits.
+    SUPERVISOR,
+};
 
 /// A child's value or defect. Cancellation is not a Result error.
 template<typename T>

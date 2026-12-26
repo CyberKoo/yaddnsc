@@ -52,8 +52,11 @@ struct ScopeOutcome {
 /// void specialization: completion is the only observable result.
 template<>
 struct ScopeOutcome<void> {
+    /// The body ran to completion.
     bool completed = false;
+    /// The combinator's own deadline fired.
     bool timed_out = false;
+    /// The combinator absorbed its own cancellation; ancestors propagate.
     bool cancelled = false;
 
     [[nodiscard]] explicit operator bool() const noexcept { return completed; }

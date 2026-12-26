@@ -34,8 +34,11 @@ public:
     /// the scope exits and cancels immediately if the slot is already latched.
     class Bind {
     public:
+        /// Empty binding; nothing is detached when it expires.
         Bind() noexcept = default;
 
+        /// Bind `scope` to `slot` and cancel it immediately when the slot is
+        /// already latched.
         Bind(CancelSlot& slot, CancelScope& scope) noexcept : slot_(&slot) {
             slot_->scope_ = &scope;
             if (slot_->cancelled()) {
@@ -55,6 +58,7 @@ public:
 
         ~Bind() noexcept { reset(); }
 
+        /// Detach the scope from the slot early. Idempotent.
         void reset() noexcept {
             if (slot_ != nullptr) {
                 slot_->scope_ = nullptr;

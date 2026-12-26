@@ -14,10 +14,13 @@ namespace coro {
 /// after construction. Allocation may throw while collecting the failures.
 class GroupError final : public std::exception {
 public:
+    /// Takes ownership of the collected unobserved child failures.
     explicit GroupError(std::vector<std::exception_ptr> errors) noexcept : errors_(std::move(errors)) {}
 
     [[nodiscard]] const char* what() const noexcept override { return "unobserved supervised child failures"; }
 
+    /// The collected child failures. Cancellation is never among them, and
+    /// failures already consumed through Handle/next() are not repeated here.
     [[nodiscard]] const std::vector<std::exception_ptr>& errors() const noexcept { return errors_; }
 
 private:

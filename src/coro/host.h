@@ -26,8 +26,19 @@ struct NurseryLifetime;
 }  // namespace detail
 
 /// Allocation-free RAII cancellation hook on a CancelScope (loop thread only).
+///
+/// The destructor disarms the hook, so a cancellation can no longer reach the
+/// owner once the observer is gone.
 class CancelObserver {
 public:
+    /// Arm `on_cancel` on `scope`.
+    ///
+    /// When the scope is cancelled, `on_cancel(owner)` is invoked once,
+    /// synchronously with the cancellation, and the hook disarms itself. A
+    /// scope that is already cancelled here fires the callback inline and
+    /// leaves the observer disarmed. The callback must not throw, block,
+    /// destroy scopes, or re-enter the runtime. `on_cancel` must not be null,
+    /// and the observer must not remain armed beyond the lifetime of `scope`.
     CancelObserver(CancelScope& scope, void* owner, void (*on_cancel)(void*) noexcept) noexcept;
     ~CancelObserver() noexcept;
 
@@ -36,7 +47,11 @@ public:
     CancelObserver(CancelObserver&&) = delete;
     CancelObserver& operator=(CancelObserver&&) = delete;
 
+    /// Detach the hook; cancellation no longer reaches the callback.
+    /// Idempotent.
     void disarm() noexcept;
+
+    /// True while the hook is still subscribed to the scope.
     [[nodiscard]] bool armed() const noexcept;
 
 private:
