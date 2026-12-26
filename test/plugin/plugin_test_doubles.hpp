@@ -47,7 +47,7 @@ namespace test {
 /// package the caller would dereference.
 [[nodiscard]] inline std::expected<std::shared_ptr<const plugin::SyncPluginPackage>, plugin::PluginError>
 load_sync_package(const std::string& path) {
-    auto loaded = PluginLoader::load(path);
+    auto loaded = plugin::load_plugin(path);
     if (!loaded) {
         return std::unexpected(plugin::PluginError{loaded.error()});
     }
@@ -62,7 +62,7 @@ load_sync_package(const std::string& path) {
 /// Load one driver image and select its asynchronous protocol package.
 [[nodiscard]] inline std::expected<std::shared_ptr<const plugin::AsyncPluginPackage>, plugin::PluginError>
 load_async_package(const std::string& path) {
-    auto loaded = PluginLoader::load(path);
+    auto loaded = plugin::load_plugin(path);
     if (!loaded) {
         return std::unexpected(plugin::PluginError{loaded.error()});
     }

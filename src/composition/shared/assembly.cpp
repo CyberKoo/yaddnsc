@@ -197,7 +197,7 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 
 /// Fill a catalog with the configured drivers.
 std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain::DriverSettings& settings) {
-    auto loaded = DriverLoader::load(settings);
+    auto loaded = plugin::load_drivers(settings);
     if (!loaded) {
         const auto kind = loaded.error().code == plugin::DriverLoadError::Code::INVALID_SETTINGS
                               ? CatalogLoadError::Kind::CONFIG

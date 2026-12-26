@@ -1,5 +1,6 @@
 #include "driver_gateway.h"
 
+#include <chrono>
 #include <expected>
 #include <memory>
 #include <string>
@@ -31,7 +32,7 @@ namespace {
             ? fmt::format("Driver '{}' does not support record type {} (missing capability {})", driver_name, text,
                           text)
             : fmt::format("Driver '{}' does not support record type {} (no v1 capability)", driver_name, text);
-    return {domain::DriverError::Code::UPDATE_FAILED, message, 0};
+    return {domain::DriverError::Code::UPDATE_FAILED, message, std::chrono::seconds{0}};
 }
 
 }  // namespace
@@ -45,8 +46,8 @@ DriverGateway::DriverGateway(const DriverCatalog& catalog, const logging::Extern
     : catalog_(catalog), cycle_nursery_(std::move(cycle_nursery)) {
     auto shared_http = std::make_shared<const http::Options>(std::move(options.http));
     auto shared_bridge = std::make_shared<Bridge>(poster, shared_http, options.exchange_budget);
-    dependencies_ = std::make_shared<const SessionDependencies>(
-        SessionDependencies{logger, poster, std::move(shared_http), options.exchange_budget, std::move(shared_bridge)});
+    dependencies_ = std::make_shared<const SessionDependencies>(SessionDependencies{
+        BorrowedHost{logger}, std::move(shared_http), options.exchange_budget, std::move(shared_bridge)});
 }
 
 DriverGateway::~DriverGateway() noexcept = default;
@@ -71,9 +72,9 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::update(std::
     if (outcome.plugin_cancelled) {
         SPDLOG_WARN(R"(Driver '{}' reported cancellation for "{}"; the cycle fails and retries on schedule)",
                     driver_name, fqdn);
-        co_return std::unexpected(
-            domain::DriverError{domain::DriverError::Code::UPDATE_FAILED,
-                                fmt::format("Driver '{}' reported cancellation for {}", driver_name, fqdn), 0});
+        co_return std::unexpected(domain::DriverError{
+            domain::DriverError::Code::UPDATE_FAILED,
+            fmt::format("Driver '{}' reported cancellation for {}", driver_name, fqdn), std::chrono::seconds{0}});
     }
     co_return std::move(outcome.result);
 }
@@ -95,7 +96,7 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::validate_con
             domain::DriverError::Code::UNKNOWN,
             fmt::format("Driver '{}' does not support configuration validation; its configuration was not checked",
                         driver_name),
-            0});
+            std::chrono::seconds{0}});
     }
 
     auto session = package->create_validation_session(std::move(driver_param_json), dependencies_);
@@ -106,7 +107,8 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::validate_con
     if (outcome.plugin_cancelled) {
         co_return std::unexpected(domain::DriverError{
             domain::DriverError::Code::UNKNOWN,
-            fmt::format("Driver '{}' reported cancellation during configuration validation", driver_name), 0});
+            fmt::format("Driver '{}' reported cancellation during configuration validation", driver_name),
+            std::chrono::seconds{0}});
     }
     co_return std::move(outcome.result);
 }

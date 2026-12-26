@@ -14,6 +14,7 @@
 
 #include "infrastructure/config/detail/static_validator.h"
 
+#include <chrono>
 #include <expected>
 #include <initializer_list>
 #include <optional>
@@ -600,7 +601,7 @@ TEST(StaticValidatorTest, ValidateAndNormalize_Success) {
     EXPECT_EQ(result->domains[0].name, "example.com");
     ASSERT_EQ(result->domains[0].subdomains.size(), 1U);
     // Effective interval: no subdomain override → domain value.
-    EXPECT_EQ(result->domains[0].subdomains[0].update_interval, 300);
+    EXPECT_EQ(result->domains[0].subdomains[0].update_interval, std::chrono::seconds{300});
 }
 
 TEST(StaticValidatorTest, ValidateAndNormalize_FailureReturnsAllErrors) {

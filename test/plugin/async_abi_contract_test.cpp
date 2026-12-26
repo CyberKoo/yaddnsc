@@ -239,35 +239,35 @@ protected:
 };
 
 TEST(AsyncLoader, SyncMinorOneWithoutAsyncSymbolsStaysSync) {
-    auto module = PluginLoader::load(std::string(SYNC_MINOR_ONE_FIXTURE));
+    auto module = plugin::load_plugin(std::string(SYNC_MINOR_ONE_FIXTURE));
     ASSERT_TRUE(module.has_value()) << module.error().message;
     EXPECT_NE(std::dynamic_pointer_cast<const plugin::SyncPluginPackage>(*module), nullptr);
     EXPECT_EQ(std::dynamic_pointer_cast<const plugin::AsyncPluginPackage>(*module), nullptr);
 }
 
 TEST(AsyncLoader, RejectsMixedGroups) {
-    auto module = PluginLoader::load(std::string(ASYNC_MIXED_FIXTURE));
+    auto module = plugin::load_plugin(std::string(ASYNC_MIXED_FIXTURE));
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::CONTRACT_VIOLATION);
     EXPECT_NE(module.error().message.find("mixes"), std::string::npos);
 }
 
 TEST(AsyncLoader, RejectsIncompleteAsyncGroup) {
-    auto module = PluginLoader::load(std::string(ASYNC_INCOMPLETE_FIXTURE));
+    auto module = plugin::load_plugin(std::string(ASYNC_INCOMPLETE_FIXTURE));
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::MISSING_SYMBOL);
     EXPECT_NE(module.error().message.find("complete async execution group"), std::string::npos);
 }
 
 TEST(AsyncLoader, RejectsAsyncGroupBelowMinorOne) {
-    auto module = PluginLoader::load(std::string(ASYNC_OLD_MINOR_FIXTURE));
+    auto module = plugin::load_plugin(std::string(ASYNC_OLD_MINOR_FIXTURE));
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_NE(module.error().message.find("async mode requires"), std::string::npos);
 }
 
 TEST(AsyncLoader, RejectsAsyncGroupWithSyncValidate) {
-    auto module = PluginLoader::load(std::string(ASYNC_WITH_SYNC_VALIDATE_FIXTURE));
+    auto module = plugin::load_plugin(std::string(ASYNC_WITH_SYNC_VALIDATE_FIXTURE));
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::CONTRACT_VIOLATION);
     EXPECT_NE(module.error().message.find("mixes"), std::string::npos);
@@ -276,7 +276,7 @@ TEST(AsyncLoader, RejectsAsyncGroupWithSyncValidate) {
 TEST(AsyncLoader, AsyncOnlyGroupRequiringNewerMinorReportsHostTooOld) {
     // An async-only module whose descriptor requires a newer minor names the
     // host as the outdated side, not the plugin's symbol set.
-    auto module = PluginLoader::load(std::string(ASYNC_NEWER_MINOR_FIXTURE));
+    auto module = plugin::load_plugin(std::string(ASYNC_NEWER_MINOR_FIXTURE));
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_NE(module.error().message.find("requires ABI 1.2"), std::string::npos);
@@ -287,7 +287,7 @@ TEST(AsyncLoader, AsyncOnlyGroupRequiringNewerMinorReportsHostTooOld) {
 TEST(AsyncLoader, UnrecognizedGroupRequiringNewerMinorReportsHostTooOld) {
     // A future execution mode resolves to no group this host knows; the
     // version handshake must still win over the symbol check.
-    auto module = PluginLoader::load(std::string(NEWER_MINOR_UNKNOWN_GROUP_FIXTURE));
+    auto module = plugin::load_plugin(std::string(NEWER_MINOR_UNKNOWN_GROUP_FIXTURE));
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_NE(module.error().message.find("requires ABI 1.2"), std::string::npos);
@@ -296,14 +296,14 @@ TEST(AsyncLoader, UnrecognizedGroupRequiringNewerMinorReportsHostTooOld) {
 }
 
 TEST(AsyncLoader, LegacySyncWithExtraAsyncNamesStaysSync) {
-    auto module = PluginLoader::load(std::string(SYNC_LEGACY_EXTRA_ASYNC_FIXTURE));
+    auto module = plugin::load_plugin(std::string(SYNC_LEGACY_EXTRA_ASYNC_FIXTURE));
     ASSERT_TRUE(module.has_value()) << module.error().message;
     EXPECT_NE(std::dynamic_pointer_cast<const plugin::SyncPluginPackage>(*module), nullptr);
     EXPECT_TRUE((*module)->supports_validate());
 }
 
 TEST(AsyncLoader, SelectsAsyncModeAndDrivesTheGroup) {
-    auto loaded = PluginLoader::load(std::string(PLUGIN_PATH));
+    auto loaded = plugin::load_plugin(std::string(PLUGIN_PATH));
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
     auto module = std::dynamic_pointer_cast<const plugin::AsyncPluginPackage>(*loaded);
     ASSERT_NE(module, nullptr);

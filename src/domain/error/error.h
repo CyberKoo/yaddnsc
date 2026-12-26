@@ -1,6 +1,7 @@
 #ifndef YADDNSC_DOMAIN_ERROR_ERROR_H
 #define YADDNSC_DOMAIN_ERROR_ERROR_H
 
+#include <chrono>
 #include <string>
 
 /// Domain-level error types.
@@ -54,8 +55,8 @@ struct IpSourceError {
 };
 
 /// Driver lookup, configuration validation, or update failure.
-/// `retry_after_seconds` is preserved whenever an upstream or transport
-/// failure supplies it; the update workflow reports it back to its subdomain
+/// `retry_after` is preserved whenever an upstream or transport failure
+/// supplies a retry hint; the update workflow reports it back to its subdomain
 /// loop, which moves the task's next deadline to honour the backoff.
 struct DriverError {
     enum class Code {
@@ -66,7 +67,7 @@ struct DriverError {
     };
     Code code;
     std::string message;
-    int retry_after_seconds{0};
+    std::chrono::seconds retry_after{0};
 };
 
 /// One update-workflow failure.
@@ -75,16 +76,16 @@ struct DriverError {
 ///   - SKIPPED_NO_ADDRESS — no usable local address (IP source failed, or no
 ///     candidate survived the address policy); the cycle is skipped and the
 ///     schedule carries on;
-///   - DRIVER_FAILED — the driver gateway rejected the update (message and,
-///     retry_after_seconds are copied from DriverError; the subdomain task
-///     feeds retry_after into the next delay for backoff rescheduling);
+///   - DRIVER_FAILED — the driver gateway rejected the update (message and
+///     retry_after are copied from DriverError; the subdomain task feeds
+///     retry_after into the next delay for backoff rescheduling);
 ///   - UNKNOWN — an unexpected exception escaped the workflow (mapped to an
 ///     error value at the catch-all boundary).
 struct UpdateError {
     enum class Code { DRIVER_FAILED, SKIPPED_NO_ADDRESS, UNKNOWN };
     Code code;
     std::string message;
-    int retry_after_seconds{0};
+    std::chrono::seconds retry_after{0};
 };
 
 }  // namespace domain

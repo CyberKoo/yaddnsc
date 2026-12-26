@@ -168,7 +168,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                 break;
         }
         co_return std::unexpected(domain::UpdateError{domain::UpdateError::Code::DRIVER_FAILED, result.error().message,
-                                                      result.error().retry_after_seconds});
+                                                      result.error().retry_after});
     }
 
     if (decision == domain::UpdateDecision::UPDATE_FORCED) {

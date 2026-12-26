@@ -28,9 +28,9 @@ struct UpdatePolicy {
     /// Upper bound on exponential backoff for consecutive upstream failures
     /// when the provider does not supply a Retry-After hint.
     std::chrono::seconds max_failure_backoff{3600};
-    /// Fallback pacing interval (seconds) when an unvalidated configuration
-    /// carries a non-positive update interval.
-    int min_update_interval{60};
+    /// Fallback pacing interval when an unvalidated configuration carries a
+    /// non-positive update interval.
+    std::chrono::seconds min_update_interval{60};
     /// Upper bound on provider-supplied Retry-After delays.
     std::chrono::seconds max_retry_after{3600};
 };

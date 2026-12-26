@@ -1,8 +1,7 @@
 #include "abi_result.h"
 
-#include <algorithm>
+#include <chrono>
 #include <cstdint>
-#include <limits>
 #include <string>
 
 #include <yaddnsc/sdk/driver_abi.h>
@@ -24,8 +23,7 @@ domain::DriverError map_error(yaddnsc_status status, std::string_view plugin_mes
     const std::string message = !plugin_message.empty()
                                     ? std::string(plugin_message)
                                     : fmt::format("Driver '{}' update failed for {}", driver_name, fqdn);
-    const auto retry = static_cast<int>(
-        std::min<std::uint32_t>(retry_after_seconds, static_cast<std::uint32_t>(std::numeric_limits<int>::max())));
+    const std::chrono::seconds retry{retry_after_seconds};
     switch (status) {
         case YADDNSC_STATUS_RATE_LIMITED:
             return {Code::RATE_LIMITED, message, retry};
@@ -46,14 +44,15 @@ domain::DriverError map_error(yaddnsc_status status, std::string_view plugin_mes
 
 domain::DriverError invalid_plugin_result(std::string_view driver_name, std::string_view entry) {
     return {domain::DriverError::Code::UNKNOWN,
-            fmt::format("Driver '{}' returned an invalid {} ABI error report", driver_name, entry), 0};
+            fmt::format("Driver '{}' returned an invalid {} ABI error report", driver_name, entry),
+            std::chrono::seconds{0}};
 }
 
 domain::DriverError map_validate_error(yaddnsc_status, std::string_view plugin_message, std::string_view driver_name) {
     const std::string message = !plugin_message.empty()
                                     ? std::string(plugin_message)
                                     : fmt::format("Driver '{}' rejected its driver_params configuration", driver_name);
-    return {domain::DriverError::Code::UNKNOWN, message, 0};
+    return {domain::DriverError::Code::UNKNOWN, message, std::chrono::seconds{0}};
 }
 
 }  // namespace plugin::detail

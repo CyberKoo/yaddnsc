@@ -4,7 +4,6 @@
 #include <chrono>
 #include <memory>
 
-#include "coro/host.h"
 #include "infrastructure/http/types.h"
 
 namespace logging {
@@ -14,12 +13,18 @@ class ExternalLogger;
 namespace plugin {
 class Bridge;
 
-/// Immutable loop-side capabilities shared across all driver sessions created
-/// by one DriverGateway. The logger and loop poster are borrowed and must
-/// outlive every session.
-struct SessionDependencies {
+/// Non-owning host capabilities borrowed from the enclosing `coro::run` scope.
+/// Guaranteed to outlive every `cycle_nursery` drain; never owned by a session.
+struct BorrowedHost {
     const logging::ExternalLogger& logger;
-    coro::LoopPoster poster;
+};
+
+/// Shared per-gateway capabilities passed to every DriverSession.
+/// `http` and `bridge` are shared-owned so an abandoned session still draining
+/// on `cycle_nursery` stays valid even if `DriverGateway` is destroyed early;
+/// `host` is borrowed from the enclosing loop/logging scope.
+struct SessionDependencies {
+    BorrowedHost host;
     std::shared_ptr<const http::Options> http;
     std::chrono::milliseconds exchange_budget;
     /// Stateless worker-to-loop HTTP bridge shared across all sync update

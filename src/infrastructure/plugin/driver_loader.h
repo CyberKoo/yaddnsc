@@ -41,13 +41,11 @@ struct DriverLoadReport {
 };
 
 using DriverLoadResult = std::expected<DriverLoadReport, DriverLoadError>;
-}  // namespace plugin
 
 /// Discover and validate configured driver packages. The loader has no catalog
 /// or configuration-module dependency; composition owns registration and
 /// presentation of the returned report.
-struct DriverLoader {
-    [[nodiscard]] static plugin::DriverLoadResult load(const domain::DriverSettings& settings);
-};
+[[nodiscard]] DriverLoadResult load_drivers(const domain::DriverSettings& settings);
+}  // namespace plugin
 
 #endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_DRIVER_LOADER_H

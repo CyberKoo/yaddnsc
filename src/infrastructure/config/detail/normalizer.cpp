@@ -1,5 +1,6 @@
 #include "normalizer.h"
 
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -68,7 +69,7 @@ auto normalize_subdomain(const SubdomainConfig& raw, int domain_interval, std::v
         .ip_source = raw.ip_source.value_or(domain::IpSource::INTERFACE),
         .ip_source_param = raw.ip_source_param,
         .address_policy = {.allow_ula = raw.allow_ula, .allow_local_link = raw.allow_local_link},
-        .update_interval = raw.update_interval > 0 ? raw.update_interval : domain_interval,
+        .update_interval = std::chrono::seconds{raw.update_interval > 0 ? raw.update_interval : domain_interval},
         // An unset driver_params arrives as glz::generic null (either the
         // key is absent or explicitly null); the driver must receive "{}".
         .driver_params = raw.driver_params.is_null() ? "{}" : raw.driver_params.dump().value_or("{}"),
@@ -78,8 +79,8 @@ auto normalize_subdomain(const SubdomainConfig& raw, int domain_interval, std::v
 auto normalize_domain(const DomainConfig& raw, std::vector<std::string>& warnings) -> domain::DomainConfig {
     domain::DomainConfig domain_config{
         .name = raw.name,
-        .update_interval = raw.update_interval,
-        .force_update = raw.force_update,
+        .update_interval = std::chrono::seconds{raw.update_interval},
+        .force_update = std::chrono::seconds{raw.force_update},
         .driver = raw.driver,
         .subdomains = {},
     };

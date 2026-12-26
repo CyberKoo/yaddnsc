@@ -140,8 +140,8 @@ public:
         if (fail_first_retry_after > 0) {
             const int retry_after = fail_first_retry_after;
             fail_first_retry_after = 0;
-            co_return std::unexpected(
-                domain::DriverError{domain::DriverError::Code::RATE_LIMITED, "slow down", retry_after});
+            co_return std::unexpected(domain::DriverError{domain::DriverError::Code::RATE_LIMITED, "slow down",
+                                                          std::chrono::seconds{retry_after}});
         }
         co_return std::expected<void, domain::DriverError>{};
     }
@@ -234,7 +234,7 @@ private:
     subdomain.name = std::move(name);
     subdomain.type = domain::RecordKind::A;
     subdomain.ip_source = domain::IpSource::INTERFACE;
-    subdomain.update_interval = interval;
+    subdomain.update_interval = std::chrono::seconds{interval};
     return subdomain;
 }
 
@@ -245,8 +245,8 @@ private:
     config.resolver.servers.push_back(domain::DnsServer{"1.1.1.1", 53});
     domain::DomainConfig domain;
     domain.name = "example.com";
-    domain.update_interval = interval;
-    domain.force_update = force_update;
+    domain.update_interval = std::chrono::seconds{interval};
+    domain.force_update = std::chrono::seconds{force_update};
     domain.driver = "fake-driver";
     domain.subdomains = std::move(subdomains);
     config.domains.push_back(std::move(domain));
@@ -598,7 +598,7 @@ TEST(MainLoop, UpdateTaskPropagatesDriverRetryAfter) {
 
     ASSERT_FALSE(outcome.has_value());
     EXPECT_EQ(outcome.error().code, domain::UpdateError::Code::DRIVER_FAILED);
-    EXPECT_EQ(outcome.error().retry_after_seconds, 42);
+    EXPECT_EQ(outcome.error().retry_after, 42s);
 }
 
 TEST(MainLoop, UpdateTaskSkipsWhenNoLocalAddress) {
@@ -934,7 +934,7 @@ TEST(MainLoop, StartupValidation_RejectionFailsBeforeAnyUpdate) {
     NullLogger logger;
     const auto gateway_state = std::make_shared<ProbeGateway::State>();
     gateway_state->validation.rejection =
-        domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "missing url", 0};
+        domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "missing url", 0s};
 
     const auto config = make_config({make_subdomain("www", 100)}, 100, 0);
     ProbeGateway gateway{gateway_state};

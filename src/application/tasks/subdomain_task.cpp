@@ -223,7 +223,8 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
         .fqdn = domain::make_fqdn(domain.name, subdomain.name),
     };
 
-    const int update_interval = resolve_update_interval(subdomain.update_interval, services.policy.min_update_interval,
+    const int update_interval = resolve_update_interval(static_cast<int>(subdomain.update_interval.count()),
+                                                        static_cast<int>(services.policy.min_update_interval.count()),
                                                         task.fqdn, services.logger);
 
     if (const auto jitter = compute_startup_jitter(services.policy.max_startup_jitter, update_interval);
@@ -232,7 +233,8 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
         co_await coro::sleep_for(jitter);
     }
 
-    SubdomainSchedule schedule{update_interval, domain.force_update, services.policy, co_await coro::current_time()};
+    SubdomainSchedule schedule{update_interval, static_cast<int>(domain.force_update.count()), services.policy,
+                               co_await coro::current_time()};
     for (;;) {
         const auto cycle_start = co_await coro::current_time();
         std::optional<coro::TimePoint> next_deadline;
@@ -250,8 +252,9 @@ coro::Task<void> subdomain_task(const domain::DomainConfig& domain, const domain
             const bool succeeded = !outcome.timed_out && outcome->has_value();
             const bool skipped_no_address = !outcome.timed_out && !outcome->has_value() &&
                                             outcome->error().code == domain::UpdateError::Code::SKIPPED_NO_ADDRESS;
-            const int retry_after_seconds =
-                (!outcome.timed_out && !outcome->has_value()) ? outcome->error().retry_after_seconds : 0;
+            const int retry_after_seconds = (!outcome.timed_out && !outcome->has_value())
+                                                ? static_cast<int>(outcome->error().retry_after.count())
+                                                : 0;
 
             const auto step = schedule.on_cycle_finished(succeeded, skipped_no_address, task.force_update,
                                                          retry_after_seconds, co_await coro::current_time());

@@ -17,7 +17,6 @@
 #include "application/config_validation.h"
 #include "application/ports/driver_catalog.h"
 #include "application/ports/driver_validation.h"
-#include "application/ports/network_interfaces.h"
 #include "application/ports/resolver.h"
 #include "coro/coro.h"
 #include "domain/config/runtime_config.h"
@@ -307,48 +306,6 @@ TEST(ApplicationDiagnostics, DnsResolve_ErrorPassesThrough) {
     const auto outcome = run_dns_resolve(resolver, "example.com", domain::RecordKind::A);
     ASSERT_FALSE(outcome.lookup);
     EXPECT_EQ(outcome.lookup.error().message, "nxdomain");
-}
-
-TEST(ApplicationDiagnostics, ListInterfaces_CollectsAddresses) {
-    MockNetworkInterfaces interfaces;
-    ON_CALL(interfaces, list())
-        .WillByDefault(::testing::Return(std::vector<app::InterfaceInfo>{
-            {.name = "lo", .addresses = {domain::InetAddress(*domain::Inet4Address::parse("127.0.0.1"))}},
-            {.name = "eth0", .addresses = {}},
-        }));
-
-    const auto items = app::list_interfaces(interfaces);
-    ASSERT_EQ(items.size(), 2);
-    EXPECT_EQ(items[0].name, "lo");
-    EXPECT_EQ(items[0].addresses.size(), 1);
-    EXPECT_EQ(items[1].name, "eth0");
-    EXPECT_TRUE(items[1].addresses.empty());
-}
-
-TEST(ApplicationDiagnostics, DescribeDriver_ForwardsCatalogResult) {
-    MockDriverCatalogPort catalog;
-    app::DriverDescription expected{};
-    expected.name = "alpha";
-    expected.version = "1.0";
-    ON_CALL(catalog, describe("alpha")).WillByDefault(::testing::Return(expected));
-
-    const auto described = app::describe_driver(catalog, "alpha");
-    ASSERT_TRUE(described.has_value());
-    EXPECT_EQ(described->name, "alpha");
-    EXPECT_EQ(described->version, "1.0");
-}
-
-TEST(ApplicationDiagnostics, InterfaceAddresses_ForwardsPortResult) {
-    MockNetworkInterfaces interfaces;
-    ON_CALL(interfaces, addresses("lo"))
-        .WillByDefault(::testing::Return(std::vector<domain::InetAddress>{
-            domain::InetAddress(*domain::Inet4Address::parse("127.0.0.1")),
-        }));
-
-    const auto addresses = app::interface_addresses(interfaces, "lo");
-    ASSERT_TRUE(addresses.has_value());
-    ASSERT_EQ(addresses->size(), 1U);
-    EXPECT_EQ((*addresses)[0].to_string(), "127.0.0.1");
 }
 
 TEST(ApplicationDiagnostics, DnsResolve_SelfCancelledPort_PropagatesCancellation) {

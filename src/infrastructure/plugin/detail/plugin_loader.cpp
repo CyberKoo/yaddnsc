@@ -273,7 +273,7 @@ struct ResolvedEntries {
 
 }  // namespace
 
-std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError> PluginLoader::load(
+std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError> plugin::load_plugin(
     const std::string& path) {
     auto opened = plugin::SharedLibrary::open(path);
     if (!opened) {

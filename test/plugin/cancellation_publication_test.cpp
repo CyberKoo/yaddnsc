@@ -199,7 +199,7 @@ public:
 
 TEST(PluginAllocationFailure, Gateway_HostRequestCopyFailure_RethrownAfterActualCycleDrain) {
     plugin::DriverCatalog catalog;
-    auto loaded = PluginLoader::load(TEST_PLUGIN_PATH);
+    auto loaded = plugin::load_plugin(TEST_PLUGIN_PATH);
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
     catalog.register_package(*loaded);
     AllocationFaultLogger logger;

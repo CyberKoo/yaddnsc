@@ -94,7 +94,8 @@ public:
         ++calls;
         if (fail_remaining > 0) {
             --fail_remaining;
-            co_return std::unexpected(domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "upstream 503", 0});
+            co_return std::unexpected(
+                domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "upstream 503", 0s});
         }
         co_return std::expected<void, domain::DriverError>{};
     }
@@ -123,9 +124,9 @@ private:
     domain::DomainConfig value;
     value.name = "example.com";
     value.driver = "fake-driver";
-    value.update_interval = update_interval;
-    value.force_update = force_interval;
-    value.subdomains.push_back(domain::SubdomainConfig{.update_interval = update_interval});
+    value.update_interval = std::chrono::seconds{update_interval};
+    value.force_update = std::chrono::seconds{force_interval};
+    value.subdomains.push_back(domain::SubdomainConfig{.update_interval = std::chrono::seconds{update_interval}});
     return value;
 }
 

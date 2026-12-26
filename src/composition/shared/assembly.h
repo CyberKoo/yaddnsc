@@ -52,7 +52,7 @@ inline constexpr std::chrono::seconds DNS_DIAGNOSTIC_BUDGET{30};
 inline constexpr app::UpdatePolicy UPDATE_POLICY{
     .driver_validation_budget = CONFIG_VALIDATION_BUDGET,
     .max_startup_jitter = STARTUP_JITTER_BUDGET,
-    .min_update_interval = YADDNSC_MIN_UPDATE_INTERVAL,
+    .min_update_interval = std::chrono::seconds{YADDNSC_MIN_UPDATE_INTERVAL},
 };
 /// Internal startup helpers; call on the main thread before coro::run.
 /// Configuration and loader failures return error values; allocation defects propagate.

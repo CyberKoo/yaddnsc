@@ -1,6 +1,6 @@
 //
 // Capability-bit translation in the driver catalog
-// (src/infrastructure/plugin/driver_catalog.cpp, plugin::DriverCatalog::describe).
+// (src/infrastructure/plugin/driver_catalog.cpp, DriverCatalog::describe).
 //
 // The descriptor's YADDNSC_DRIVER_CAPABILITY_* bits are translated into the
 // record kinds the application layer sees, so that layer never handles an ABI
@@ -55,7 +55,7 @@ namespace {
 
 /// Load one driver image and register its package in the catalog.
 void load_into(plugin::DriverCatalog& catalog, const std::string& path) {
-    const auto loaded = DriverLoader::load(make_settings_for(path));
+    const auto loaded = plugin::load_drivers(make_settings_for(path));
     ASSERT_TRUE(loaded) << loaded.error().message;
     for (const auto& package : loaded->packages) {
         catalog.register_package(package);
@@ -108,8 +108,8 @@ TEST(DriverCatalogCapabilities, LoadFailureNamesTheFileWhenThePathHasNoDirectory
     // The driver-facing message uses the bare file name. A relative path with
     // no separator has no directory part to strip, and must still read as a
     // file name rather than losing the name altogether.
-    const auto loaded =
-        DriverLoader::load(make_settings_in(std::filesystem::path(NO_CAPS_FIXTURE).parent_path(), "no_such_driver.so"));
+    const auto loaded = plugin::load_drivers(
+        make_settings_in(std::filesystem::path(NO_CAPS_FIXTURE).parent_path(), "no_such_driver.so"));
 
     ASSERT_FALSE(loaded);
     const std::string& message = loaded.error().message;
@@ -119,7 +119,7 @@ TEST(DriverCatalogCapabilities, LoadFailureNamesTheFileWhenThePathHasNoDirectory
 TEST(DriverCatalogCapabilities, LoadFailureKeepsTheDirectoryInTheFullPath) {
     // The same message also carries the full path, so a reader can see where
     // the loader looked when several driver directories are configured.
-    const auto loaded = DriverLoader::load(make_settings_in("/nonexistent/drivers", "absent.so"));
+    const auto loaded = plugin::load_drivers(make_settings_in("/nonexistent/drivers", "absent.so"));
 
     ASSERT_FALSE(loaded);
     const std::string& message = loaded.error().message;

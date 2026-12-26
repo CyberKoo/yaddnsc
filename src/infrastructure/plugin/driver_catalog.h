@@ -14,7 +14,7 @@
 namespace plugin {
 class PluginPackage;
 
-/// Name-to-package registry. Loading lives in DriverLoader; the catalog
+/// Name-to-package registry. Loading lives in plugin::load_drivers; the catalog
 /// only owns registration, lookup and translation to the application query port.
 ///
 /// Thread safety: mutation is not thread-safe and is restricted to startup or

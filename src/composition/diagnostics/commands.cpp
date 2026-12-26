@@ -22,17 +22,17 @@ int run_driver_info(const app::DriverInfoRequest& request) {
     if (!catalog.has_value()) {
         return cli::present_error(catalog.error().message);
     }
-    return cli::present_driver_info(request.name, app::describe_driver(*catalog, request.name));
+    return cli::present_driver_info(request.name, catalog->describe(request.name));
 }
 
 int run_interface_list(const app::InterfaceListRequest&) {
     const ipsource::SystemNetworkInterfaces interfaces;
-    return cli::present_interface_list(app::list_interfaces(interfaces));
+    return cli::present_interface_list(interfaces.list());
 }
 
 int run_interface_ip(const app::InterfaceIpRequest& request) {
     const ipsource::SystemNetworkInterfaces interfaces;
-    return cli::present_interface_ip(request.name, app::interface_addresses(interfaces, request.name));
+    return cli::present_interface_ip(request.name, interfaces.addresses(request.name));
 }
 
 int run_info(const app::InfoRequest&) {

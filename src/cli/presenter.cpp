@@ -14,6 +14,7 @@
 
 #include "application/diagnostics.h"
 #include "application/ports/driver_catalog.h"
+#include "application/ports/network_interfaces.h"
 #include "domain/config/dns_config.h"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error_info.h"
@@ -71,7 +72,7 @@ int cli::present_driver_info(std::string_view name,
     return EXIT_SUCCESS;
 }
 
-int cli::present_interface_list(const std::vector<app::InterfaceListItem>& items) {
+int cli::present_interface_list(const std::vector<app::InterfaceInfo>& items) {
     if (items.empty()) {
         std::println("No network interfaces found.");
         return EXIT_SUCCESS;

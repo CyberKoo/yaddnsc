@@ -158,8 +158,8 @@ DriverSessionOutcome SyncDriverSession::run_operation() {
         const auto record_kind = domain::record_kind_to_str(command->record_kind);
         const yaddnsc_update_request request = detail::make_update_request(*command, ip_address, record_kind);
         return execute_sync_cycle(
-            package_, dependencies_->bridge.get(), dependencies_->logger, state_, HostServicesContext::Phase::UPDATE,
-            "update",
+            package_, dependencies_->bridge.get(), dependencies_->host.logger, state_,
+            HostServicesContext::Phase::UPDATE, "update",
             [&request](const DriverInstance& instance, yaddnsc_error& error) {
                 return instance.update(request, error);
             },
@@ -172,7 +172,7 @@ DriverSessionOutcome SyncDriverSession::run_operation() {
     const auto& driver_param_json = std::get<std::string>(payload_);
     const yaddnsc_string param{driver_param_json.data(), driver_param_json.size()};
     return execute_sync_cycle(
-        package_, nullptr, dependencies_->logger, state_, HostServicesContext::Phase::VALIDATE, "validate",
+        package_, nullptr, dependencies_->host.logger, state_, HostServicesContext::Phase::VALIDATE, "validate",
         [param](const DriverInstance& instance, yaddnsc_error& error) { return instance.validate(param, error); },
         [driver_name](const yaddnsc_status status, const std::string_view message, const std::uint32_t) {
             return detail::map_validate_error(status, message, driver_name);

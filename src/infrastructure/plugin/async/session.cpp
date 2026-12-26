@@ -26,12 +26,12 @@ AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage>
                                        std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)),
       pump_(std::make_shared<AsyncHttpPump>(dependencies_->http, dependencies_->exchange_budget)),
-      services_(dependencies_->logger, cancelled_), payload_(std::move(command)) {}
+      services_(dependencies_->host.logger, cancelled_), payload_(std::move(command)) {}
 
 AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package, std::string driver_param_json,
                                        std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)),
-      services_(dependencies_->logger, cancelled_), payload_(std::move(driver_param_json)) {}
+      services_(dependencies_->host.logger, cancelled_), payload_(std::move(driver_param_json)) {}
 
 void AsyncDriverSession::request_cancel() noexcept {
     cancelled_.store(true, std::memory_order_release);

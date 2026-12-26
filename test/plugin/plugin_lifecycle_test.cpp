@@ -251,7 +251,7 @@ TEST(PluginLifecycle, LoaderRejectsMissingFile) {
     settings.auto_discover = false;
     settings.load.emplace_back("/nonexistent/driver.so");  // absolute path is used as-is
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
     ASSERT_FALSE(loaded.has_value());
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::LOAD_FAILED);
     EXPECT_THAT(loaded.error().message,
@@ -259,7 +259,7 @@ TEST(PluginLifecycle, LoaderRejectsMissingFile) {
 }
 
 TEST(PluginLifecycle, LoaderRejectsWrongRevision) {
-    auto module = PluginLoader::load(BAD_REVISION_FIXTURE);
+    auto module = plugin::load_plugin(BAD_REVISION_FIXTURE);
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_THAT(module.error().message, ::testing::HasSubstr(BAD_REVISION_FIXTURE));
@@ -269,7 +269,7 @@ TEST(PluginLifecycle, LoaderRejectsWrongRevision) {
 }
 
 TEST(PluginLifecycle, LoaderRejectsWrongMagic) {
-    auto module = PluginLoader::load(BAD_MAGIC_FIXTURE);
+    auto module = plugin::load_plugin(BAD_MAGIC_FIXTURE);
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_THAT(module.error().message, ::testing::HasSubstr("is not a valid yaddnsc driver (magic mismatch)"));
@@ -277,7 +277,7 @@ TEST(PluginLifecycle, LoaderRejectsWrongMagic) {
 }
 
 TEST(PluginLifecycle, LoaderRejectsMissingEntryPoints) {
-    auto module = PluginLoader::load(MISSING_SYMBOL_FIXTURE);
+    auto module = plugin::load_plugin(MISSING_SYMBOL_FIXTURE);
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::MISSING_SYMBOL);
     EXPECT_THAT(module.error().message, ::testing::HasSubstr("does not export the required v1 entry points"));
@@ -286,7 +286,7 @@ TEST(PluginLifecycle, LoaderRejectsMissingEntryPoints) {
 }
 
 TEST(PluginLifecycle, LoaderRejectsNewerMinor) {
-    auto module = PluginLoader::load(NEWER_MINOR_FIXTURE);
+    auto module = plugin::load_plugin(NEWER_MINOR_FIXTURE);
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_THAT(module.error().message, ::testing::HasSubstr(NEWER_MINOR_FIXTURE));
@@ -296,7 +296,7 @@ TEST(PluginLifecycle, LoaderRejectsNewerMinor) {
 }
 
 TEST(PluginLifecycle, LoaderRejectsBaselineBelowAbi10) {
-    auto module = PluginLoader::load(SHORT_DESCRIPTOR_FIXTURE);
+    auto module = plugin::load_plugin(SHORT_DESCRIPTOR_FIXTURE);
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_THAT(module.error().message, ::testing::HasSubstr(SHORT_DESCRIPTOR_FIXTURE));
@@ -304,7 +304,7 @@ TEST(PluginLifecycle, LoaderRejectsBaselineBelowAbi10) {
 }
 
 TEST(PluginLifecycle, LoaderRejectsTruncatedDescriptor) {
-    auto module = PluginLoader::load(SMALL_DESCRIPTOR_FIXTURE);
+    auto module = plugin::load_plugin(SMALL_DESCRIPTOR_FIXTURE);
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::ABI_MISMATCH);
     EXPECT_THAT(module.error().message,
@@ -322,7 +322,7 @@ TEST(PluginLifecycle, LoaderRejectsInvalidDescriptorViewsAndCapabilities) {
     };
 
     for (const auto& [path, field] : fixtures) {
-        auto module = PluginLoader::load(std::string(path));
+        auto module = plugin::load_plugin(std::string(path));
         ASSERT_FALSE(module.has_value()) << path;
         EXPECT_EQ(module.error().code, plugin::PluginError::Code::CONTRACT_VIOLATION) << path;
         EXPECT_THAT(module.error().message, ::testing::HasSubstr(path)) << path;
@@ -340,7 +340,7 @@ TEST(PluginLifecycle, LoaderRejectsInvalidDescriptorViewsAndCapabilities) {
 
 TEST(PluginLifecycle, LoaderContainsDescriptorRuntimeError) {
     // A standard exception keeps its detail: the path and the what() text.
-    const auto module = PluginLoader::load(THROWING_DESCRIPTOR_RUNTIME_ERROR_FIXTURE);
+    const auto module = plugin::load_plugin(THROWING_DESCRIPTOR_RUNTIME_ERROR_FIXTURE);
 
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::CONTRACT_VIOLATION);
@@ -353,7 +353,7 @@ TEST(PluginLifecycle, LoaderContainsDescriptorRuntimeError) {
 TEST(PluginLifecycle, LoaderContainsNonStandardDescriptorException) {
     // An exception outside the std::exception hierarchy has no what() text;
     // the loader still reports where the escape happened.
-    const auto module = PluginLoader::load(THROWING_DESCRIPTOR_NON_STD_FIXTURE);
+    const auto module = plugin::load_plugin(THROWING_DESCRIPTOR_NON_STD_FIXTURE);
 
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::CONTRACT_VIOLATION);
@@ -366,7 +366,7 @@ TEST(PluginLifecycle, LoaderContainsDescriptorBadAllocWithoutFormatting) {
     // An out-of-memory exception is answered with the static fallback: no
     // detailed text is built, because building one would need the very
     // resource the plugin exhausted.
-    const auto module = PluginLoader::load(THROWING_DESCRIPTOR_BAD_ALLOC_FIXTURE);
+    const auto module = plugin::load_plugin(THROWING_DESCRIPTOR_BAD_ALLOC_FIXTURE);
 
     ASSERT_FALSE(module.has_value());
     EXPECT_EQ(module.error().code, plugin::PluginError::Code::CONTRACT_VIOLATION);
@@ -405,7 +405,7 @@ TEST(PluginLifecycle, DescriptorDiagnosticFallsBackWhenFormattingFails) {
 
     // Baseline: without an injected fault the detailed diagnostic is built.
     {
-        const auto module = PluginLoader::load(THROWING_DESCRIPTOR_NON_STD_FIXTURE);
+        const auto module = plugin::load_plugin(THROWING_DESCRIPTOR_NON_STD_FIXTURE);
         ASSERT_FALSE(module.has_value());
         EXPECT_FALSE(module.error().message.empty());
     }
@@ -417,7 +417,7 @@ TEST(PluginLifecycle, DescriptorDiagnosticFallsBackWhenFormattingFails) {
         g_allocations_seen = 0;
         test::set_allocation_fault_hook(&fail_selected_allocation);
         try {
-            module = PluginLoader::load(THROWING_DESCRIPTOR_NON_STD_FIXTURE);
+            module = plugin::load_plugin(THROWING_DESCRIPTOR_NON_STD_FIXTURE);
         } catch (const std::bad_alloc&) {
             // The injected fault hit a host-side allocation outside the
             // plugin's exception handling. That is a host defect, not the
@@ -459,7 +459,7 @@ TEST(PluginLifecycle, SharedLibraryRejectsPathWithEmbeddedNul) {
 TEST(PluginLifecycle, LoaderAcceptsPluginWithoutOptionalValidateEntry) {
     // A complete plugin built against an SDK predating yaddnsc_driver_validate
     // must load exactly like before — the missing entry is not an error.
-    auto module = PluginLoader::load(NO_VALIDATE_FIXTURE);
+    auto module = plugin::load_plugin(NO_VALIDATE_FIXTURE);
     ASSERT_TRUE(module.has_value()) << module.error().message;
     EXPECT_EQ((*module)->descriptor().name, "no_validate");
     EXPECT_FALSE((*module)->supports_validate());
@@ -482,7 +482,7 @@ TEST(PluginLifecycle, LoaderValidateFailsClosedWhenEntryIsMissing) {
 }
 
 TEST(PluginLifecycle, ValidateEntryAvailableOnCurrentSdkPlugin) {
-    auto module = PluginLoader::load(std::string(PLUGIN_PATH));
+    auto module = plugin::load_plugin(std::string(PLUGIN_PATH));
     ASSERT_TRUE(module.has_value()) << module.error().message;
     EXPECT_TRUE((*module)->supports_validate());
 }
@@ -882,7 +882,7 @@ TEST(PluginLifecycle, ManualLoadFailsFastOnAbiMismatch) {
 
     // A manual load failure aborts the whole load: the loader reports the
     // error instead of a report with the mismatched library skipped.
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
     ASSERT_FALSE(loaded.has_value());
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::ABI_MISMATCH);
     EXPECT_TRUE(catalog.loaded_drivers().empty());
@@ -901,7 +901,7 @@ TEST(PluginLifecycle, AutoDiscoverSkipsAbiMismatchedLibraries) {
     settings.auto_discover = true;
     settings.driver_dir = dir;
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
     EXPECT_TRUE(loaded->packages.empty());
     ASSERT_EQ(loaded->skipped.size(), 1u);

@@ -1,5 +1,5 @@
 //
-// Diagnostics path tests — list_drivers, list_interfaces, dns_resolve and
+// Diagnostics path tests — list_drivers, dns_resolve and
 // validate_driver_configs.
 //
 // diagnostics_test.cpp drives the happy paths and the wording of the failure
@@ -30,7 +30,6 @@
 #include "application/diagnostics.h"
 #include "application/ports/driver_catalog.h"
 #include "application/ports/driver_validation.h"
-#include "application/ports/network_interfaces.h"
 #include "application/ports/resolver.h"
 #include "coro/coro.h"
 #include "domain/config/runtime_config.h"
@@ -103,32 +102,6 @@ public:
             throw std::runtime_error("second describe failed");
         }
         return ScriptedCatalog::described_plugin(std::string(name));
-    }
-};
-
-class ScriptedInterfaces final : public app::NetworkInterfacesPort {
-public:
-    std::vector<app::InterfaceInfo> rows;
-    bool list_throws{false};
-
-    [[nodiscard]] std::vector<std::string> names() const override {
-        std::vector<std::string> out;
-        out.reserve(rows.size());
-        for (const auto& row : rows) {
-            out.push_back(row.name);
-        }
-        return out;
-    }
-
-    [[nodiscard]] std::optional<std::vector<domain::InetAddress>> addresses(const std::string&) const override {
-        return std::nullopt;
-    }
-
-    [[nodiscard]] std::vector<app::InterfaceInfo> list() const override {
-        if (list_throws) {
-            throw std::runtime_error("enumeration failed");
-        }
-        return rows;
     }
 };
 
@@ -246,44 +219,6 @@ TEST(DiagnosticsPaths, ListDrivers_LoadedDriversThrows_Propagates) {
     catalog.loaded_throws = true;
 
     EXPECT_THROW({ [[maybe_unused]] const auto items = app::list_drivers(catalog); }, std::bad_alloc);
-}
-
-// ---------------------------------------------------------------------------
-// list_interfaces: enumeration shape and port failure
-// ---------------------------------------------------------------------------
-
-TEST(DiagnosticsPaths, ListInterfaces_EmptyEnumeration_ReturnsNoRows) {
-    ScriptedInterfaces interfaces;
-
-    const auto items = app::list_interfaces(interfaces);
-
-    EXPECT_TRUE(items.empty());
-}
-
-TEST(DiagnosticsPaths, ListInterfaces_ManyRows_KeepsEveryRow) {
-    ScriptedInterfaces interfaces;
-    const auto loopback = domain::InetAddress::parse("127.0.0.1");
-    ASSERT_TRUE(loopback.has_value());
-    interfaces.rows = {
-        app::InterfaceInfo{.name = "lo", .addresses = {*loopback}},
-        app::InterfaceInfo{.name = "eth0", .addresses = {}},
-        app::InterfaceInfo{.name = "eth1", .addresses = {*loopback}},
-        app::InterfaceInfo{.name = "eth2", .addresses = {}},
-    };
-
-    const auto items = app::list_interfaces(interfaces);
-
-    ASSERT_EQ(items.size(), 4u);
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        EXPECT_EQ(items[i].name, interfaces.rows[i].name);
-    }
-}
-
-TEST(DiagnosticsPaths, ListInterfaces_ListThrows_Propagates) {
-    ScriptedInterfaces interfaces;
-    interfaces.list_throws = true;
-
-    EXPECT_THROW({ [[maybe_unused]] const auto items = app::list_interfaces(interfaces); }, std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------

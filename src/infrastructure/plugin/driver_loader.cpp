@@ -88,7 +88,7 @@ template<typename NativeString>
                        fmt::format("Driver library '{}' not found at {}", plugin::driver_library_name(path), path)));
     }
 
-    auto loaded = PluginLoader::load(path);
+    auto loaded = plugin::load_plugin(path);
     if (!loaded) {
         return std::unexpected(translate_error(loaded.error(), path));
     }
@@ -146,7 +146,7 @@ template<typename NativeString>
 
 }  // namespace
 
-plugin::DriverLoadResult DriverLoader::load(const domain::DriverSettings& settings) {
+plugin::DriverLoadResult plugin::load_drivers(const domain::DriverSettings& settings) {
     // Embedded NUL bytes are rejected before any filesystem or dlopen call:
     // those APIs take a C string and would silently truncate the path at the
     // first NUL, loading a different image than the settings asked for.

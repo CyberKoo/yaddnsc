@@ -1,6 +1,7 @@
 #ifndef YADDNSC_DOMAIN_CONFIG_RUNTIME_CONFIG_H
 #define YADDNSC_DOMAIN_CONFIG_RUNTIME_CONFIG_H
 
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -44,21 +45,21 @@ struct ResolverSettings {
 
 /// Per-subdomain runtime configuration.
 struct SubdomainConfig {
-    std::string name{};              ///< Subdomain label (e.g. "www", "@" for apex)
-    RecordKind type{};               ///< DNS record type to update
-    std::string interface{};         ///< Network interface name (INTERFACE source / HTTP bind)
-    IpSource ip_source{};            ///< IP source backend
-    std::string ip_source_param{};   ///< IP source parameter (URL, mDNS hostname, ...)
-    AddressPolicy address_policy{};  ///< ULA / link-local acceptance rules for AAAA
-    int update_interval{};           ///< EFFECTIVE interval (subdomain override or domain value)
-    std::string driver_params{};     ///< Opaque JSON text for the driver (fields/values preserved)
+    std::string name{};                      ///< Subdomain label (e.g. "www", "@" for apex)
+    RecordKind type{};                       ///< DNS record type to update
+    std::string interface{};                 ///< Network interface name (INTERFACE source / HTTP bind)
+    IpSource ip_source{};                    ///< IP source backend
+    std::string ip_source_param{};           ///< IP source parameter (URL, mDNS hostname, ...)
+    AddressPolicy address_policy{};          ///< ULA / link-local acceptance rules for AAAA
+    std::chrono::seconds update_interval{};  ///< EFFECTIVE interval (subdomain override or domain value)
+    std::string driver_params{};             ///< Opaque JSON text for the driver (fields/values preserved)
 };
 
 /// Per-domain runtime configuration.
 struct DomainConfig {
     std::string name{};                         ///< Domain name (e.g. "example.com")
-    int update_interval{};                      ///< Domain-level update interval (seconds)
-    int force_update{};                         ///< Force-update interval in seconds (0 = disabled)
+    std::chrono::seconds update_interval{};     ///< Domain-level update interval
+    std::chrono::seconds force_update{};        ///< Force-update interval (0s = disabled)
     std::string driver{};                       ///< Name of the driver plugin to use
     std::vector<SubdomainConfig> subdomains{};  ///< Subdomains to update
 };

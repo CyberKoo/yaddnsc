@@ -9,15 +9,11 @@
 
 namespace plugin {
 class PluginPackage;
-}
 
-/// Validates one driver image and produces an immutable protocol package.
+/// Validate one driver image and produce an immutable protocol package.
 /// Loading is single-threaded startup work; the returned package is safe to
 /// share through its catalog and session leases.
-class PluginLoader {
-public:
-    [[nodiscard]] static std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError> load(
-        const std::string& path);
-};
+[[nodiscard]] std::expected<std::shared_ptr<const PluginPackage>, PluginError> load_plugin(const std::string& path);
+}  // namespace plugin
 
 #endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_DETAIL_PLUGIN_LOADER_H

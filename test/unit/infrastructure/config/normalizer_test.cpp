@@ -4,7 +4,7 @@
 // Verified:
 //   - Legacy resolver fields (use_custom_servers + address/port) are folded
 //     into the server list; disabled custom DNS materializes the default.
-//   - Subdomainconfig::update_interval carries the EFFECTIVE value
+//   - SubdomainConfig::update_interval carries the EFFECTIVE value
 //     (subdomain override if > 0, else the domain-level interval).
 //   - driver_params is dumped to opaque JSON text preserving fields/values.
 //   - normalize() never validates: statically-invalid configs still convert.
@@ -12,6 +12,7 @@
 
 #include "infrastructure/config/detail/normalizer.h"
 
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -160,23 +161,23 @@ TEST(NormalizerTest, DriverDir_EmptyString_PreservedAsEmptyPath) {
 
 TEST(NormalizerTest, SubdomainInterval_InheritsDomainValue) {
     const auto config = config::normalize(parse_raw(MINIMAL_CONFIG));
-    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 300);
+    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, std::chrono::seconds{300});
 }
 
 TEST(NormalizerTest, SubdomainInterval_OverrideWins) {
     auto raw = parse_raw(MINIMAL_CONFIG);
     raw.domains[0].subdomains[0].update_interval = 120;
     const auto config = config::normalize(raw);
-    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 120);
+    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, std::chrono::seconds{120});
     // Domain-level value is untouched.
-    EXPECT_EQ(config.domains[0].update_interval, 300);
+    EXPECT_EQ(config.domains[0].update_interval, std::chrono::seconds{300});
 }
 
 TEST(NormalizerTest, SubdomainInterval_ZeroMeansInherit) {
     auto raw = parse_raw(MINIMAL_CONFIG);
     raw.domains[0].subdomains[0].update_interval = 0;
     const auto config = config::normalize(raw);
-    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 300);
+    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, std::chrono::seconds{300});
 }
 
 TEST(NormalizerTest, SubdomainType_Missing_FallsBackToA) {
@@ -278,8 +279,8 @@ TEST(NormalizerTest, DomainFields_PassedThrough) {
 
     const auto config = config::normalize(raw);
     EXPECT_EQ(config.domains[0].name, "example.com");
-    EXPECT_EQ(config.domains[0].update_interval, 300);
-    EXPECT_EQ(config.domains[0].force_update, 600);
+    EXPECT_EQ(config.domains[0].update_interval, std::chrono::seconds{300});
+    EXPECT_EQ(config.domains[0].force_update, std::chrono::seconds{600});
     EXPECT_EQ(config.domains[0].driver, "test_driver");
 }
 
@@ -294,7 +295,7 @@ TEST(NormalizerTest, StaticallyInvalidConfig_StillNormalizes) {
     raw.domains[0].update_interval = 1;
 
     const auto config = config::normalize(raw);
-    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, 1);
+    EXPECT_EQ(config.domains[0].subdomains[0].update_interval, std::chrono::seconds{1});
 }
 
 TEST(NormalizerTest, BootstrapDns_ParsedFromJsonIntoBootstrapServers) {

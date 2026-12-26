@@ -9,6 +9,7 @@
 
 #include "application/environment_validator.h"
 
+#include <chrono>
 #include <expected>
 #include <memory>
 #include <string>
@@ -33,8 +34,8 @@ namespace {
     domain::RuntimeConfig config;
     config.domains.push_back(domain::DomainConfig{
         .name = "example.com",
-        .update_interval = 300,
-        .force_update = 0,
+        .update_interval = std::chrono::seconds{300},
+        .force_update = std::chrono::seconds{0},
         .driver = std::move(driver),
         .subdomains = {{
             domain::SubdomainConfig{
@@ -43,7 +44,7 @@ namespace {
                 .interface = std::move(interface),
                 .ip_source = domain::IpSource::HTTP,
                 .ip_source_param = "https://api.ipify.org",
-                .update_interval = 300,
+                .update_interval = std::chrono::seconds{300},
             },
         }},
     });
@@ -182,8 +183,8 @@ TEST(EnvironmentValidator, MultipleDomains_EveryDriverMustBeLoaded) {
     auto config = make_config("drv1");
     config.domains.push_back(domain::DomainConfig{
         .name = "test.org",
-        .update_interval = 120,
-        .force_update = 0,
+        .update_interval = std::chrono::seconds{120},
+        .force_update = std::chrono::seconds{0},
         .driver = "drv2",
         .subdomains = {{
             domain::SubdomainConfig{
@@ -191,7 +192,7 @@ TEST(EnvironmentValidator, MultipleDomains_EveryDriverMustBeLoaded) {
                 .type = domain::RecordKind::AAAA,
                 .ip_source = domain::IpSource::HTTP,
                 .ip_source_param = "https://api6.ipify.org",
-                .update_interval = 120,
+                .update_interval = std::chrono::seconds{120},
             },
         }},
     });
@@ -211,8 +212,8 @@ TEST(EnvironmentValidator, CollectsAllViolations_InConfigurationOrder) {
     auto config = make_config("missing_one", "nope0");
     config.domains.push_back(domain::DomainConfig{
         .name = "test.org",
-        .update_interval = 120,
-        .force_update = 0,
+        .update_interval = std::chrono::seconds{120},
+        .force_update = std::chrono::seconds{0},
         .driver = "loaded_but_limited",
         .subdomains = {{
             domain::SubdomainConfig{
@@ -221,7 +222,7 @@ TEST(EnvironmentValidator, CollectsAllViolations_InConfigurationOrder) {
                 .interface = "nope1",
                 .ip_source = domain::IpSource::HTTP,
                 .ip_source_param = "https://api6.ipify.org",
-                .update_interval = 120,
+                .update_interval = std::chrono::seconds{120},
             },
         }},
     });

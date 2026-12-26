@@ -3,7 +3,7 @@
 // src/infrastructure/plugin/driver_catalog.cpp
 //
 // Loads a real .so driver (simple.so) from the build tree, exercises
-// DriverLoader::load() and the plugin::DriverCatalog it feeds: register_package(),
+// plugin::load_drivers() and the DriverCatalog it feeds: register_package(),
 // find(), loaded_drivers(), describe() and unload_driver().
 //
 // The loader reports instead of throwing: a manual load failure is an
@@ -77,7 +77,7 @@ void register_all(plugin::DriverCatalog& catalog, const plugin::DriverLoadReport
 
 TEST(DriverLoaderTest, LoadSimpleDriver_ByName) {
     // This should dlopen simple.so and verify magic+revision.
-    const auto loaded = DriverLoader::load(make_load_settings("simple/simple.so"));
+    const auto loaded = plugin::load_drivers(make_load_settings("simple/simple.so"));
     ASSERT_TRUE(loaded) << loaded.error().message;
     ASSERT_EQ(loaded->packages.size(), 1u);
 
@@ -102,7 +102,7 @@ TEST(DriverLoaderTest, LoadDriver_NotFound_ReportsUnexpected) {
     settings.load.emplace_back("nonexistent_driver.so");
 
     // The file doesn't exist: the manual load path fails with an error value.
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::LOAD_FAILED);
@@ -118,7 +118,7 @@ TEST(DriverLoaderTest, EmptyDriverDir_ReportsInvalidSettings) {
 
     // The loader reports the invalid configuration as a value; it does not
     // throw a configuration exception at the caller.
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::INVALID_SETTINGS);
@@ -134,7 +134,7 @@ TEST(DriverLoaderTest, DriverDirWithEmbeddedNul_IsRejectedBeforeAnyFilesystemAcc
     settings.driver_dir = std::filesystem::path(with_embedded_nul(TEST_DRIVER_DIR));
     settings.load.emplace_back("simple/simple.so");
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::INVALID_SETTINGS);
@@ -150,7 +150,7 @@ TEST(DriverLoaderTest, LoadEntryWithEmbeddedNul_IsRejectedBeforeAnyFilesystemAcc
     // invalid setting.
     settings.load.emplace_back(with_embedded_nul("simple/simple.so"));
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::INVALID_SETTINGS);
@@ -162,7 +162,7 @@ TEST(DriverLoaderTest, AutoDiscoverWithEmbeddedNulInDriverDir_IsRejectedBeforeEn
     settings.auto_discover = true;
     settings.driver_dir = std::filesystem::path(with_embedded_nul(TEST_DRIVER_DIR));
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::INVALID_SETTINGS);
@@ -173,7 +173,7 @@ TEST(DriverLoaderTest, ManualLoadFailure_StopsAtTheFirstBadDriver) {
     auto settings = make_load_settings("simple/simple.so");
     settings.load.emplace_back("nonexistent_driver.so");
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_FALSE(loaded);
     EXPECT_EQ(loaded.error().code, plugin::DriverLoadError::Code::LOAD_FAILED);
@@ -183,18 +183,18 @@ TEST(DriverLoaderTest, TheSameDriverListedTwice_LoadsOnePackage) {
     auto settings = make_load_settings("simple/simple.so");
     settings.load.emplace_back("simple/simple.so");
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded) << loaded.error().message;
     EXPECT_EQ(loaded->packages.size(), 1u);
 }
 
 // ===========================================================================
-//  plugin::DriverCatalog
+//  DriverCatalog
 // ===========================================================================
 
 TEST(DriverCatalogTest, UnloadDriver) {
-    const auto loaded = DriverLoader::load(make_load_settings("simple/simple.so"));
+    const auto loaded = plugin::load_drivers(make_load_settings("simple/simple.so"));
     ASSERT_TRUE(loaded) << loaded.error().message;
 
     plugin::DriverCatalog catalog;
@@ -221,7 +221,7 @@ TEST(DriverCatalogTest, Find_NotFound_ReturnsNullptr) {
 }
 
 TEST(DriverCatalogTest, RegisteringTheSameDriverTwice_KeepsTheFirstPackage) {
-    const auto loaded = DriverLoader::load(make_load_settings("simple/simple.so"));
+    const auto loaded = plugin::load_drivers(make_load_settings("simple/simple.so"));
     ASSERT_TRUE(loaded) << loaded.error().message;
     ASSERT_EQ(loaded->packages.size(), 1u);
 
@@ -245,7 +245,7 @@ TEST(DriverLoaderTest, AutoDiscover_NonExistentDir_ReportsWarning) {
     settings.driver_dir = "/nonexistent_directory_for_testing";
 
     // A missing directory is a warning, not a failed load.
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded);
     EXPECT_TRUE(loaded->packages.empty());
@@ -265,7 +265,7 @@ TEST(DriverLoaderTest, AutoDiscover_FileInsteadOfDirectory_ReportsWarning) {
     settings.auto_discover = true;
     settings.driver_dir = path_template;
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded);
     EXPECT_TRUE(loaded->packages.empty());
@@ -282,7 +282,7 @@ TEST(DriverLoaderTest, LoadByAbsolutePath) {
     // Use absolute path.
     settings.load.push_back(std::string(TEST_DRIVER_DIR) + "/simple/simple.so");
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded) << loaded.error().message;
     ASSERT_EQ(loaded->packages.size(), 1u);
@@ -316,7 +316,7 @@ TEST(DriverLoaderTest, AutoDiscover_SkipsBadLibraries) {
     settings.driver_dir = dir;
 
     // Foreign libraries must be skipped, not abort the whole load.
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded);
     ASSERT_EQ(loaded->packages.size(), 1u);
@@ -359,7 +359,7 @@ TEST(DriverLoaderTest, AutoDiscover_IgnoresNonSharedFiles) {
     settings.auto_discover = true;
     settings.driver_dir = dir;
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded);
     ASSERT_EQ(loaded->packages.size(), 1u);
@@ -386,7 +386,7 @@ TEST(DriverLoaderTest, AutoDiscover_AllBad_ReportsSkipsOnly) {
     settings.auto_discover = true;
     settings.driver_dir = dir;
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded);
     EXPECT_TRUE(loaded->packages.empty());
@@ -408,7 +408,7 @@ TEST(DriverLoaderTest, AutoDiscover_ReportsThatTheManualLoadListIsIgnored) {
     settings.driver_dir = dir;
     settings.load.emplace_back("simple/simple.so");
 
-    const auto loaded = DriverLoader::load(settings);
+    const auto loaded = plugin::load_drivers(settings);
 
     ASSERT_TRUE(loaded);
     ASSERT_EQ(loaded->packages.size(), 1u);
@@ -431,7 +431,7 @@ TEST(DriverCatalogTest, Describe_MissingDriver_ReturnsNotFound) {
 }
 
 TEST(DriverCatalogTest, Describe_LoadedDriver_ReturnsOwnedDescription) {
-    const auto loaded = DriverLoader::load(make_load_settings("simple/simple.so"));
+    const auto loaded = plugin::load_drivers(make_load_settings("simple/simple.so"));
     ASSERT_TRUE(loaded) << loaded.error().message;
 
     plugin::DriverCatalog catalog;

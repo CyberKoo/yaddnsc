@@ -120,7 +120,7 @@ public:
     value.type = domain::RecordKind::A;
     value.ip_source = domain::IpSource::INTERFACE;
     value.interface = "lo";
-    value.update_interval = 10;
+    value.update_interval = 10s;
     return value;
 }
 
@@ -128,7 +128,7 @@ public:
     domain::DomainConfig value;
     value.name = "example.com";
     value.driver = "fake-driver";
-    value.update_interval = 10;
+    value.update_interval = 10s;
     value.subdomains = {make_subdomain()};
     return value;
 }
@@ -247,7 +247,7 @@ TEST(UpdateTaskPaths, DriverNotFoundIsAnErrorNamingTheRecord) {
     ScriptedResolver resolver;
     ScriptedIpSource ip_source;
     ScriptedGateway gateway;
-    gateway.failure = domain::DriverError{domain::DriverError::Code::NOT_FOUND, "driver not loaded", 0};
+    gateway.failure = domain::DriverError{domain::DriverError::Code::NOT_FOUND, "driver not loaded", 0s};
     RecordingLogger logger;
     const app::Services services{resolver, ip_source, gateway, logger};
 
@@ -261,7 +261,7 @@ TEST(UpdateTaskPaths, DriverNotFoundIsAnErrorNamingTheRecord) {
     EXPECT_TRUE(
         logged(logger, app::LogLevel::ERROR, {"driver not loaded", "Skipping the update for \"www.example.com\""}));
     // A missing driver is not a backoff condition.
-    EXPECT_EQ(outcome.error().retry_after_seconds, 0);
+    EXPECT_EQ(outcome.error().retry_after, 0s);
 }
 
 TEST(UpdateTaskPaths, DriverUnknownIsReportedAsAnUnhandledException) {
@@ -270,7 +270,7 @@ TEST(UpdateTaskPaths, DriverUnknownIsReportedAsAnUnhandledException) {
     ScriptedResolver resolver;
     ScriptedIpSource ip_source;
     ScriptedGateway gateway;
-    gateway.failure = domain::DriverError{domain::DriverError::Code::UNKNOWN, "bad parameter json", 0};
+    gateway.failure = domain::DriverError{domain::DriverError::Code::UNKNOWN, "bad parameter json", 0s};
     RecordingLogger logger;
     const app::Services services{resolver, ip_source, gateway, logger};
 
@@ -290,7 +290,7 @@ TEST(UpdateTaskPaths, DriverTransportFailureIsOnlyDebugLogged) {
     ScriptedResolver resolver;
     ScriptedIpSource ip_source;
     ScriptedGateway gateway;
-    gateway.failure = domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "upstream said 503", 11};
+    gateway.failure = domain::DriverError{domain::DriverError::Code::UPDATE_FAILED, "upstream said 503", 11s};
     RecordingLogger logger;
     const app::Services services{resolver, ip_source, gateway, logger};
 
@@ -301,7 +301,7 @@ TEST(UpdateTaskPaths, DriverTransportFailureIsOnlyDebugLogged) {
     ASSERT_FALSE(outcome.has_value());
     EXPECT_EQ(outcome.error().code, domain::UpdateError::Code::DRIVER_FAILED);
     // The backoff the driver asked for survives the mapping.
-    EXPECT_EQ(outcome.error().retry_after_seconds, 11);
+    EXPECT_EQ(outcome.error().retry_after, 11s);
     EXPECT_TRUE(logged(logger, app::LogLevel::DEBUG, {"upstream said 503"}));
     EXPECT_FALSE(logged(logger, app::LogLevel::ERROR, {"upstream said 503"}));
 }

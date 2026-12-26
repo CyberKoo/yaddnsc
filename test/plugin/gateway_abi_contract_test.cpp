@@ -18,10 +18,10 @@
 //
 
 #include <chrono>
-#include <climits>
 #include <coroutine>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -157,7 +157,7 @@ void run_validate(const plugin::DriverCatalog& catalog, const logging::ExternalL
 class GatewayAbiContractTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        auto loaded = PluginLoader::load(std::string(PLUGIN_PATH));
+        auto loaded = plugin::load_plugin(std::string(PLUGIN_PATH));
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         catalog_.register_package(*loaded);
         control_ = std::make_unique<MisbehaveControl>(std::string(PLUGIN_PATH));
@@ -266,7 +266,7 @@ TEST_F(GatewayAbiContractTest, CreateReportsRateLimited_MapsToRateLimitedAndClam
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DriverError::Code::RATE_LIMITED);
     EXPECT_EQ(result.error().message, "plugin reported this failure");
-    EXPECT_EQ(result.error().retry_after_seconds, INT_MAX);
+    EXPECT_EQ(result.error().retry_after, std::chrono::seconds{std::numeric_limits<std::uint32_t>::max()});
     EXPECT_EQ(control_->state().updates, 0U);
 }
 
@@ -309,9 +309,9 @@ TEST_F(GatewayAbiContractTest, UpdateReportsRateLimited_MapsToRateLimitedAndClam
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DriverError::Code::RATE_LIMITED);
     EXPECT_EQ(result.error().message, "plugin reported this failure");
-    // The plugin sent UINT32_MAX; the host must saturate at INT_MAX rather than
-    // narrowing into a negative delay.
-    EXPECT_EQ(result.error().retry_after_seconds, INT_MAX);
+    // The plugin sent UINT32_MAX; std::chrono::seconds preserves the full
+    // unsigned 32-bit value without narrowing into a negative delay.
+    EXPECT_EQ(result.error().retry_after, std::chrono::seconds{std::numeric_limits<std::uint32_t>::max()});
 }
 
 TEST_F(GatewayAbiContractTest, UpdateReportsInvalidArgument_MapsToUnknown) {

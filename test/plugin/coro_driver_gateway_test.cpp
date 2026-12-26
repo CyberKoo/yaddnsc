@@ -317,7 +317,7 @@ private:
 
 /// Load one driver image and register it in the catalog.
 void register_driver(plugin::DriverCatalog& catalog, const std::string& path) {
-    auto loaded = PluginLoader::load(path);
+    auto loaded = plugin::load_plugin(path);
     ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
     catalog.register_package(*loaded);
 }
@@ -1167,10 +1167,10 @@ TEST_F(CoroDriverGatewayTest, AsyncDriverPreservesAndClampsRetryAfter) {
 
     ASSERT_FALSE(limited.has_value());
     EXPECT_EQ(limited.error().code, domain::DriverError::Code::RATE_LIMITED);
-    EXPECT_EQ(limited.error().retry_after_seconds, 73);
+    EXPECT_EQ(limited.error().retry_after, std::chrono::seconds{73});
     ASSERT_FALSE(overflowing.has_value());
     EXPECT_EQ(overflowing.error().code, domain::DriverError::Code::RATE_LIMITED);
-    EXPECT_EQ(overflowing.error().retry_after_seconds, std::numeric_limits<int>::max());
+    EXPECT_EQ(overflowing.error().retry_after, std::chrono::seconds{std::numeric_limits<std::uint32_t>::max()});
 }
 
 TEST_F(CoroDriverGatewayTest, AsyncDriverValidatesThroughTheGateway) {
