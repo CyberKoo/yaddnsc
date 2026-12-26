@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -17,8 +18,15 @@
 #include "application/services.h"
 #include "application/tasks/main_loop.h"
 #include "composition/daemon/run.h"
-#include "composition/shared/assembly.h"
+#include "composition/shared/gateway_host.hpp"
+#include "composition/shared/policy.h"
+#include "coro/loop.h"
+#include "coro/task.hpp"
+#include "infrastructure/http/types.h"
 #include "infrastructure/logging/level_scope.h"
+#include "infrastructure/logging/spdlog_logger.h"
+#include "infrastructure/plugin/driver_catalog.h"
+#include "infrastructure/plugin/driver_gateway.h"
 
 namespace {
 
@@ -145,4 +153,53 @@ TEST(DaemonProcess, EveryNonShutdownOutcomeFailsTheProcess) {
         SCOPED_TRACE(static_cast<int>(outcome));
         EXPECT_NE(composition::daemon::detail::run_exit_code(outcome), EXIT_SUCCESS);
     }
+}
+
+TEST(DriverGatewayHost, ForwardsReturnValueFromTypedSession) {
+    coro::Loop loop;
+    const plugin::DriverCatalog catalog;
+    const logging::SpdlogLogger logger;
+    const http::Options http_options{};
+
+    const auto outcome = composition::detail::run_with_driver_gateway(
+        loop, catalog, logger, http_options, [](plugin::DriverGateway& gateway) -> coro::Task<app::MainLoopOutcome> {
+            EXPECT_FALSE(gateway.supports_validate("missing"));
+            co_return app::MainLoopOutcome::GRACEFUL_SHUTDOWN;
+        });
+
+    EXPECT_EQ(outcome, app::MainLoopOutcome::GRACEFUL_SHUTDOWN);
+}
+
+TEST(DriverGatewayHost, RunsVoidSessionToCompletion) {
+    coro::Loop loop;
+    const plugin::DriverCatalog catalog;
+    const logging::SpdlogLogger logger;
+    const http::Options http_options{};
+    bool invoked = false;
+
+    composition::detail::run_with_driver_gateway(loop, catalog, logger, http_options,
+                                                 [&](plugin::DriverGateway& gateway) -> coro::Task<void> {
+                                                     invoked = !gateway.supports_validate("missing");
+                                                     co_return;
+                                                 });
+
+    EXPECT_TRUE(invoked);
+}
+
+TEST(DriverGatewayHost, PropagatesExceptionFromValueSession) {
+    coro::Loop loop;
+    const plugin::DriverCatalog catalog;
+    const logging::SpdlogLogger logger;
+    const http::Options http_options{};
+
+    const auto run_throwing = [&] {
+        [[maybe_unused]] const auto value = composition::detail::run_with_driver_gateway(
+            loop, catalog, logger, http_options, [](plugin::DriverGateway& gateway) -> coro::Task<int> {
+                if (!gateway.supports_validate("missing")) {
+                    throw std::runtime_error("gateway session failure");
+                }
+                co_return 0;
+            });
+    };
+    EXPECT_THROW(run_throwing(), std::runtime_error);
 }

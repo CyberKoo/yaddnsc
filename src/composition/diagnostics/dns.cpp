@@ -9,7 +9,12 @@
 #include "application/diagnostics.h"
 #include "application/requests.h"
 #include "cli/presenter.h"
-#include "composition/shared/assembly.h"
+#include "composition/shared/config_loading.h"
+#include "composition/shared/network_assembly.h"
+#include "composition/shared/policy.h"
+#include "composition/shared/process_logging.h"
+#include "composition/shared/traced_loop.h"
+#include "coro/loop.h"
 #include "coro/run.hpp"
 #include "coro/scope.hpp"
 #include "domain/config/dns_config.h"
@@ -18,10 +23,6 @@
 #include "infrastructure/config/loader.h"
 #include "infrastructure/dns/resolver/dispatcher.h"
 #include "support/uri/uri.h"
-
-namespace coro {
-class Loop;
-}  // namespace coro
 
 namespace composition::detail {
 namespace {
@@ -47,21 +48,23 @@ namespace {
 
 }  // namespace
 
-int run_dns_resolve(const app::DnsResolveRequest& request) {
-    auto resolver = detail::load_resolver_config(request.config_path);
-    if (!resolver.has_value()) {
-        return cli::present_error(detail::format_config_errors(resolver.error()));
+int run_dns_resolve(const app::DnsResolveRequest& request, const detail::ProcessLogging& logging) {
+    auto loaded_resolver = detail::load_resolver_config(request.config_path);
+    if (!loaded_resolver.has_value()) {
+        return cli::present_error(detail::format_config_errors(loaded_resolver.error()));
     }
+    const auto resolver = std::move(*loaded_resolver);
     const auto tls_context = detail::make_default_tls_context();
-    const auto http_options = detail::make_coro_http_options(*resolver, tls_context);
-    auto dispatcher = detail::make_dispatcher(*resolver, http_options);
-    if (!dispatcher.has_value()) {
-        return cli::present_error(dispatcher.error().message);
+    const auto http_options = detail::make_coro_http_options(resolver, tls_context);
+    auto created_dispatcher = detail::make_dispatcher(resolver, http_options);
+    if (!created_dispatcher.has_value()) {
+        return cli::present_error(created_dispatcher.error().message);
     }
+    const auto dispatcher = std::move(*created_dispatcher);
     // A plain root preserves the default Ctrl-C disposition for this one-shot request.
-    auto loop = detail::make_traced_loop();
-    auto bounded = coro::run(*loop, coro::with_timeout(detail::DNS_DIAGNOSTIC_BUDGET,
-                                                       app::dns_resolve(**dispatcher, request.host, request.type)));
+    detail::TracedLoop loop{logging};
+    auto bounded = coro::run(loop.get(), coro::with_timeout(detail::DNS_DIAGNOSTIC_BUDGET,
+                                                            app::dns_resolve(*dispatcher, request.host, request.type)));
     const app::DnsResolveOutcome outcome =
         bounded.timed_out
             ? app::DnsResolveOutcome{
@@ -69,11 +72,7 @@ int run_dns_resolve(const app::DnsResolveRequest& request) {
                   .type = request.type,
                   .lookup = std::unexpected(domain::DnsErrorInfo{
                       domain::DnsError::CONNECTION,
-                      "DNS lookup timed out after " +
-                          std::to_string(
-                              std::chrono::duration_cast<std::chrono::seconds>(detail::DNS_DIAGNOSTIC_BUDGET)
-                                  .count()) +
-                          "s"}),
+                      "DNS lookup timed out after " + std::to_string(detail::DNS_DIAGNOSTIC_BUDGET.count()) + "s"}),
               }
             : std::move(*bounded);
     return cli::present_dns_resolve(outcome);

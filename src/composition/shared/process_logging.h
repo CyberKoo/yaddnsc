@@ -7,12 +7,14 @@
 #include "application/ports/log_level.h"
 #include "infrastructure/logging/async_logging.h"
 #include "infrastructure/logging/level_scope.h"
+#include "infrastructure/logging/spdlog_logger.h"
 
 namespace composition::detail {
 
 /// RAII owner of the process-wide asynchronous logging session and its
-/// verbosity override. Construct after installing process signal masks so the
-/// async drain thread inherits them; destruction restores the level and drains
+/// verbosity override. When paired with coro::StopSignals, construct after it
+/// so signal handling covers log drain and previous dispositions are restored
+/// only after the drain thread joins. Destruction restores the level and drains
 /// queued records before shutting down the logging pipeline.
 class ProcessLogging {
 public:
@@ -28,6 +30,9 @@ public:
     ProcessLogging(ProcessLogging&&) = delete;
     ProcessLogging& operator=(ProcessLogging&&) = delete;
 
+    /// Borrow the process logger facade bound to this active logging session.
+    [[nodiscard]] const logging::SpdlogLogger& logger() const noexcept { return logger_; }
+
 private:
     struct SilentTag {};
 
@@ -35,6 +40,7 @@ private:
 
     logging::Session session_;
     logging::LevelScope level_;
+    logging::SpdlogLogger logger_{};
 };
 
 /// Report an unhandled startup exception through the default logger before

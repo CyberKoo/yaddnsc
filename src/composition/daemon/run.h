@@ -11,7 +11,7 @@ namespace composition::daemon {
 
 /// Own the long-running process lifecycle, including stop signals, logging,
 /// dependency assembly and the update loop. Call on the main thread.
-/// A nullopt log level keeps the logging backend default.
+/// A nullopt log level uses the daemon default (app::LogLevel::INFO).
 [[nodiscard]] int run(const app::DaemonRequest& request, std::optional<app::LogLevel> log_level = std::nullopt);
 
 namespace detail {

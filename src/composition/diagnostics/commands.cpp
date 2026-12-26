@@ -3,7 +3,7 @@
 #include "application/diagnostics.h"
 #include "application/requests.h"
 #include "cli/presenter.h"
-#include "composition/shared/assembly.h"
+#include "composition/shared/driver_assembly.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/plugin/driver_catalog.h"
 

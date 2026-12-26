@@ -13,13 +13,14 @@ startup (main thread, before any coroutine exists)
   v
 loop
   |
-  +-- root scope (fail-fast; owns the long-lived services)
-  +-- stop watcher — awaits the process stop request
-  +-- work group (supervised; cancelled by the stop watcher)
-        +-- startup validation of every record's driver parameters
-        +-- one long-lived task per subdomain
-              +-- update cycle: acquire address -> read current record
-                    -> decide -> push provider update
+  +-- root scope (fail-fast; owns the driver gateway and plugin cycle drain)
+        +-- session scope (fail-fast)
+              +-- stop watcher — awaits the process stop request and cancels the session
+              +-- startup validation of every record's driver parameters
+              +-- work group (supervised; isolates per-subdomain defects)
+                    +-- one long-lived task per subdomain
+                          +-- update cycle: acquire address -> read current record
+                                -> decide -> push provider update
 ```
 
 - **Startup** runs entirely on the main thread before the loop starts, so blocking one-shot work (file I/O, plugin loading, trust material) never touches the loop. Each blocking startup step checks the stop latch after completing, so a graceful stop still lands between steps.
@@ -34,8 +35,8 @@ Each subdomain is one long-lived task that sleeps, updates and repeats, carrying
 
 - **Fail-open decision.** A lookup error does not suppress the provider update — pushing an unchanged record is harmless, skipping a changed one is not. Skipping the update requires a definitive match.
 - **Resolver strategy.** The resolver sequences or races its configured backends, fails over on operational errors, and treats negative answers as definitive; one endpoint's diagnosis never hides a sibling's operational failure, and only whole-query operational failures are retried.
-- **Pacing and retry.** Each cycle is bounded by its own budget, with a shorter one around the DNS read so a dead resolver surfaces quickly. There is no accumulated back-off state: a failure retries after the normal interval, a provider-supplied retry hint overrides it up to a one-hour cap (larger hints are clamped and logged), and a forced update stays due until it actually publishes.
-- **A defect inside a cycle is logged and retried** after a full interval; it never retires the subdomain task.
+- **Pacing and retry.** Each cycle is bounded by its own budget, with shorter budgets around the IP source and DNS read so a stalled source or dead resolver surfaces quickly. Consecutive upstream failures back off exponentially up to a one-hour cap; a provider-supplied retry hint overrides the delay up to the same cap (larger hints are clamped and logged), and a forced update stays due until it actually publishes.
+- **A defect inside a cycle is logged and retried** with exponential backoff anchored at the failure time; it never retires the subdomain task.
 
 ## Driver cycle delivery
 
@@ -49,3 +50,14 @@ Created -> Running -> Completing or Cancelling -> Draining
 The cycle runner alone advances these phases. A protocol session produces an ordinary result, reports plugin-originated cancellation, or lets a host defect escape; it does not write the runner's result or subscriber state. Caller cancellation abandons the wait, not the actual cleanup: the session's worker and HTTP resources are drained before the result becomes visible. The first host defect is preserved, and an unconsumed defect is rethrown to the root error boundary after the caller has left.
 
 Synchronous sessions join their worker and bridge nursery inside the session. Asynchronous sessions keep protocol ownership in one coroutine and HTTP ownership in an actor. Commands go from the protocol to the actor; immutable completion events come back. This preserves cancellation during a joined ABI step without allowing step and HTTP coroutines to mutate one shared resource bag.
+
+## Resource ownership and teardown order
+
+Process resources are constructed strictly from outer tier to inner tier and destroyed in the exact reverse order, so no thread, coroutine, or plugin callback ever observes a destroyed dependency:
+
+| Tier | Scope | Resources | Teardown guarantee |
+|------|-------|-----------|--------------------|
+| 0 — Process guards | Daemon / diagnostic entry | Stop signal handlers, then asynchronous logging pipeline | Offload workers and the loop exit before the logging drain thread joins; previous signal dispositions are restored only after the drain thread joins |
+| 1 — Startup assets | Main thread before loop | Validated configuration, loaded driver catalog (`.so` handles), shared trust context, HTTP options, DNS dispatcher | Outlive the event loop and every plugin session, so shared libraries are never unloaded while any worker thread or session is still running |
+| 2 — Runtime engine | Main thread enclosing session | Port adapters (`SpdlogLogger`, IP source, stop-signal adapter), then the stack-owned event loop | The event loop destroys first among Tier 2 resources, joining offload workers before any port adapter, resolver, or driver library is torn down |
+| 3 — Active session | `coro::run` + root nursery | Stack-owned driver gateway, session nursery (`watch_stop` + startup validation), supervised work nursery (`subdomain_task`s) | The root nursery cancels and drains all child tasks and plugin cycles, and `coro::run` drains submitted workers before the driver gateway is destroyed |

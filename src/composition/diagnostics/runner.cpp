@@ -15,6 +15,8 @@
 namespace {
 
 struct DiagnosticDispatcher {
+    const composition::detail::ProcessLogging& logging;
+
     [[nodiscard]] int operator()(const app::DriverListRequest& r) const {
         return composition::detail::run_driver_list(r);
     }
@@ -32,7 +34,7 @@ struct DiagnosticDispatcher {
     }
 
     [[nodiscard]] int operator()(const app::DnsResolveRequest& r) const {
-        return composition::detail::run_dns_resolve(r);
+        return composition::detail::run_dns_resolve(r, logging);
     }
 
     [[nodiscard]] int operator()(const app::DnsResolverRequest& r) const {
@@ -44,7 +46,7 @@ struct DiagnosticDispatcher {
     }
 
     [[nodiscard]] int operator()(const app::ConfigTestRequest& r) const {
-        return composition::detail::run_config_test(r);
+        return composition::detail::run_config_test(r, logging);
     }
 
     [[nodiscard]] int operator()(const app::InfoRequest& r) const { return composition::detail::run_info(r); }
@@ -55,9 +57,10 @@ struct DiagnosticDispatcher {
     return test != nullptr && test->quiet;
 }
 
-[[nodiscard]] int execute_diagnostic(const app::DiagnosticRequest& request) {
+[[nodiscard]] int execute_diagnostic(const app::DiagnosticRequest& request,
+                                     const composition::detail::ProcessLogging& logging) {
     try {
-        return std::visit(DiagnosticDispatcher{}, request);
+        return std::visit(DiagnosticDispatcher{logging}, request);
     } catch (const std::exception& error) {
         return cli::present_error(error);
     }
@@ -69,10 +72,10 @@ int composition::run_diagnostic(const app::DiagnosticRequest& request, const std
     try {
         if (is_quiet_config_test(request)) {
             const auto logging = composition::detail::ProcessLogging::silent();
-            return execute_diagnostic(request);
+            return execute_diagnostic(request, logging);
         }
         const composition::detail::ProcessLogging logging{log_level.value_or(app::LogLevel::WARN)};
-        return execute_diagnostic(request);
+        return execute_diagnostic(request, logging);
     } catch (const std::exception& error) {
         composition::detail::report_bootstrap_failure(error);
         return EXIT_FAILURE;

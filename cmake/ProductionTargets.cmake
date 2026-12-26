@@ -320,8 +320,11 @@ target_link_libraries(yaddnsc_cli_adapter
 
 # Shared composition recipes — no command-line or process-mode dependency.
 add_library(yaddnsc_composition_shared STATIC
-    src/composition/shared/assembly.cpp
+    src/composition/shared/config_loading.cpp
+    src/composition/shared/driver_assembly.cpp
+    src/composition/shared/network_assembly.cpp
     src/composition/shared/process_logging.cpp
+    src/composition/shared/traced_loop.cpp
 )
 yaddnsc_production_module(yaddnsc_composition_shared)
 target_link_libraries(yaddnsc_composition_shared
@@ -332,10 +335,10 @@ target_link_libraries(yaddnsc_composition_shared
         yaddnsc_plugin_infrastructure
         yaddnsc_net
         yaddnsc_http
+        yaddnsc_logging_adapter
     PRIVATE
         yaddnsc_config_infrastructure
         yaddnsc_dns_bootstrap
-        yaddnsc_logging_adapter
         spdlog::spdlog
 )
 
@@ -344,7 +347,7 @@ add_library(yaddnsc_composition_daemon STATIC src/composition/daemon/run.cpp)
 yaddnsc_production_module(yaddnsc_composition_daemon)
 target_link_libraries(yaddnsc_composition_daemon
     PUBLIC yaddnsc_application
-    PRIVATE yaddnsc_composition_shared yaddnsc_ip_source yaddnsc_config_infrastructure yaddnsc_logging_adapter spdlog::spdlog
+    PRIVATE yaddnsc_composition_shared yaddnsc_ip_source spdlog::spdlog
 )
 
 # One-shot diagnostic composition — output goes through the CLI presenter,
@@ -363,6 +366,5 @@ target_link_libraries(yaddnsc_composition_diagnostics
         yaddnsc_cli_adapter
         yaddnsc_config_infrastructure
         yaddnsc_ip_source
-        yaddnsc_logging_adapter
         yaddnsc_uri
 )

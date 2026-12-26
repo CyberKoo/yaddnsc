@@ -1,5 +1,5 @@
 //
-// Unit tests for the composition assembly helpers (src/composition/shared/assembly.cpp).
+// Unit tests for the shared composition recipes (src/composition/shared/).
 //
 // The helpers here are value-level: error joining, the two option bundles the
 // commands hand to their adapters, and the bootstrap-server short circuit. They take their inputs by value, so every
@@ -15,8 +15,6 @@
 //     and dlopen driver plugins; both belong in the component suite.
 // =============================================================================
 
-#include "composition/shared/assembly.h"
-
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -25,6 +23,10 @@
 
 #include <gtest/gtest.h>
 
+#include "composition/shared/config_loading.h"
+#include "composition/shared/driver_assembly.h"
+#include "composition/shared/network_assembly.h"
+#include "composition/shared/policy.h"
 #include "domain/config/dns_config.h"
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
@@ -32,14 +34,6 @@
 #include "infrastructure/http/types.h"
 
 #include "version.h"
-
-namespace composition::detail {
-/// assembly.cpp's own bootstrap helper. It is internal to the composition root
-/// and deliberately absent from assembly.h, so the test re-declares the
-/// production signature to drive the "configured bootstrap_dns wins" branch
-/// without going through a configuration file.
-void fill_bootstrap_servers(domain::ResolverSettings& resolver);
-}  // namespace composition::detail
 
 // ===========================================================================
 //  format_config_errors — collect-all validation reporting
