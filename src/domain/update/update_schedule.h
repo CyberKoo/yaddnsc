@@ -54,7 +54,7 @@ public:
 
     /// Advance the schedule after a cycle finishes or fails, returning the next
     /// wake deadline (or std::nullopt if it would overflow TimePoint).
-    [[nodiscard]] Step advance(const CycleResult& result, TimePoint cycle_start, TimePoint now) noexcept;
+    [[nodiscard]] Step advance(CycleResult result, TimePoint cycle_start, TimePoint now) noexcept;
 
 private:
     UpdateScheduleConfig config_;

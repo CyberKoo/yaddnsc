@@ -82,10 +82,8 @@ enum class SchemaNeed { NONE, EXPECTATION, MEMBER_NAMES };
 /// Central priority policy: file errors, empty input, malformed tokens, missing
 /// values, unexpected tokens, EOF/syntax, schema explanations, then code fallback.
 /// All arguments/results are value facts.
-[[nodiscard]] Diagnosis decide_for_route(const ParseFailure& failure, const Site& site, Route route,
-                                         const SchemaFacts& schema);
-[[nodiscard]] Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input,
-                               const SchemaFacts& schema);
+[[nodiscard]] Diagnosis decide_for_route(ParseFailure failure, Site site, Route route, SchemaFacts schema);
+[[nodiscard]] Diagnosis decide(ParseFailure failure, Site site, InputFacts input, SchemaFacts schema);
 
 }  // namespace config::diagnostic
 

@@ -26,13 +26,13 @@ std::optional<Inet4Address> Inet4Address::parse(const std::string_view addr) noe
     return from_bytes(*parsed);
 }
 
-Inet4Address Inet4Address::from_bytes(const AddrType& bytes) noexcept {
+Inet4Address Inet4Address::from_bytes(const AddrType bytes) noexcept {
     Inet4Address result;
     result.addr_ = bytes;
     return result;
 }
 
-Inet4Address Inet4Address::from_array(const AddrType& addr) noexcept {
+Inet4Address Inet4Address::from_array(const AddrType addr) noexcept {
     return from_bytes(addr);
 }
 

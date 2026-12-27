@@ -61,7 +61,7 @@ constexpr std::uint16_t QU_BIT = 0x8000;
 
 /// Address-based IPv4 membership is needed on Linux as well as BSD. An empty
 /// selection lets the kernel choose; no native socket layout escapes the adapter.
-[[nodiscard]] domain::Inet4Address pick_ipv4_interface_addr(const std::string& interface) {
+[[nodiscard]] domain::Inet4Address pick_ipv4_interface_addr(const std::string_view interface) {
     if (!interface.empty()) {
         if (const auto queried = get_addresses(interface); queried && queried->has_value()) {
             for (const auto& address : **queried) {
@@ -76,9 +76,9 @@ constexpr std::uint16_t QU_BIT = 0x8000;
 }
 
 /// Owned metadata only; this function runs on a worker, never with a socket.
-[[nodiscard]] net::MulticastInterface read_interface_metadata(const std::string& interface,
+[[nodiscard]] net::MulticastInterface read_interface_metadata(const std::string_view interface,
                                                               domain::AddressFamily family,
-                                                              const std::string& hostname) {
+                                                              const std::string_view hostname) {
     unsigned int index = 0;
     if (!interface.empty()) {
         if (const auto looked_up = interface_index(interface); looked_up.has_value()) {
@@ -98,13 +98,15 @@ constexpr std::uint16_t QU_BIT = 0x8000;
             family == domain::AddressFamily::IPV4 ? pick_ipv4_interface_addr(interface) : domain::Inet4Address{}};
 }
 
-[[nodiscard]] coro::Task<Result> collect(const std::string& hostname, const domain::RecordKind type,
-                                         const std::string& interface, const bool ipv6) {
+[[nodiscard]] coro::Task<Result> collect(const std::string_view hostname, const domain::RecordKind type,
+                                         const std::string_view interface, const bool ipv6) {
     const auto family = ipv6 ? domain::AddressFamily::IPV6 : domain::AddressFamily::IPV4;
     net::MulticastInterface metadata;
     if (!interface.empty() || ipv6) {
-        metadata = co_await coro::offload(
-            [interface, family, hostname] { return read_interface_metadata(interface, family, hostname); });
+        metadata =
+            co_await coro::offload([interface = std::string(interface), family, hostname = std::string(hostname)] {
+                return read_interface_metadata(interface, family, hostname);
+            });
     }
     // Default IPv4 requires neither metadata nor worker admission.
     net::UdpSocket socket{family};
@@ -151,7 +153,8 @@ constexpr std::uint16_t QU_BIT = 0x8000;
 
 namespace detail {
 
-coro::Task<Result> receive_mdns(net::UdpSocket& socket, const std::string& hostname, const domain::RecordKind type) {
+coro::Task<Result> receive_mdns(net::UdpSocket& socket, const std::string_view hostname,
+                                const domain::RecordKind type) {
     std::vector<std::uint8_t> buffer(MDNS_RECV_BUF_SIZE);
     std::size_t discarded = 0;
     for (;;) {
@@ -215,13 +218,13 @@ coro::Task<Result> MdnsIpSource::resolve() {
     }
     SPDLOG_DEBUG(R"(mDNS resolving "{}" ({}) on interface '{}')", hostname_, ipv6 ? "AAAA" : "A",
                  interface_.empty() ? "<default>" : interface_);
-    const auto scoped = co_await coro::with_timeout(MDNS_TIMEOUT, collect(hostname_, type_, interface_, ipv6));
+    auto scoped = co_await coro::with_timeout(MDNS_TIMEOUT, collect(hostname_, type_, interface_, ipv6));
     if (scoped.timed_out) {
         co_return std::unexpected(domain::IpSourceError{
             domain::IpSourceError::Code::UNAVAILABLE,
             fmt::format(R"(mDNS no valid response for "{}" within {}ms)", hostname_, MDNS_TIMEOUT.count())});
     }
-    co_return *scoped;
+    co_return std::move(*scoped);
 }
 
 }  // namespace ipsource

@@ -133,9 +133,11 @@ private:
         }
         const auto& frame = stack_.back();
         site_.missing_value.container = container_json_kind(frame.container);
-        site_.missing_value.path = path_;
-        site_.missing_value.path.resize(frame.path_size);
-        if (frame.container == ContainerKind::OBJECT && !frame.key.empty()) {
+        const bool has_key = frame.container == ContainerKind::OBJECT && !frame.key.empty();
+        site_.missing_value.path.clear();
+        site_.missing_value.path.reserve(frame.path_size + (has_key ? 1U : 0U));
+        site_.missing_value.path.assign(path_.begin(), path_.begin() + static_cast<std::ptrdiff_t>(frame.path_size));
+        if (has_key) {
             site_.missing_value.path.push_back({.key = frame.key});
         }
         site_.missing_value.found = buffer_[at];
@@ -152,8 +154,8 @@ private:
             const char close = closing_delimiter(frame.container);
             if (boundary == buffer_.size() || (buffer_[boundary] != ',' && buffer_[boundary] != close)) {
                 site_.after_value.kind = container_json_kind(frame.container);
-                site_.after_value.path = path_;
-                site_.after_value.path.resize(frame.path_size);
+                site_.after_value.path.assign(path_.begin(),
+                                              path_.begin() + static_cast<std::ptrdiff_t>(frame.path_size));
                 const auto [line, column] = line_column(buffer_, boundary);
                 site_.after_value.line = line;
                 site_.after_value.column = column;
@@ -163,9 +165,10 @@ private:
             (stack_.back().state == ScanState::COLON ||
              (stack_.back().container == ContainerKind::OBJECT && stack_.back().state == ScanState::VALUE))) {
             const auto& frame = stack_.back();
-            site_.path = path_;
-            site_.path.resize(frame.path_size);
-            site_.parent_path = site_.path;
+            site_.parent_path.assign(path_.begin(), path_.begin() + static_cast<std::ptrdiff_t>(frame.path_size));
+            site_.path.clear();
+            site_.path.reserve(frame.path_size + 1);
+            site_.path.assign(site_.parent_path.begin(), site_.parent_path.end());
             site_.key = frame.key;
             site_.path.push_back({.key = frame.key});
             site_.at_key = frame.state == ScanState::COLON;
@@ -182,8 +185,8 @@ private:
                 }
             }
         } else {
-            site_.path = path_;
             site_.parent_path = path_;
+            site_.path = std::move(path_);
             site_.at_key = !stack_.empty() && stack_.back().state == ScanState::KEY;
             if (value_open_ != NO_OFFSET) {
                 report_ = value_open_;

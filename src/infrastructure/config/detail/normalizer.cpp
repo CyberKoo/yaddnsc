@@ -43,9 +43,9 @@ auto normalize_resolver_settings(const ResolverConfig& raw, const std::string_vi
         settings.servers.push_back({YADDNSC_DEFAULT_DNS_SERVER, YADDNSC_DEFAULT_DNS_PORT});
     }
     if (!bootstrap_dns.empty()) {
-        const auto parsed = resolve_bootstrap_dns(bootstrap_dns);
+        auto parsed = resolve_bootstrap_dns(bootstrap_dns);
         if (parsed.valid && !parsed.address.empty()) {
-            settings.bootstrap_servers.push_back({parsed.address, YADDNSC_DEFAULT_DNS_PORT});
+            settings.bootstrap_servers.push_back({std::move(parsed.address), YADDNSC_DEFAULT_DNS_PORT});
         }
     }
     return settings;

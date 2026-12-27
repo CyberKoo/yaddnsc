@@ -20,6 +20,14 @@ namespace app {
 class GatewayPort : public DriverUpdatePort, public DriverValidationPort {
 public:
     ~GatewayPort() override = default;
+
+    GatewayPort(const GatewayPort&) = delete;
+    GatewayPort& operator=(const GatewayPort&) = delete;
+
+protected:
+    GatewayPort() = default;
+    GatewayPort(GatewayPort&&) noexcept = default;
+    GatewayPort& operator=(GatewayPort&&) noexcept = default;
 };
 
 }  // namespace app

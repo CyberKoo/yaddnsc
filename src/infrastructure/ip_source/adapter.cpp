@@ -42,20 +42,20 @@ namespace {
 IpSourceAdapter::IpSourceAdapter(http::Options http_options) : options_(std::move(http_options)) {}
 
 coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> IpSourceAdapter::resolve(
-    const app::IpSourceQuery query) {
+    app::IpSourceQuery query) {
     try {
         const auto family = type_to_family(query.record_kind);
         switch (query.source_kind) {
             case domain::IpSource::INTERFACE: {
-                InterfaceIpSource source{std::string(query.interface), family};
+                InterfaceIpSource source{std::move(query.interface), family};
                 co_return co_await source.resolve();
             }
             case domain::IpSource::HTTP: {
-                HttpIpSource source{std::string(query.param), family, std::string(query.interface), options_};
+                HttpIpSource source{std::move(query.param), family, std::move(query.interface), options_};
                 co_return co_await source.resolve();
             }
             case domain::IpSource::MDNS: {
-                MdnsIpSource source{std::string(query.param), query.record_kind, std::string(query.interface)};
+                MdnsIpSource source{std::move(query.param), query.record_kind, std::move(query.interface)};
                 co_return co_await source.resolve();
             }
         }

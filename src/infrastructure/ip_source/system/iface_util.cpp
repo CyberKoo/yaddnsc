@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -27,7 +28,7 @@
 #include "infrastructure/ip_source/system/ipv6_flags.h"
 
 namespace {
-using CandidateMap = std::map<std::string, std::vector<domain::AddressCandidate>>;
+using CandidateMap = std::map<std::string, std::vector<domain::AddressCandidate>, std::less<>>;
 
 /// RAII deleter for the getifaddrs() linked list.
 using IfAddrPtr = std::unique_ptr<ifaddrs, decltype(&freeifaddrs)>;
@@ -107,7 +108,7 @@ std::expected<std::optional<std::vector<domain::InetAddress>>, std::error_code> 
     if (!all) {
         return std::unexpected(all.error());
     }
-    if (const auto it = all->find(std::string{interface_name}); it != all->end()) {
+    if (const auto it = all->find(interface_name); it != all->end()) {
         std::vector<domain::InetAddress> addresses;
         addresses.reserve(it->second.size());
         for (const auto& candidate : it->second) {
@@ -124,7 +125,7 @@ std::expected<std::optional<std::vector<domain::AddressCandidate>>, std::error_c
     if (!all) {
         return std::unexpected(all.error());
     }
-    if (const auto it = all->find(std::string{interface_name}); it != all->end()) {
+    if (const auto it = all->find(interface_name); it != all->end()) {
         return std::optional<std::vector<domain::AddressCandidate>>{std::move(it->second)};
     }
     return std::optional<std::vector<domain::AddressCandidate>>{std::nullopt};

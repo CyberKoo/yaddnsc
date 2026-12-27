@@ -20,6 +20,9 @@ class DriverValidationPort {
 public:
     virtual ~DriverValidationPort() = default;
 
+    DriverValidationPort(const DriverValidationPort&) = delete;
+    DriverValidationPort& operator=(const DriverValidationPort&) = delete;
+
     /// Whether this driver can have its parameters checked through
     /// validate_config. False when the plugin does not export the optional
     /// validation entry: the driver still loads and updates, but the host
@@ -31,6 +34,11 @@ public:
     /// returns DriverError; cancellation propagates.
     [[nodiscard]] virtual coro::Task<std::expected<void, domain::DriverError>> validate_config(
         std::string driver_name, std::string driver_param_json) = 0;
+
+protected:
+    DriverValidationPort() = default;
+    DriverValidationPort(DriverValidationPort&&) noexcept = default;
+    DriverValidationPort& operator=(DriverValidationPort&&) noexcept = default;
 };
 
 }  // namespace app

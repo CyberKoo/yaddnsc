@@ -5,6 +5,7 @@
 #include <exception>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,18 +62,18 @@ struct DnsServerView {
 };
 
 /// `driver list` — summary of every loaded driver.
-[[nodiscard]] int present_driver_list(const std::vector<app::DriverListItem>& items);
+[[nodiscard]] int present_driver_list(std::span<const app::DriverListItem> items);
 
 /// `driver info` — detail block for one driver.
 [[nodiscard]] int present_driver_info(std::string_view name,
                                       const std::expected<app::DriverDescription, domain::DriverError>& result);
 
 /// `interface list` — all interfaces with their addresses.
-[[nodiscard]] int present_interface_list(const std::vector<app::InterfaceInfo>& items);
+[[nodiscard]] int present_interface_list(std::span<const app::InterfaceInfo> items);
 
 /// `interface ip` — addresses of one interface; a missing interface prints
 /// the compatibility-stable "Error: Interface <name> not found" line and exits FAILURE.
-[[nodiscard]] int present_interface_ip(const std::string& name,
+[[nodiscard]] int present_interface_ip(std::string_view name,
                                        const std::optional<std::vector<domain::InetAddress>>& addresses);
 
 /// `dns resolve` — typed lookup outcome; all lookup results exit SUCCESS.
@@ -80,7 +81,7 @@ struct DnsServerView {
 
 /// `dns resolver` — configured resolver details; endpoint formatting is owned here.
 [[nodiscard]] int present_dns_resolver(bool use_custom_servers, domain::ResolverStrategy strategy,
-                                       const std::vector<DnsServerView>& servers);
+                                       std::span<const DnsServerView> servers);
 
 /// `config show` — the parsed configuration as redacted JSON.
 [[nodiscard]] int present_config_show(std::string_view json);

@@ -1,14 +1,13 @@
 #ifndef YADDNSC_APPLICATION_PORTS_RESOLVER_H
 #define YADDNSC_APPLICATION_PORTS_RESOLVER_H
 
+#include <expected>
 #include <string>
 #include <vector>
 
-#include <expected>
-
+#include "coro/task.hpp"
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error_info.h"
-#include "coro/task.hpp"
 
 namespace app {
 
@@ -21,8 +20,16 @@ class ResolverPort {
 public:
     virtual ~ResolverPort() = default;
 
+    ResolverPort(const ResolverPort&) = delete;
+    ResolverPort& operator=(const ResolverPort&) = delete;
+
     [[nodiscard]] virtual coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> resolve(
         std::string host, domain::RecordKind type) = 0;
+
+protected:
+    ResolverPort() = default;
+    ResolverPort(ResolverPort&&) noexcept = default;
+    ResolverPort& operator=(ResolverPort&&) noexcept = default;
 };
 
 }  // namespace app

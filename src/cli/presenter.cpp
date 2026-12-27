@@ -7,6 +7,7 @@
 #include <optional>
 #include <print>
 #include <ranges>
+#include <span>
 #include <string_view>
 
 #include <magic_enum/magic_enum.hpp>
@@ -37,7 +38,7 @@ std::string driver_description_error(std::string_view name, const domain::Driver
 }
 }  // namespace
 
-int cli::present_driver_list(const std::vector<app::DriverListItem>& items) {
+int cli::present_driver_list(const std::span<const app::DriverListItem> items) {
     if (items.empty()) {
         std::println("No drivers loaded.");
         return EXIT_SUCCESS;
@@ -72,7 +73,7 @@ int cli::present_driver_info(std::string_view name,
     return EXIT_SUCCESS;
 }
 
-int cli::present_interface_list(const std::vector<app::InterfaceInfo>& items) {
+int cli::present_interface_list(const std::span<const app::InterfaceInfo> items) {
     if (items.empty()) {
         std::println("No network interfaces found.");
         return EXIT_SUCCESS;
@@ -92,7 +93,7 @@ int cli::present_interface_list(const std::vector<app::InterfaceInfo>& items) {
     return EXIT_SUCCESS;
 }
 
-int cli::present_interface_ip(const std::string& name,
+int cli::present_interface_ip(const std::string_view name,
                               const std::optional<std::vector<domain::InetAddress>>& addresses) {
     if (!addresses.has_value()) {
         std::println(std::cerr, "Error: Interface {} not found", name);
@@ -146,7 +147,7 @@ namespace {
 }  // namespace
 
 int cli::present_dns_resolver(const bool use_custom_servers, const domain::ResolverStrategy strategy,
-                              const std::vector<DnsServerView>& servers) {
+                              const std::span<const DnsServerView> servers) {
     std::println(
         "DNS resolver configuration:\n"
         "  Custom server: {}\n"

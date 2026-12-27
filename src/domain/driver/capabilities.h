@@ -21,7 +21,7 @@ public:
 
     /// Build the capability set from the record kinds the driver supports.
     /// The list may be empty.
-    explicit DriverCapabilities(std::vector<RecordKind> supported_records);
+    explicit DriverCapabilities(std::vector<RecordKind> supported_records) noexcept;
 
     /// Whether the driver can publish @p kind.
     [[nodiscard]] bool supports(RecordKind kind) const;

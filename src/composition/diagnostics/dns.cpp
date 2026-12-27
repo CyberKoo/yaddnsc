@@ -31,10 +31,9 @@ namespace {
 /// the composition root; the CLI only formats what it is handed. A
 /// malformed address keeps its raw text, so an invalid configuration stays
 /// inspectable.
-[[nodiscard]] cli::DnsServerView make_dns_server_view(const domain::DnsServer& server) {
-    cli::DnsServerView view{.original = server.address, .port = server.port};
-
+[[nodiscard]] cli::DnsServerView make_dns_server_view(domain::DnsServer server) {
     const auto uri = support::Uri::parse(server.address);
+    cli::DnsServerView view{.original = std::move(server.address), .port = server.port};
     if (!uri.has_value()) {
         return view;
     }
@@ -54,8 +53,7 @@ int run_dns_resolve(const app::DnsResolveRequest& request, const detail::Process
         return cli::present_error(detail::format_config_errors(loaded_resolver.error()));
     }
     const auto resolver = std::move(*loaded_resolver);
-    const auto tls_context = detail::make_default_tls_context();
-    const auto http_options = detail::make_coro_http_options(resolver, tls_context);
+    const auto http_options = detail::make_coro_http_options(resolver, detail::make_default_tls_context());
     auto created_dispatcher = detail::make_dispatcher(resolver, http_options);
     if (!created_dispatcher.has_value()) {
         return cli::present_error(created_dispatcher.error().message);
@@ -86,8 +84,8 @@ int run_dns_resolver(const app::DnsResolverRequest& request) {
     }
     std::vector<cli::DnsServerView> servers;
     servers.reserve(resolver->servers.size());
-    for (const auto& server : resolver->servers) {
-        servers.push_back(make_dns_server_view(server));
+    for (auto& server : resolver->servers) {
+        servers.push_back(make_dns_server_view(std::move(server)));
     }
     return cli::present_dns_resolver(resolver->use_custom_servers, resolver->strategy, servers);
 }

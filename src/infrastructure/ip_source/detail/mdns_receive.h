@@ -3,7 +3,7 @@
 #ifndef YADDNSC_INFRASTRUCTURE_IP_SOURCE_DETAIL_MDNS_RECEIVE_H
 #define YADDNSC_INFRASTRUCTURE_IP_SOURCE_DETAIL_MDNS_RECEIVE_H
 
-#include <string>
+#include <string_view>
 
 #include "coro/task.hpp"
 #include "infrastructure/ip_source/detail/result.h"
@@ -20,7 +20,7 @@ namespace ipsource::detail {
 /// Failure: receive failures become IpSourceError; invalid traffic is discarded
 /// with periodic cancellable backoff. The caller's scope bounds the window.
 /// Cancellation: propagates coro::Cancelled. Thread safety: loop-thread only.
-[[nodiscard]] coro::Task<Result> receive_mdns(net::UdpSocket& socket, const std::string& hostname,
+[[nodiscard]] coro::Task<Result> receive_mdns(net::UdpSocket& socket, std::string_view hostname,
                                               domain::RecordKind type);
 
 }  // namespace ipsource::detail

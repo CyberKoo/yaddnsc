@@ -5,6 +5,7 @@
 #include "async_logging.h"
 
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -24,11 +25,11 @@
 namespace logging {
 namespace {
 
-[[nodiscard]] bool is_stdout_console_sink(const spdlog::sink_ptr& sink) noexcept {
-    return std::dynamic_pointer_cast<spdlog::sinks::stdout_color_sink_mt>(sink) != nullptr ||
-           std::dynamic_pointer_cast<spdlog::sinks::stdout_color_sink_st>(sink) != nullptr ||
-           std::dynamic_pointer_cast<spdlog::sinks::stdout_sink_mt>(sink) != nullptr ||
-           std::dynamic_pointer_cast<spdlog::sinks::stdout_sink_st>(sink) != nullptr;
+[[nodiscard]] bool is_stdout_console_sink(const spdlog::sinks::sink* sink) noexcept {
+    return dynamic_cast<const spdlog::sinks::stdout_color_sink_mt*>(sink) != nullptr ||
+           dynamic_cast<const spdlog::sinks::stdout_color_sink_st*>(sink) != nullptr ||
+           dynamic_cast<const spdlog::sinks::stdout_sink_mt*>(sink) != nullptr ||
+           dynamic_cast<const spdlog::sinks::stdout_sink_st*>(sink) != nullptr;
 }
 
 /// Bounded queue size: large enough for a startup burst (plugin logs, DNS
@@ -70,7 +71,7 @@ void initialize() {
         flush_level = existing->flush_level();
         sinks.reserve(existing->sinks().size());
         for (const auto& sink : existing->sinks()) {
-            if (is_stdout_console_sink(sink)) {
+            if (is_stdout_console_sink(sink.get())) {
                 sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
             } else {
                 sinks.push_back(sink);
@@ -82,8 +83,9 @@ void initialize() {
     }
 
     spdlog::init_thread_pool(LOG_QUEUE_CAPACITY, LOG_DRAIN_THREADS);
-    auto async = std::make_shared<spdlog::async_logger>(std::move(logger_name), sinks.begin(), sinks.end(),
-                                                        spdlog::thread_pool(), OVERFLOW_POLICY);
+    auto async = std::make_shared<spdlog::async_logger>(std::move(logger_name), std::make_move_iterator(sinks.begin()),
+                                                        std::make_move_iterator(sinks.end()), spdlog::thread_pool(),
+                                                        OVERFLOW_POLICY);
     async->set_level(level);
     async->flush_on(flush_level);
 

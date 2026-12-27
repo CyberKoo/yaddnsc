@@ -18,7 +18,7 @@ std::vector<std::string> SystemNetworkInterfaces::names() const {
     return std::move(*result);
 }
 
-std::optional<std::vector<domain::InetAddress>> SystemNetworkInterfaces::addresses(const std::string& name) const {
+std::optional<std::vector<domain::InetAddress>> SystemNetworkInterfaces::addresses(const std::string_view name) const {
     auto result = get_addresses(name);
     if (!result) {
         throw std::system_error(result.error(), "getifaddrs() failed");

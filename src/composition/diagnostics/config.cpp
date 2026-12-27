@@ -54,8 +54,10 @@ int run_config_test(const app::ConfigTestRequest& request, const detail::Process
             const auto kind = loaded_catalog.error().kind == detail::CatalogLoadError::Kind::PLUGIN
                                   ? Error::Kind::FATAL
                                   : Error::Kind::VERIFICATION;
+            std::vector<std::string> messages;
+            messages.push_back(std::move(loaded_catalog.error().message));
             return cli::present_config_test(
-                {.quiet = request.quiet, .error = Error{.kind = kind, .messages = {loaded_catalog.error().message}}});
+                {.quiet = request.quiet, .error = Error{.kind = kind, .messages = std::move(messages)}});
         }
         const auto driver_catalog = std::move(*loaded_catalog);
 
@@ -84,9 +86,11 @@ int run_config_test(const app::ConfigTestRequest& request, const detail::Process
             });
 
         if (!outcome.rejection.empty()) {
+            std::vector<std::string> messages;
+            messages.push_back(std::move(outcome.rejection));
             return cli::present_config_test(
                 {.quiet = request.quiet,
-                 .error = Error{.kind = Error::Kind::VERIFICATION, .messages = {std::move(outcome.rejection)}}});
+                 .error = Error{.kind = Error::Kind::VERIFICATION, .messages = std::move(messages)}});
         }
         return cli::present_config_test({.quiet = request.quiet, .error = std::nullopt});
     } catch (const std::exception& e) {

@@ -230,11 +230,11 @@ public:
     return coro::run(source.resolve());
 }
 
-[[nodiscard]] app::IpSourceQuery interface_query(const domain::RecordKind type, std::string_view interface) noexcept {
+[[nodiscard]] app::IpSourceQuery interface_query(const domain::RecordKind type, std::string_view interface) {
     return app::IpSourceQuery{
         .record_kind = type,
         .source_kind = domain::IpSource::INTERFACE,
-        .interface = interface,
+        .interface = std::string{interface},
     };
 }
 
@@ -439,7 +439,7 @@ TEST(IpSourceAdapter, HttpSourceBuildsItsOwnSourceFromTheSharedPolicy) {
         .record_kind = domain::RecordKind::A,
         .source_kind = domain::IpSource::HTTP,
         .interface = "yaddnsc-bind0",
-        .param = SERVER_URL,
+        .param = std::string{SERVER_URL},
     };
 
     const auto result = coro::run(adapter.resolve(query));

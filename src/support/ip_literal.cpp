@@ -272,8 +272,12 @@ std::string format_ipv6(const std::span<const std::uint8_t, 16> bytes) {
         if (best_len < 2 || best_start + best_len < hex_groups) {
             out.push_back(':');
         }
-        const std::array<std::uint8_t, 4> tail{bytes[12], bytes[13], bytes[14], bytes[15]};
-        out.append(format_ipv4(tail));
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (i > 0) {
+                out.push_back('.');
+            }
+            append_decimal_u8(out, bytes[12 + i]);
+        }
     }
 
     return out;

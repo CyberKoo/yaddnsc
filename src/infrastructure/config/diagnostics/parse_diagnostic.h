@@ -27,7 +27,7 @@ namespace config::diagnostic {
 /// @return              Message body, for example
 ///   `config file "a.json" (line 4, column 5): unknown key "driver_dire" in
 ///    "drivers" — did you mean "driver_dir"?`
-[[nodiscard]] std::string describe_parse_error(const std::string& config_path, std::string_view buffer,
+[[nodiscard]] std::string describe_parse_error(std::string_view config_path, std::string_view buffer,
                                                std::size_t error_offset, const ParseFailure& failure);
 
 }  // namespace config::diagnostic

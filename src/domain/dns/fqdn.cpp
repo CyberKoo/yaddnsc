@@ -9,7 +9,12 @@ std::string make_fqdn(std::string_view domain, std::string_view subdomain) {
     if (subdomain.empty() || subdomain == "@") {
         return std::string(domain);
     }
-    return std::string(subdomain) + "." + std::string(domain);
+    std::string fqdn;
+    fqdn.reserve(subdomain.size() + 1 + domain.size());
+    fqdn.append(subdomain);
+    fqdn.push_back('.');
+    fqdn.append(domain);
+    return fqdn;
 }
 
 }  // namespace domain

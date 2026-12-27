@@ -45,6 +45,9 @@ class DriverCatalogPort {
 public:
     virtual ~DriverCatalogPort() = default;
 
+    DriverCatalogPort(const DriverCatalogPort&) = delete;
+    DriverCatalogPort& operator=(const DriverCatalogPort&) = delete;
+
     /// Names of all currently loaded drivers (owned copies).
     [[nodiscard]] virtual std::vector<std::string> loaded_drivers() const = 0;
 
@@ -52,6 +55,11 @@ public:
     /// Failure: DriverError::NOT_FOUND when the driver is not loaded.
     [[nodiscard]] virtual std::expected<DriverDescription, domain::DriverError> describe(
         std::string_view name) const = 0;
+
+protected:
+    DriverCatalogPort() = default;
+    DriverCatalogPort(DriverCatalogPort&&) noexcept = default;
+    DriverCatalogPort& operator=(DriverCatalogPort&&) noexcept = default;
 };
 
 }  // namespace app

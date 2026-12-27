@@ -8,7 +8,7 @@
 
 namespace domain {
 
-DriverCapabilities::DriverCapabilities(std::vector<RecordKind> supported_records)
+DriverCapabilities::DriverCapabilities(std::vector<RecordKind> supported_records) noexcept
     : supported_records_(std::move(supported_records)) {}
 
 bool DriverCapabilities::supports(RecordKind kind) const {

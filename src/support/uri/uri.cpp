@@ -473,11 +473,16 @@ std::string_view Uri::get_query_string() const noexcept {
 
 std::string Uri::target() const {
     const auto path = get_path();
-    std::string out(path.empty() ? std::string_view{"/"} : path);
-    if (has_query()) {
-        out.push_back('?');
-        out.append(get_query_string());
+    const std::string_view base = path.empty() ? std::string_view{"/"} : path;
+    if (!has_query()) {
+        return std::string{base};
     }
+    const auto query = get_query_string();
+    std::string out;
+    out.reserve(base.size() + 1 + query.size());
+    out.append(base);
+    out.push_back('?');
+    out.append(query);
     return out;
 }
 
@@ -489,16 +494,33 @@ std::string Uri::get_origin() const {
     auto const schema_view = view(schema_);
     auto const host_view = get_host_literal();
 
-    if (schema_view.empty()) {
-        if (port_.has_value() && *port_ != 0) {
-            return std::string(host_view) + ':' + std::to_string(*port_);
+    const bool include_port =
+        port_.has_value() &&
+        (schema_view.empty() ? *port_ != 0 : !is_default_port(schema_view, static_cast<int>(*port_)));
+
+    std::array<char, 8> port_buf{};
+    std::string_view port_view;
+    if (include_port) {
+        const auto [ptr, ec] = std::to_chars(port_buf.data(), port_buf.data() + port_buf.size(), *port_);
+        if (ec == std::errc{}) {
+            port_view = std::string_view{port_buf.data(), static_cast<std::size_t>(ptr - port_buf.data())};
         }
-        return std::string(host_view);
     }
-    if (!port_.has_value() || is_default_port(schema_view, static_cast<int>(*port_))) {
-        return std::string(schema_view) + "://" + std::string(host_view);
+
+    const std::size_t total = (schema_view.empty() ? 0 : schema_view.size() + 3) + host_view.size() +
+                              (port_view.empty() ? 0 : 1 + port_view.size());
+    std::string out;
+    out.reserve(total);
+    if (!schema_view.empty()) {
+        out.append(schema_view);
+        out.append("://");
     }
-    return std::string(schema_view) + "://" + std::string(host_view) + ':' + std::to_string(*port_);
+    out.append(host_view);
+    if (!port_view.empty()) {
+        out.push_back(':');
+        out.append(port_view);
+    }
+    return out;
 }
 
 std::vector<std::pair<std::string, std::string>> Uri::get_query_params(bool plus_to_space) const {
@@ -534,10 +556,11 @@ std::vector<std::pair<std::string, std::string>> Uri::get_query_params(bool plus
                 // '+' -> space must happen on the raw segment, before
                 // percent-decoding — otherwise "%2B" (an encoded literal
                 // '+') would be wrongly turned into a space.
-                std::string raw{s};
-                if (plus_to_space) {
-                    std::replace(raw.begin(), raw.end(), '+', ' ');
+                if (!plus_to_space || !s.contains('+')) {
+                    return yaddnsc::util::url_decode(s);
                 }
+                std::string raw{s};
+                std::ranges::replace(raw, '+', ' ');
                 return yaddnsc::util::url_decode(raw);
             };
 

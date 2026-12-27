@@ -10,9 +10,12 @@
 namespace app {
 
 std::vector<DriverListItem> list_drivers(const DriverCatalogPort& catalog) {
+    auto names = catalog.loaded_drivers();
     std::vector<DriverListItem> items;
-    for (const auto& name : catalog.loaded_drivers()) {
-        items.push_back(DriverListItem{.name = name, .detail = catalog.describe(name)});
+    items.reserve(names.size());
+    for (auto& name : names) {
+        auto detail = catalog.describe(name);
+        items.push_back(DriverListItem{.name = std::move(name), .detail = std::move(detail)});
     }
     return items;
 }

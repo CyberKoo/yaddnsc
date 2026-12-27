@@ -41,14 +41,14 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
     // holding it to the cycle budget — the coroutine HTTP layer has no I/O
     // timeout, so the bound is composed here like the DNS read below.
 
-    const IpSourceQuery query{
+    IpSourceQuery query{
         .record_kind = subdomain.type,
         .source_kind = subdomain.ip_source,
         .interface = subdomain.interface,
         .param = subdomain.ip_source_param,
     };
-    const auto source_result =
-        co_await coro::with_timeout(services.policy.ip_source_budget, services.ip_source.resolve(query));
+    auto source_result =
+        co_await coro::with_timeout(services.policy.ip_source_budget, services.ip_source.resolve(std::move(query)));
     if (source_result.timed_out) {
         // Our own budget fired: a transient source
         // failure, not an abort — skip this cycle.
@@ -61,12 +61,12 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                                                       fmt::format("IP source timed out after {}s", seconds)});
     }
 
-    const auto& candidates = *source_result;
+    auto& candidates = *source_result;
     if (!candidates) {
         YLOG_WARN(services.logger, "Failed to resolve the local IP address for \"{}\" ({}); skipping update: {}",
                   task.fqdn, rd_type, candidates.error().message);
         co_return std::unexpected(
-            domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, candidates.error().message});
+            domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, std::move(candidates.error().message)});
     }
 
     const auto local_ip = domain::select_address(*candidates, subdomain.type, subdomain.address_policy);
@@ -86,8 +86,8 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         // surfaces in seconds instead of holding the whole cycle to
         // cycle budget. Timeout is a scope property composed here, not an
         // I/O parameter — the new exchange layer has none.
-        const auto read = co_await coro::with_timeout(services.policy.dns_read_budget,
-                                                      services.resolver.resolve(task.fqdn, subdomain.type));
+        auto read = co_await coro::with_timeout(services.policy.dns_read_budget,
+                                                services.resolver.resolve(task.fqdn, subdomain.type));
 
         if (read.timed_out) {
             // Our own budget fired: a transient read failure, not an abort —
@@ -96,7 +96,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                       task.fqdn, rd_type,
                       std::chrono::duration_cast<std::chrono::seconds>(services.policy.dns_read_budget).count());
         } else {
-            const auto& resolved = *read;
+            auto& resolved = *read;
             if (!resolved) {
                 // Cannot verify the current record (transient failure, NXDOMAIN,
                 // NODATA, ...) — proceed with the update anyway: pushing an
@@ -104,7 +104,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                 YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) failed ({}), proceeding with update: {})",
                           task.fqdn, rd_type, domain::error_to_str(resolved.error().code), resolved.error().message);
             } else {
-                records = *resolved;
+                records = std::move(*resolved);
             }
         }
     }
@@ -139,7 +139,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
 
     // --- Step 4: delegate to the driver update port -----------------------
 
-    const domain::DriverUpdateCommand command{
+    domain::DriverUpdateCommand command{
         .driver_params = subdomain.driver_params,
         .ip_address = *local_ip,
         .record_kind = subdomain.type,
@@ -148,7 +148,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         .fqdn = task.fqdn,
     };
 
-    const auto result = co_await services.gateway.update(task.domain.driver, command);
+    auto result = co_await services.gateway.update(task.domain.driver, std::move(command));
     if (!result) {
         switch (result.error().code) {
             case domain::DriverError::Code::NOT_FOUND:
@@ -167,8 +167,9 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
                            result.error().message);
                 break;
         }
-        co_return std::unexpected(domain::UpdateError{domain::UpdateError::Code::DRIVER_FAILED, result.error().message,
-                                                      result.error().retry_after});
+        const auto retry_after = result.error().retry_after;
+        co_return std::unexpected(domain::UpdateError{domain::UpdateError::Code::DRIVER_FAILED,
+                                                      std::move(result.error().message), retry_after});
     }
 
     if (decision == domain::UpdateDecision::UPDATE_FORCED) {

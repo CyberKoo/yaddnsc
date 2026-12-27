@@ -24,7 +24,7 @@ public:
 
     explicit UniqueFd(int fd) noexcept : fd_(fd) {}
 
-    ~UniqueFd() { close(); }
+    ~UniqueFd() noexcept { close(); }
 
     UniqueFd(UniqueFd&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
 

@@ -32,9 +32,9 @@ public:
     [[nodiscard]] static std::optional<Inet4Address> parse(std::string_view addr) noexcept;
 
     /// Create from 4 raw bytes (network byte order).
-    [[nodiscard]] static Inet4Address from_bytes(const AddrType& bytes) noexcept;
+    [[nodiscard]] static Inet4Address from_bytes(AddrType bytes) noexcept;
 
-    [[nodiscard]] static Inet4Address from_array(const AddrType& addr) noexcept;
+    [[nodiscard]] static Inet4Address from_array(AddrType addr) noexcept;
 
     // ---- accessors ---------------------------------------------------------
 

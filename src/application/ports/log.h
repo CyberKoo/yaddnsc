@@ -20,12 +20,20 @@ class LoggerPort {
 public:
     virtual ~LoggerPort() = default;
 
+    LoggerPort(const LoggerPort&) = delete;
+    LoggerPort& operator=(const LoggerPort&) = delete;
+
     /// Whether `level` would be emitted — allows callers to skip unnecessary work.
     [[nodiscard]] virtual bool is_enabled(LogLevel level) const = 0;
 
     /// Emit one already-formatted record.
     /// @note Implementations must be thread-safe.
     virtual void log(LogLevel level, std::string_view message, const std::source_location& loc) const = 0;
+
+protected:
+    LoggerPort() = default;
+    LoggerPort(LoggerPort&&) noexcept = default;
+    LoggerPort& operator=(LoggerPort&&) noexcept = default;
 };
 
 }  // namespace app

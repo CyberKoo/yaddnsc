@@ -2,7 +2,7 @@
 #define YADDNSC_APPLICATION_PORTS_IP_SOURCE_H
 
 #include <expected>
-#include <string_view>
+#include <string>
 #include <vector>
 
 #include "coro/task.hpp"
@@ -18,21 +18,29 @@ namespace app {
 struct IpSourceQuery {
     domain::RecordKind record_kind{};
     domain::IpSource source_kind{domain::IpSource::INTERFACE};
-    std::string_view interface{};
-    std::string_view param{};
+    std::string interface{};
+    std::string param{};
 };
 
 /// Obtain local address candidates for a subdomain.
 ///
 /// Failure: IpSourceError values; cancellation propagates as `coro::Cancelled`.
-/// An empty candidate list is a success. The port and borrowed query backing
-/// storage must outlive the task. Thread safety: loop-thread only.
+/// An empty candidate list is a success. The port must outlive the task.
+/// Thread safety: loop-thread only.
 class IpSourcePort {
 public:
     virtual ~IpSourcePort() = default;
 
+    IpSourcePort(const IpSourcePort&) = delete;
+    IpSourcePort& operator=(const IpSourcePort&) = delete;
+
     [[nodiscard]] virtual coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>>
     resolve(IpSourceQuery query) = 0;
+
+protected:
+    IpSourcePort() = default;
+    IpSourcePort(IpSourcePort&&) noexcept = default;
+    IpSourcePort& operator=(IpSourcePort&&) noexcept = default;
 };
 
 }  // namespace app

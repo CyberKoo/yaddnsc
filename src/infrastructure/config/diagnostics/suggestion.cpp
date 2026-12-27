@@ -27,9 +27,9 @@ namespace {
 }
 }  // namespace
 
-std::string closest_key(const std::string& name, const std::vector<std::string>& candidates) {
+std::string closest_key(const std::string_view name, const std::span<const std::string> candidates) {
     const std::size_t limit = (std::max) (std::size_t{2}, name.size() / 3);
-    std::string best;
+    std::string_view best;
     std::size_t best_distance = limit + 1;
     bool tied{false};
     for (const auto& candidate : candidates) {
@@ -42,7 +42,7 @@ std::string closest_key(const std::string& name, const std::vector<std::string>&
             tied = true;
         }
     }
-    return (best_distance <= limit && !tied) ? best : std::string{};
+    return (best_distance <= limit && !tied) ? std::string{best} : std::string{};
 }
 
 }  // namespace config::diagnostic

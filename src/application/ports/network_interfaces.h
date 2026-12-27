@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "domain/network/inet_address.h"
@@ -31,16 +32,24 @@ class NetworkInterfacesPort {
 public:
     virtual ~NetworkInterfacesPort() = default;
 
+    NetworkInterfacesPort(const NetworkInterfacesPort&) = delete;
+    NetworkInterfacesPort& operator=(const NetworkInterfacesPort&) = delete;
+
     /// Names of all interfaces that carry at least one IPv4/IPv6 address.
     [[nodiscard]] virtual std::vector<std::string> names() const = 0;
 
     /// All addresses (v4 and v6) assigned to `name`; std::nullopt when the
     /// interface does not exist.
-    [[nodiscard]] virtual std::optional<std::vector<domain::InetAddress>> addresses(const std::string& name) const = 0;
+    [[nodiscard]] virtual std::optional<std::vector<domain::InetAddress>> addresses(std::string_view name) const = 0;
 
     /// Every interface with its addresses from a single enumeration pass —
     /// the consistent read for listings (a name cannot vanish mid-row).
     [[nodiscard]] virtual std::vector<InterfaceInfo> list() const = 0;
+
+protected:
+    NetworkInterfacesPort() = default;
+    NetworkInterfacesPort(NetworkInterfacesPort&&) noexcept = default;
+    NetworkInterfacesPort& operator=(NetworkInterfacesPort&&) noexcept = default;
 };
 
 }  // namespace app

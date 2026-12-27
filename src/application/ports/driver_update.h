@@ -20,9 +20,17 @@ class DriverUpdatePort {
 public:
     virtual ~DriverUpdatePort() = default;
 
+    DriverUpdatePort(const DriverUpdatePort&) = delete;
+    DriverUpdatePort& operator=(const DriverUpdatePort&) = delete;
+
     /// Publish one record through the named driver.
     [[nodiscard]] virtual coro::Task<std::expected<void, domain::DriverError>> update(
         std::string driver_name, domain::DriverUpdateCommand command) = 0;
+
+protected:
+    DriverUpdatePort() = default;
+    DriverUpdatePort(DriverUpdatePort&&) noexcept = default;
+    DriverUpdatePort& operator=(DriverUpdatePort&&) noexcept = default;
 };
 
 }  // namespace app

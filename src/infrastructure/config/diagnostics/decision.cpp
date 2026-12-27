@@ -48,10 +48,9 @@ void use_code_fallback(Diagnosis& diagnosis) {
     }
 }
 
-[[nodiscard]] bool use_expectation(Diagnosis& diagnosis, const Expectation& expectation) {
+[[nodiscard]] bool use_expectation(Diagnosis& diagnosis, Expectation expected) {
     const auto& site = diagnosis.site;
 
-    auto expected = expectation;
     if (diagnosis.failure.kind != ErrorKind::ENUM && site.kind == expected.type) {
         expected.values.clear();
     }
@@ -139,56 +138,61 @@ SchemaNeed schema_need(const ParseFailure& failure, const Site& site, InputFacts
     return schema_need(classify_route(failure, site, input));
 }
 
-Diagnosis decide_for_route(const ParseFailure& failure, const Site& site, const Route route,
-                           const SchemaFacts& schema) {
+Diagnosis decide_for_route(ParseFailure failure, Site site, const Route route, SchemaFacts schema) {
     Diagnosis diagnosis;
-    diagnosis.site = site;
-    diagnosis.path = site.path;
-    diagnosis.line = site.line;
-    diagnosis.column = site.column;
-    diagnosis.failure = failure;
+    diagnosis.site = std::move(site);
+    diagnosis.line = diagnosis.site.line;
+    diagnosis.column = diagnosis.site.column;
+    diagnosis.failure = std::move(failure);
     switch (route) {
         case Route::FILE:
+            diagnosis.path = diagnosis.site.path;
             diagnosis.show_position = false;
             break;
         case Route::EMPTY:
+            diagnosis.path = diagnosis.site.path;
             diagnosis.reason = Reason::EMPTY;
             break;
         case Route::END:
+            diagnosis.path = diagnosis.site.path;
             diagnosis.reason = Reason::END;
             break;
         case Route::MISSING_VALUE:
             diagnosis.reason = Reason::MISSING_VALUE;
             diagnosis.framing = Framing::INVALID_JSON;
-            diagnosis.path = site.missing_value.path;
-            diagnosis.line = site.missing_value.line;
-            diagnosis.column = site.missing_value.column;
+            diagnosis.path = diagnosis.site.missing_value.path;
+            diagnosis.line = diagnosis.site.missing_value.line;
+            diagnosis.column = diagnosis.site.missing_value.column;
             diagnosis.append_location = !diagnosis.path.empty();
             break;
         case Route::UNEXPECTED_TOKEN:
+            diagnosis.path = diagnosis.site.path;
             diagnosis.reason = Reason::UNEXPECTED_TOKEN;
             diagnosis.framing = Framing::INVALID_JSON;
             diagnosis.append_location = !diagnosis.path.empty();
             break;
         case Route::CONTAINER_BOUNDARY:
-            diagnosis.reason = site.after_value.kind == JsonKind::ARRAY ? Reason::ARRAY_SEPARATOR_OR_CLOSE
-                                                                        : Reason::OBJECT_SEPARATOR_OR_CLOSE;
+            diagnosis.reason = diagnosis.site.after_value.kind == JsonKind::ARRAY ? Reason::ARRAY_SEPARATOR_OR_CLOSE
+                                                                                  : Reason::OBJECT_SEPARATOR_OR_CLOSE;
             diagnosis.framing = Framing::INVALID_JSON;
-            diagnosis.path = site.after_value.path;
-            diagnosis.line = site.after_value.line;
-            diagnosis.column = site.after_value.column;
+            diagnosis.path = diagnosis.site.after_value.path;
+            diagnosis.line = diagnosis.site.after_value.line;
+            diagnosis.column = diagnosis.site.after_value.column;
             diagnosis.append_location = !diagnosis.path.empty();
             break;
         case Route::FALLBACK:
+            diagnosis.path = diagnosis.site.path;
             use_code_fallback(diagnosis);
             break;
         case Route::MEMBER_NAMES:
+            diagnosis.path = diagnosis.site.path;
             diagnosis.reason = Reason::UNKNOWN_KEY;
-            diagnosis.candidates = schema.member_names;
-            diagnosis.suggestion = closest_key(site.key, schema.member_names);
+            diagnosis.candidates = std::move(schema.member_names);
+            diagnosis.suggestion = closest_key(diagnosis.site.key, diagnosis.candidates);
             break;
         case Route::EXPECTATION:
-            if (!use_expectation(diagnosis, schema.expected)) {
+            diagnosis.path = diagnosis.site.path;
+            if (!use_expectation(diagnosis, std::move(schema.expected))) {
                 use_code_fallback(diagnosis);
             }
             break;
@@ -196,8 +200,9 @@ Diagnosis decide_for_route(const ParseFailure& failure, const Site& site, const 
     return diagnosis;
 }
 
-Diagnosis decide(const ParseFailure& failure, const Site& site, InputFacts input, const SchemaFacts& schema) {
-    return decide_for_route(failure, site, classify_route(failure, site, input), schema);
+Diagnosis decide(ParseFailure failure, Site site, InputFacts input, SchemaFacts schema) {
+    const auto route = classify_route(failure, site, input);
+    return decide_for_route(std::move(failure), std::move(site), route, std::move(schema));
 }
 
 }  // namespace config::diagnostic

@@ -31,20 +31,20 @@ std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_runt
     const std::string& config_path) {
     auto config = config::load_and_validate_runtime_config(config_path);
     if (!config.has_value()) {
-        return std::unexpected(std::move(config.error()));
+        return config;
     }
     fill_bootstrap_servers(config->resolver);
-    return std::move(*config);
+    return config;
 }
 
 std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_resolver_config(
     const std::string& config_path) {
     auto resolver = config::load_and_validate_resolver_settings(config_path);
     if (!resolver.has_value()) {
-        return std::unexpected(std::move(resolver.error()));
+        return resolver;
     }
     fill_bootstrap_servers(*resolver);
-    return std::move(*resolver);
+    return resolver;
 }
 
 std::vector<std::string> collect_config_error_messages(std::span<const domain::ConfigError> errors) {
@@ -57,7 +57,15 @@ std::vector<std::string> collect_config_error_messages(std::span<const domain::C
 }
 
 std::string format_config_errors(std::span<const domain::ConfigError> errors) {
+    if (errors.empty()) {
+        return {};
+    }
+    std::size_t total = errors.size() - 1;
+    for (const auto& error : errors) {
+        total += error.message.size();
+    }
     std::string joined;
+    joined.reserve(total);
     for (const auto& error : errors) {
         if (!joined.empty()) {
             joined += '\n';

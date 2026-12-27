@@ -75,7 +75,7 @@ bool UpdateSchedule::should_force(const TimePoint cycle_start) const noexcept {
     return (cycle_start - last_force_) >= config_.force_interval;
 }
 
-UpdateSchedule::Step UpdateSchedule::advance(const CycleResult& result, const TimePoint cycle_start,
+UpdateSchedule::Step UpdateSchedule::advance(const CycleResult result, const TimePoint cycle_start,
                                              const TimePoint now) noexcept {
     std::chrono::seconds delay = config_.update_interval;
     bool anchored_at_failure = false;

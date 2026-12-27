@@ -69,7 +69,7 @@ struct Schema {
         return nullptr;
     }
     const auto& object = node.get_object();
-    const auto entry = object.find(std::string(name));
+    const auto entry = object.find(name);
     return entry == object.end() ? nullptr : &entry->second;
 }
 
@@ -96,7 +96,7 @@ struct Schema {
 }
 
 /// Collect the "type" fields of @p node and of its anyOf/oneOf branches.
-void collect_types(const glz::generic& root, const glz::generic& node, std::vector<std::string>& out) {
+void collect_types(const glz::generic& root, const glz::generic& node, std::vector<std::string_view>& out) {
     const auto* resolved = deref(root, node);
     if (!resolved->is_object()) {
         return;
@@ -146,11 +146,11 @@ void collect_values(const glz::generic& root, const glz::generic& node, std::vec
 /// Summarise what @p node accepts.
 [[nodiscard]] Expectation expectation_of(const glz::generic& root, const glz::generic& node) {
     Expectation out;
-    std::vector<std::string> types;
+    std::vector<std::string_view> types;
     collect_types(root, node, types);
 
-    std::vector<std::string> concrete;
-    for (auto& type : types) {
+    std::vector<std::string_view> concrete;
+    for (const std::string_view type : types) {
         if (type == "null") {
             out.nullable = true;
         } else if (std::ranges::find(concrete, type) == concrete.end()) {
@@ -165,9 +165,10 @@ void collect_values(const glz::generic& root, const glz::generic& node, std::vec
     collect_values(root, node, out.values);
     // Keep the declared order; drop the repeats an aliasing enum produces.
     std::vector<std::string> unique;
+    unique.reserve(out.values.size());
     for (auto& value : out.values) {
         if (std::ranges::find(unique, value) == unique.end()) {
-            unique.push_back(value);
+            unique.push_back(std::move(value));
         }
     }
     out.values = std::move(unique);
@@ -206,7 +207,9 @@ void collect_values(const glz::generic& root, const glz::generic& node, std::vec
     if (properties == nullptr || !properties->is_object()) {
         return names;
     }
-    for (const auto& [name, schema_node] : properties->get_object()) {
+    const auto& props = properties->get_object();
+    names.reserve(props.size());
+    for (const auto& [name, schema_node] : props) {
         static_cast<void>(schema_node);
         names.push_back(name);
     }

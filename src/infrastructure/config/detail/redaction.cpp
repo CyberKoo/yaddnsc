@@ -21,13 +21,17 @@
 namespace {
 using support::redact_uri_credentials;
 
+[[nodiscard]] bool icontains(const std::string_view haystack, const std::string_view lower_needle) noexcept {
+    const auto match = std::ranges::search(haystack, lower_needle, [](const char a, const char b) {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(a))) == b;
+    });
+    return !match.empty();
+}
+
 /// Key-name matching is a substring rule on purpose: driver parameter names are
 /// provider-defined, so the set of secret-bearing keys is not enumerable here.
-[[nodiscard]] bool is_sensitive_key(std::string_view key) {
-    std::string lower(key.size(), '\0');
-    std::ranges::transform(key, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return lower.find("token") != std::string::npos || lower.find("password") != std::string::npos ||
-           lower.find("secret") != std::string::npos || lower.find("key") != std::string::npos;
+[[nodiscard]] bool is_sensitive_key(const std::string_view key) noexcept {
+    return icontains(key, "token") || icontains(key, "password") || icontains(key, "secret") || icontains(key, "key");
 }
 
 void redact_sensitive_fields(glz::generic& value) {

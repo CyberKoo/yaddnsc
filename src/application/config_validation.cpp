@@ -55,16 +55,17 @@ coro::Task<ConfigValidationOutcome> validate_driver_configs(DriverValidationPort
             if (!validated_pairs.emplace(domain_config.driver, subdomain.driver_params).second) {
                 continue;
             }
-            const auto fqdn = domain::make_fqdn(domain_config.name, subdomain.name);
             const auto checked = co_await coro::with_timeout(
                 budget, gateway.validate_config(domain_config.driver, subdomain.driver_params));
             if (checked.timed_out) {
+                const auto fqdn = domain::make_fqdn(domain_config.name, subdomain.name);
                 outcome.rejection =
                     fmt::format("Driver '{}' did not finish validating the configuration for {} within {}s",
                                 domain_config.driver, fqdn, budget_seconds);
                 co_return outcome;
             }
             if (!*checked) {
+                const auto fqdn = domain::make_fqdn(domain_config.name, subdomain.name);
                 outcome.rejection = fmt::format("Driver '{}' rejected configuration for {}: {}", domain_config.driver,
                                                 fqdn, checked->error().message);
                 co_return outcome;

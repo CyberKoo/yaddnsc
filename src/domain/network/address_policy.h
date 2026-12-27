@@ -47,15 +47,15 @@ struct AddressPolicy {
 ///    privacy addresses while preserving source order within each tier;
 ///  - otherwise, the first surviving candidate wins.
 [[nodiscard]] std::optional<InetAddress> select_address(std::span<const AddressCandidate> candidates,
-                                                        RecordKind record_type, const AddressPolicy& policy) noexcept;
+                                                        RecordKind record_type, AddressPolicy policy) noexcept;
 
 /// Convenience overload for candidates without kernel address flags.
 [[nodiscard]] std::optional<InetAddress> select_address(std::span<const InetAddress> candidates, RecordKind record_type,
-                                                        const AddressPolicy& policy) noexcept;
+                                                        AddressPolicy policy) noexcept;
 
 /// Initializer-list convenience overload for inline candidate sets.
 [[nodiscard]] std::optional<InetAddress> select_address(std::initializer_list<InetAddress> candidates,
-                                                        RecordKind record_type, const AddressPolicy& policy) noexcept;
+                                                        RecordKind record_type, AddressPolicy policy) noexcept;
 
 }  // namespace domain
 

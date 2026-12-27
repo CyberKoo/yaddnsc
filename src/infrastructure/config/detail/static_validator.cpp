@@ -31,7 +31,7 @@ void push_error(std::vector<domain::ConfigError>& errors, Code code, std::string
 
 /// Static IP source checks for a subdomain. Messages are a compatibility
 /// contract; keep them verbatim.
-void validate_ip_source(std::vector<domain::ConfigError>& errors, const std::string& domain_name,
+void validate_ip_source(std::vector<domain::ConfigError>& errors, const std::string_view domain_name,
                         const SubdomainConfig& subdomain) {
     const auto fqdn = domain::make_fqdn(domain_name, subdomain.name);
     // An absent ip_source key normalises to INTERFACE; validate the
@@ -174,7 +174,9 @@ auto validate_static(const AppConfig& raw) -> std::vector<domain::ConfigError> {
         }
     }
 
-    for (auto& error : validate_resolver(raw)) {
+    auto resolver_errors = validate_resolver(raw);
+    errors.reserve(errors.size() + resolver_errors.size());
+    for (auto& error : resolver_errors) {
         errors.push_back(std::move(error));
     }
     return errors;

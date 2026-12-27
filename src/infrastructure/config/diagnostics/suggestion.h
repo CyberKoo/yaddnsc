@@ -1,8 +1,9 @@
 #ifndef YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_SUGGESTION_H
 #define YADDNSC_INFRASTRUCTURE_CONFIG_DIAGNOSTICS_SUGGESTION_H
 
+#include <span>
 #include <string>
-#include <vector>
+#include <string_view>
 
 namespace config::diagnostic {
 
@@ -10,7 +11,7 @@ namespace config::diagnostic {
 ///
 /// Backs the "did you mean" clause of an unknown-key message: the caller pairs
 /// the returned spelling with the candidates it already lists.
-[[nodiscard]] std::string closest_key(const std::string& name, const std::vector<std::string>& candidates);
+[[nodiscard]] std::string closest_key(std::string_view name, std::span<const std::string> candidates);
 
 }  // namespace config::diagnostic
 

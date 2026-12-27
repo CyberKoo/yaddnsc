@@ -1,6 +1,7 @@
 #include "renderer.h"
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,7 +30,7 @@ namespace {
     return result;
 }
 
-[[nodiscard]] std::string quote_list(const std::vector<std::string>& values) {
+[[nodiscard]] std::string quote_list(const std::span<const std::string> values) {
     std::string out;
     for (const auto& value : values) {
         if (!out.empty()) {
@@ -40,7 +41,7 @@ namespace {
     return out;
 }
 
-[[nodiscard]] std::string prose_kind(JsonKind kind) {
+[[nodiscard]] std::string_view prose_kind(JsonKind kind) noexcept {
     if (kind == JsonKind::STRING) {
         return "a string";
     }
@@ -158,8 +159,9 @@ namespace {
             return reason;
         }
         case Reason::EXPECTED_TYPE: {
-            const auto wanted = diagnosis.expected.type == JsonKind::BOOLEAN ? "a boolean (true or false)"
-                                                                             : prose_kind(diagnosis.expected.type);
+            const std::string_view wanted = diagnosis.expected.type == JsonKind::BOOLEAN
+                                                ? std::string_view{"a boolean (true or false)"}
+                                                : prose_kind(diagnosis.expected.type);
             return fmt::format("{} expects {}, got {}", location_label(diagnosis.path), wanted, prose_kind(site.kind));
         }
         case Reason::EXPECTED_CONSTANT: {
@@ -184,24 +186,25 @@ namespace {
 
 std::string render(std::string_view config_path, const Diagnosis& diagnosis) {
     auto reason = render_reason(diagnosis);
+    std::string_view prefix;
     switch (diagnosis.framing) {
         case Framing::NONE:
             break;
         case Framing::INVALID_JSON:
-            reason.insert(0, "invalid JSON — ");
+            prefix = "invalid JSON — ";
             break;
         case Framing::READ_FAILURE:
-            reason.insert(0, "could not read configuration — ");
+            prefix = "could not read configuration — ";
             break;
     }
     if (diagnosis.append_location) {
         reason += fmt::format(" at {}", location_label(diagnosis.path));
     }
     if (!diagnosis.show_position) {
-        return fmt::format("config file \"{}\": {}", config_path, reason);
+        return fmt::format("config file \"{}\": {}{}", config_path, prefix, reason);
     }
-    return fmt::format("config file \"{}\" (line {}, column {}): {}", config_path, diagnosis.line, diagnosis.column,
-                       reason);
+    return fmt::format("config file \"{}\" (line {}, column {}): {}{}", config_path, diagnosis.line, diagnosis.column,
+                       prefix, reason);
 }
 
 }  // namespace config::diagnostic
