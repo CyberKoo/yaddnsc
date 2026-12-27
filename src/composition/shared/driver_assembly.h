@@ -23,10 +23,6 @@ struct CatalogLoadError {
 [[nodiscard]] std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(
     const domain::DriverSettings& settings);
 
-/// Load driver settings from `config_path` and populate a DriverCatalog.
-[[nodiscard]] std::expected<plugin::DriverCatalog, CatalogLoadError> load_driver_catalog(
-    const std::string& config_path);
-
 /// Shared driver-gateway options for daemon and `config test` sessions.
 [[nodiscard]] plugin::DriverGateway::Options make_gateway_options(const http::Options& options);
 

@@ -1,23 +1,15 @@
 #ifndef YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_NORMALIZER_H
 #define YADDNSC_INFRASTRUCTURE_CONFIG_DETAIL_NORMALIZER_H
 
-#include <string>
 #include <string_view>
-#include <vector>
 
 #include "domain/config/runtime_config.h"
+#include "infrastructure/config/loader.h"
 
 namespace config {
 struct AppConfig;
 struct DriverConfig;
 struct ResolverConfig;
-
-/// Result of pure configuration normalization: normalized runtime configuration
-/// plus any non-fatal deprecation/defaulting warnings for the caller to log.
-struct NormalizedConfig {
-    domain::RuntimeConfig config{};
-    std::vector<std::string> warnings{};
-};
 
 /// Normalize only the driver or resolver slices for diagnostic commands.
 [[nodiscard]] auto normalize_driver_settings(const DriverConfig& raw) -> domain::DriverSettings;

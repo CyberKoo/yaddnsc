@@ -1,16 +1,35 @@
 #include "commands.h"
 
+#include <expected>
+#include <string>
+#include <utility>
+
 #include "application/diagnostics.h"
 #include "application/requests.h"
 #include "cli/presenter.h"
 #include "composition/shared/driver_assembly.h"
+#include "domain/error/error.h"
+#include "infrastructure/config/loader.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/plugin/driver_catalog.h"
 
 namespace composition::detail {
+namespace {
+
+[[nodiscard]] std::expected<plugin::DriverCatalog, CatalogLoadError> load_driver_catalog(
+    const std::string& config_path) {
+    return config::load_file(config_path)
+        .transform_error([](domain::ConfigError error) {
+            return CatalogLoadError{CatalogLoadError::Kind::CONFIG, std::move(error.message)};
+        })
+        .and_then(
+            [](const config::Document& document) { return load_catalog(config::extract_driver_settings(document)); });
+}
+
+}  // namespace
 
 int run_driver_list(const app::DriverListRequest& request) {
-    auto catalog = detail::load_driver_catalog(request.config_path);
+    auto catalog = load_driver_catalog(request.config_path);
     if (!catalog.has_value()) {
         return cli::present_error(catalog.error().message);
     }
@@ -18,7 +37,7 @@ int run_driver_list(const app::DriverListRequest& request) {
 }
 
 int run_driver_info(const app::DriverInfoRequest& request) {
-    auto catalog = detail::load_driver_catalog(request.config_path);
+    auto catalog = load_driver_catalog(request.config_path);
     if (!catalog.has_value()) {
         return cli::present_error(catalog.error().message);
     }

@@ -5,11 +5,11 @@
 #include "loader.h"
 
 #include <expected>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <spdlog/spdlog.h>
 
 #include "infrastructure/config/detail/config.h"
 #include "infrastructure/config/detail/normalizer.h"
@@ -18,64 +18,65 @@
 
 namespace config {
 
-std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> validate_and_normalize(const AppConfig& raw) {
-    if (auto errors = validate_static(raw); !errors.empty()) {
+Document::Document(std::unique_ptr<AppConfig> raw) noexcept : raw_(std::move(raw)) {}
+
+Document::Document(Document&&) noexcept = default;
+Document& Document::operator=(Document&&) noexcept = default;
+Document::~Document() noexcept = default;
+
+Document Document::from_raw(AppConfig raw) {
+    return Document{std::make_unique<AppConfig>(std::move(raw))};
+}
+
+const AppConfig& Document::raw() const {
+    if (raw_ == nullptr) {
+        throw std::logic_error("config::Document accessed after move");
+    }
+    return *raw_;
+}
+
+std::expected<Document, domain::ConfigError> load_file(const std::string& config_path) {
+    return load_config(config_path).transform([](AppConfig raw) { return Document::from_raw(std::move(raw)); });
+}
+
+std::expected<ValidatedRuntimeDocument, std::vector<domain::ConfigError>> validate_runtime(Document document) {
+    if (auto errors = validate_static(document.raw()); !errors.empty()) {
         return std::unexpected(std::move(errors));
     }
-    auto normalized = normalize_with_warnings(raw);
-    for (const auto& warning : normalized.warnings) {
-        SPDLOG_WARN("{}", warning);
-    }
-    return std::move(normalized.config);
+    return ValidatedRuntimeDocument{std::move(document)};
 }
 
-std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_and_validate_runtime_config(
-    const std::string& config_path) {
-    auto raw = load_config(config_path);
-    if (!raw) {
-        return std::unexpected(std::vector<domain::ConfigError>{std::move(raw.error())});
-    }
-    return validate_and_normalize(*raw);
-}
-
-std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_and_validate_resolver_settings(
-    const std::string& config_path) {
-    auto raw = load_config(config_path);
-    if (!raw) {
-        return std::unexpected(std::vector<domain::ConfigError>{std::move(raw.error())});
-    }
-    if (auto errors = validate_resolver(*raw); !errors.empty()) {
+std::expected<ValidatedResolverDocument, std::vector<domain::ConfigError>> validate_resolver(Document document) {
+    if (auto errors = validate_resolver(document.raw()); !errors.empty()) {
         return std::unexpected(std::move(errors));
     }
-    return normalize_resolver_settings(raw->resolver, raw->bootstrap_dns);
+    return ValidatedResolverDocument{std::move(document)};
 }
 
-std::expected<domain::DriverSettings, domain::ConfigError> load_driver_settings(const std::string& config_path) {
-    auto raw = load_config(config_path);
-    if (!raw) {
-        return std::unexpected(std::move(raw.error()));
-    }
-    return normalize_driver_settings(raw->drivers);
+NormalizedConfig normalize_runtime(const ValidatedRuntimeDocument& document) {
+    return normalize_with_warnings(document.raw());
 }
 
-std::expected<std::string, domain::ConfigError> load_redacted_json(const std::string& config_path) {
-    auto raw = load_config(config_path);
-    if (!raw) {
-        return std::unexpected(std::move(raw.error()));
-    }
-    return redacted_json(std::move(*raw));
+domain::ResolverSettings normalize_resolver(const ValidatedResolverDocument& document) {
+    const auto& raw = document.raw();
+    return normalize_resolver_settings(raw.resolver, raw.bootstrap_dns);
 }
 
-std::expected<RawResolverView, domain::ConfigError> load_raw_resolver_view(const std::string& config_path) {
-    auto raw = load_config(config_path);
-    if (!raw) {
-        return std::unexpected(std::move(raw.error()));
-    }
+domain::DriverSettings extract_driver_settings(const Document& document) {
+    return normalize_driver_settings(document.raw().drivers);
+}
+
+RawResolverView extract_raw_resolver(const Document& document) {
+    const auto& resolver = document.raw().resolver;
     return RawResolverView{
-        .use_custom_servers = raw->resolver.use_custom_servers,
-        .servers = std::move(raw->resolver.servers),
-        .strategy = raw->resolver.strategy,
+        .use_custom_servers = resolver.use_custom_servers,
+        .servers = resolver.servers,
+        .strategy = resolver.strategy,
     };
+}
+
+std::expected<std::string, domain::ConfigError> redact_json(const Document& document) {
+    return redacted_json(AppConfig{document.raw()});
 }
 
 }  // namespace config

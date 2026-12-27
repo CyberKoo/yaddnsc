@@ -6,7 +6,9 @@
 #define YADDNSC_INFRASTRUCTURE_CONFIG_LOADER_H
 
 #include <expected>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "domain/config/dns_config.h"
@@ -23,29 +25,120 @@ struct RawResolverView {
     domain::ResolverStrategy strategy{domain::ResolverStrategy::CONCURRENT};
 };
 
-/// Orchestrate static validation + normalization on an already-loaded raw
-/// config without coupling StaticValidator to Normalizer.
-[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> validate_and_normalize(
-    const AppConfig& raw);
+/// Result of pure configuration normalization: normalized runtime configuration
+/// plus any non-fatal deprecation/defaulting warnings for the caller to log.
+struct NormalizedConfig {
+    domain::RuntimeConfig config{};
+    std::vector<std::string> warnings{};
+};
 
-/// Load, statically validate, and normalize a full runtime configuration.
-[[nodiscard]] std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_and_validate_runtime_config(
-    const std::string& config_path);
+class ValidatedRuntimeDocument;
+class ValidatedResolverDocument;
 
-/// Load, statically validate, and normalize only the resolver/bootstrap slice.
-[[nodiscard]] std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>>
-load_and_validate_resolver_settings(const std::string& config_path);
+/// Opaque, Glaze-free handle to a parsed configuration document.
+/// Separates file I/O and JSON parsing from validation, normalization,
+/// slice extraction, and credential redaction.
+class Document {
+public:
+    Document(Document&&) noexcept;
+    Document& operator=(Document&&) noexcept;
+    Document(const Document&) = delete;
+    Document& operator=(const Document&) = delete;
+    ~Document() noexcept;
 
-/// Load and normalize only the driver-loading slice (for `driver list/info`).
-[[nodiscard]] std::expected<domain::DriverSettings, domain::ConfigError> load_driver_settings(
-    const std::string& config_path);
+    /// Wrap an already-constructed raw AppConfig (primarily for unit tests).
+    [[nodiscard]] static Document from_raw(AppConfig raw);
 
-/// Load a config file and serialize its credential-redacted JSON form.
-[[nodiscard]] std::expected<std::string, domain::ConfigError> load_redacted_json(const std::string& config_path);
+private:
+    explicit Document(std::unique_ptr<AppConfig> raw) noexcept;
 
-/// Load the unvalidated raw resolver section for `dns resolver` inspection.
-[[nodiscard]] std::expected<RawResolverView, domain::ConfigError> load_raw_resolver_view(
-    const std::string& config_path);
+    [[nodiscard]] const AppConfig& raw() const;
+
+    std::unique_ptr<AppConfig> raw_;
+
+    friend class ValidatedRuntimeDocument;
+    friend class ValidatedResolverDocument;
+    friend std::expected<Document, domain::ConfigError> load_file(const std::string& config_path);
+    friend std::expected<ValidatedRuntimeDocument, std::vector<domain::ConfigError>> validate_runtime(
+        Document document);
+    friend std::expected<ValidatedResolverDocument, std::vector<domain::ConfigError>> validate_resolver(
+        Document document);
+    friend domain::DriverSettings extract_driver_settings(const Document& document);
+    friend RawResolverView extract_raw_resolver(const Document& document);
+    friend std::expected<std::string, domain::ConfigError> redact_json(const Document& document);
+};
+
+/// Type-level witness proving a Document passed full static runtime validation.
+/// Constructible only via `validate_runtime()`.
+class ValidatedRuntimeDocument {
+public:
+    ValidatedRuntimeDocument(ValidatedRuntimeDocument&&) noexcept = default;
+    ValidatedRuntimeDocument& operator=(ValidatedRuntimeDocument&&) noexcept = default;
+    ValidatedRuntimeDocument(const ValidatedRuntimeDocument&) = delete;
+    ValidatedRuntimeDocument& operator=(const ValidatedRuntimeDocument&) = delete;
+    ~ValidatedRuntimeDocument() noexcept = default;
+
+private:
+    explicit ValidatedRuntimeDocument(Document document) noexcept : document_(std::move(document)) {}
+
+    [[nodiscard]] const AppConfig& raw() const { return document_.raw(); }
+
+    Document document_;
+
+    friend std::expected<ValidatedRuntimeDocument, std::vector<domain::ConfigError>> validate_runtime(
+        Document document);
+    friend NormalizedConfig normalize_runtime(const ValidatedRuntimeDocument& document);
+};
+
+/// Type-level witness proving a Document passed resolver/bootstrap validation.
+/// Constructible only via `validate_resolver()`.
+class ValidatedResolverDocument {
+public:
+    ValidatedResolverDocument(ValidatedResolverDocument&&) noexcept = default;
+    ValidatedResolverDocument& operator=(ValidatedResolverDocument&&) noexcept = default;
+    ValidatedResolverDocument(const ValidatedResolverDocument&) = delete;
+    ValidatedResolverDocument& operator=(const ValidatedResolverDocument&) = delete;
+    ~ValidatedResolverDocument() noexcept = default;
+
+private:
+    explicit ValidatedResolverDocument(Document document) noexcept : document_(std::move(document)) {}
+
+    [[nodiscard]] const AppConfig& raw() const { return document_.raw(); }
+
+    Document document_;
+
+    friend std::expected<ValidatedResolverDocument, std::vector<domain::ConfigError>> validate_resolver(
+        Document document);
+    friend domain::ResolverSettings normalize_resolver(const ValidatedResolverDocument& document);
+};
+
+/// Read and parse a JSON configuration file into an opaque Document (I/O + parse only).
+[[nodiscard]] std::expected<Document, domain::ConfigError> load_file(const std::string& config_path);
+
+/// Run full static validation against a parsed configuration document.
+/// On success, promotes the Document into a ValidatedRuntimeDocument.
+[[nodiscard]] std::expected<ValidatedRuntimeDocument, std::vector<domain::ConfigError>> validate_runtime(
+    Document document);
+
+/// Run resolver and bootstrap static validation against a parsed configuration document.
+/// On success, promotes the Document into a ValidatedResolverDocument.
+[[nodiscard]] std::expected<ValidatedResolverDocument, std::vector<domain::ConfigError>> validate_resolver(
+    Document document);
+
+/// Purely normalize a validated runtime document into a RuntimeConfig and any warnings.
+[[nodiscard]] NormalizedConfig normalize_runtime(const ValidatedRuntimeDocument& document);
+
+/// Purely normalize only the resolver and bootstrap DNS settings from a validated document.
+[[nodiscard]] domain::ResolverSettings normalize_resolver(const ValidatedResolverDocument& document);
+
+/// Extract and normalize only the driver-loading settings from a parsed document.
+[[nodiscard]] domain::DriverSettings extract_driver_settings(const Document& document);
+
+/// Extract the unvalidated raw resolver section for diagnostic inspection.
+[[nodiscard]] RawResolverView extract_raw_resolver(const Document& document);
+
+/// Serialize a credential-redacted JSON representation of a parsed document.
+[[nodiscard]] std::expected<std::string, domain::ConfigError> redact_json(const Document& document);
 
 }  // namespace config
 

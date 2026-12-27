@@ -242,7 +242,7 @@ yaddnsc_production_module(yaddnsc_config_infrastructure)
 # façade; glaze::glaze and yaddnsc_uri stay PRIVATE to the config module.
 target_link_libraries(yaddnsc_config_infrastructure
     PUBLIC yaddnsc_domain
-    PRIVATE yaddnsc_dns_endpoint yaddnsc_uri glaze::glaze yaddnsc_fmt spdlog::spdlog
+    PRIVATE yaddnsc_dns_endpoint yaddnsc_uri glaze::glaze yaddnsc_fmt
 )
 
 # System IP-source helpers — live OS interface enumeration (pure domain + OS).
@@ -330,10 +330,12 @@ target_link_libraries(yaddnsc_cli_adapter
 
 # Shared composition recipes — no command-line or process-mode dependency.
 add_library(yaddnsc_composition_shared STATIC
+    src/composition/shared/config_error_format.cpp
     src/composition/shared/config_loading.cpp
     src/composition/shared/driver_assembly.cpp
     src/composition/shared/network_assembly.cpp
     src/composition/shared/process_logging.cpp
+    src/composition/shared/runtime_assembly.cpp
     src/composition/shared/traced_loop.cpp
 )
 yaddnsc_production_module(yaddnsc_composition_shared)

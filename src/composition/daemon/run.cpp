@@ -10,17 +10,15 @@
 
 #include <spdlog/spdlog.h>
 
-#include "application/environment_validator.h"
 #include "application/ports/stop_signal.h"
 #include "application/requests.h"
 #include "application/services.h"
 #include "application/tasks/main_loop.h"
-#include "composition/shared/config_loading.h"
-#include "composition/shared/driver_assembly.h"
 #include "composition/shared/gateway_host.hpp"
 #include "composition/shared/network_assembly.h"
 #include "composition/shared/policy.h"
 #include "composition/shared/process_logging.h"
+#include "composition/shared/runtime_assembly.h"
 #include "composition/shared/traced_loop.h"
 #include "coro/loop.h"
 #include "coro/stop_signals.h"
@@ -32,6 +30,7 @@
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
+#include "support/fmt.hpp"
 
 namespace composition::daemon::detail {
 
@@ -75,48 +74,38 @@ void checkpoint(const coro::StopSignals& signals) {
     }
 }
 
-[[nodiscard]] std::string format_catalog_error(const composition::detail::CatalogLoadError& error) {
-    if (error.kind == composition::detail::CatalogLoadError::Kind::PLUGIN) {
-        return "Failed to load driver plugin: " + error.message;
+[[nodiscard]] std::string format_runtime_assembly_error(const composition::detail::RuntimeAssemblyError& error) {
+    if (error.kind == composition::detail::RuntimeAssemblyError::Kind::PLUGIN) {
+        return error.messages.empty() ? std::string{"Failed to load driver plugin"}
+                                      : fmt::format("Failed to load driver plugin: {}", error.messages.front());
     }
-    return error.message;
+    return fmt::format("{}", fmt::join(error.messages, "\n"));
 }
 
 [[nodiscard]] std::expected<StartupAssets, std::string> assemble_assets(const app::DaemonRequest& request,
                                                                         const coro::StopSignals& signals) {
-    checkpoint(signals);
-    auto config = composition::detail::load_runtime_config(request.config_path);
-    if (!config.has_value()) {
-        return std::unexpected(composition::detail::format_config_errors(config.error()));
-    }
-
-    checkpoint(signals);
-    auto catalog = composition::detail::load_catalog(config->drivers);
-    if (!catalog.has_value()) {
-        return std::unexpected(format_catalog_error(catalog.error()));
-    }
-
-    checkpoint(signals);
     const ipsource::SystemNetworkInterfaces interfaces;
-    if (const auto env = app::validate_environment(*config, *catalog, interfaces); !env.has_value()) {
-        return std::unexpected(composition::detail::format_config_errors(env.error()));
+    auto runtime = composition::detail::assemble_verified_runtime(request.config_path, interfaces,
+                                                                  [&signals] { checkpoint(signals); });
+    if (!runtime.has_value()) {
+        return std::unexpected(format_runtime_assembly_error(runtime.error()));
     }
 
     checkpoint(signals);
     auto tls_context = composition::detail::make_default_tls_context();
 
     checkpoint(signals);
-    auto network = composition::detail::make_shared_network_resources(config->resolver, std::move(tls_context));
+    auto network = composition::detail::make_shared_network_resources(runtime->config.resolver, std::move(tls_context));
     auto http_options = composition::detail::make_coro_http_options(network);
-    auto dispatcher = composition::detail::make_dispatcher(config->resolver, network);
+    auto dispatcher = composition::detail::make_dispatcher(runtime->config.resolver, network);
     if (!dispatcher.has_value()) {
         return std::unexpected(std::move(dispatcher.error().message));
     }
 
     checkpoint(signals);
     return StartupAssets{
-        .config = std::move(*config),
-        .catalog = std::move(*catalog),
+        .config = std::move(runtime->config),
+        .catalog = std::move(runtime->catalog),
         .http_options = std::move(http_options),
         .dispatcher = std::move(*dispatcher),
     };

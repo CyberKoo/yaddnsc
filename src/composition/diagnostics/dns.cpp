@@ -9,6 +9,7 @@
 #include "application/diagnostics.h"
 #include "application/requests.h"
 #include "cli/presenter.h"
+#include "composition/shared/config_error_format.h"
 #include "composition/shared/config_loading.h"
 #include "composition/shared/network_assembly.h"
 #include "composition/shared/policy.h"
@@ -79,7 +80,9 @@ int run_dns_resolve(const app::DnsResolveRequest& request, const detail::Process
 
 int run_dns_resolver(const app::DnsResolverRequest& request) {
     // Intentionally show the raw DTO: inspection must work even when runtime validation fails.
-    auto resolver = config::load_raw_resolver_view(request.config_path);
+    auto resolver = config::load_file(request.config_path).transform([](const config::Document& document) {
+        return config::extract_raw_resolver(document);
+    });
     if (!resolver.has_value()) {
         return cli::present_error(resolver.error().message);
     }

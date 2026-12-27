@@ -2,13 +2,11 @@
 
 #include <chrono>
 #include <expected>
-#include <string>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
 #include "domain/config/runtime_config.h"
-#include "infrastructure/config/loader.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/plugin/detail/plugin_package.h"
 #include "infrastructure/plugin/driver_catalog.h"
@@ -41,14 +39,6 @@ std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain
         SPDLOG_INFO("Loaded {} driver(s)", drivers.size());
     }
     return catalog;
-}
-
-std::expected<plugin::DriverCatalog, CatalogLoadError> load_driver_catalog(const std::string& config_path) {
-    auto settings = config::load_driver_settings(config_path);
-    if (!settings) {
-        return std::unexpected(CatalogLoadError{CatalogLoadError::Kind::CONFIG, std::move(settings.error().message)});
-    }
-    return load_catalog(*settings);
 }
 
 plugin::DriverGateway::Options make_gateway_options(const http::Options& http_options) {

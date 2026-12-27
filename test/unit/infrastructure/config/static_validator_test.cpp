@@ -1,15 +1,15 @@
 //
 // Unit tests for config/static_validator.h — validate_static +
-// validate_and_normalize, plus domain::make_fqdn (used by the validator for
-// its messages).
+// config::Document validate_runtime/normalize_runtime, plus domain::make_fqdn
+// (used by the validator for its messages).
 //
 // Verified:
 //   - make_fqdn — correct FQDN construction (apex / empty / deep labels).
 //   - validate_static — every static check reports a ConfigError value with
 //     the exact legacy ConfigValidator message; all violations are collected
 //     in visitation order instead of failing fast.
-//   - validate_and_normalize — success returns the normalised runtime config,
-//     failure returns the collected errors.
+//   - validate_runtime / normalize_runtime — success promotes a Document into
+//     ValidatedRuntimeDocument and normalises it; failure returns all errors.
 // =============================================================================
 
 #include "infrastructure/config/detail/static_validator.h"
@@ -18,6 +18,7 @@
 #include <expected>
 #include <initializer_list>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -591,38 +592,48 @@ TEST(StaticValidatorTest, MultiDomain_CollectsAcrossDomains) {
 }
 
 // ===========================================================================
-// validate_and_normalize
+// config::Document — validate_runtime + normalize_runtime
 // ===========================================================================
 
-TEST(StaticValidatorTest, ValidateAndNormalize_Success) {
-    const auto result = config::validate_and_normalize(make_domain_config());
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result->domains.size(), 1U);
-    EXPECT_EQ(result->domains[0].name, "example.com");
-    ASSERT_EQ(result->domains[0].subdomains.size(), 1U);
+TEST(StaticValidatorTest, DocumentValidateAndNormalize_Success) {
+    const auto validated = config::validate_runtime(config::Document::from_raw(make_domain_config()));
+    ASSERT_TRUE(validated.has_value());
+    const auto normalized = config::normalize_runtime(*validated);
+    EXPECT_TRUE(normalized.warnings.empty());
+    ASSERT_EQ(normalized.config.domains.size(), 1U);
+    EXPECT_EQ(normalized.config.domains[0].name, "example.com");
+    ASSERT_EQ(normalized.config.domains[0].subdomains.size(), 1U);
     // Effective interval: no subdomain override → domain value.
-    EXPECT_EQ(result->domains[0].subdomains[0].update_interval, std::chrono::seconds{300});
+    EXPECT_EQ(normalized.config.domains[0].subdomains[0].update_interval, std::chrono::seconds{300});
 }
 
-TEST(StaticValidatorTest, ValidateAndNormalize_FailureReturnsAllErrors) {
-    auto cfg = make_domain_config("", 10);
-    const auto result = config::validate_and_normalize(cfg);
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().size(), 2U);
-    EXPECT_EQ(result.error().front().code, Code::EMPTY_DOMAIN_NAME);
+TEST(StaticValidatorTest, DocumentValidateRuntime_FailureReturnsAllErrors) {
+    const auto validated = config::validate_runtime(config::Document::from_raw(make_domain_config("", 10)));
+    ASSERT_FALSE(validated.has_value());
+    EXPECT_EQ(validated.error().size(), 2U);
+    EXPECT_EQ(validated.error().front().code, Code::EMPTY_DOMAIN_NAME);
 }
 
-TEST(StaticValidatorTest, ValidateAndNormalize_RejectsEmptyCustomResolver) {
+TEST(StaticValidatorTest, DocumentValidateRuntime_RejectsEmptyCustomResolver) {
     auto cfg = make_domain_config();
     cfg.resolver.use_custom_servers = true;
 
-    const auto result = config::validate_and_normalize(cfg);
+    const auto validated = config::validate_runtime(config::Document::from_raw(std::move(cfg)));
 
-    ASSERT_FALSE(result.has_value());
-    ASSERT_EQ(result.error().size(), 1U);
-    EXPECT_EQ(result.error().front().code, Code::NO_RESOLVER_SERVERS);
-    EXPECT_EQ(result.error().front().message,
+    ASSERT_FALSE(validated.has_value());
+    ASSERT_EQ(validated.error().size(), 1U);
+    EXPECT_EQ(validated.error().front().code, Code::NO_RESOLVER_SERVERS);
+    EXPECT_EQ(validated.error().front().message,
               "use_custom_servers is enabled but no custom resolver servers are configured");
+}
+
+TEST(StaticValidatorTest, MovedFromDocument_FailsClosedWithLogicError) {
+    auto original = config::Document::from_raw(make_domain_config());
+    auto moved_to = std::move(original);
+    EXPECT_TRUE(config::validate_runtime(std::move(moved_to)).has_value());
+    EXPECT_THROW(
+        [[maybe_unused]] const auto view = config::extract_raw_resolver(original),  // NOLINT(bugprone-use-after-move)
+        std::logic_error);
 }
 
 TEST(StaticValidatorTest, BootstrapDns_ValidIpLiteral_NoErrors) {

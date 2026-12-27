@@ -23,10 +23,13 @@
 
 #include <gtest/gtest.h>
 
+#include "application/ports/network_interfaces.h"
+#include "composition/shared/config_error_format.h"
 #include "composition/shared/config_loading.h"
 #include "composition/shared/driver_assembly.h"
 #include "composition/shared/network_assembly.h"
 #include "composition/shared/policy.h"
+#include "composition/shared/runtime_assembly.h"
 #include "domain/config/dns_config.h"
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
@@ -195,4 +198,44 @@ TEST(CompositionAssembly, SharedNetworkResources_FeedsHttpAndDispatcherIndepende
     EXPECT_TRUE(static_cast<bool>(http_options.resolve));
     ASSERT_TRUE(dispatcher.has_value());
     ASSERT_NE(*dispatcher, nullptr);
+}
+
+// ===========================================================================
+//  assemble_verified_runtime — checkpoint & error classification
+// ===========================================================================
+
+namespace {
+
+class StubNetworkInterfaces final : public app::NetworkInterfacesPort {
+public:
+    [[nodiscard]] std::vector<app::InterfaceInfo> list() const override { return {}; }
+
+    [[nodiscard]] std::vector<std::string> names() const override { return {}; }
+
+    [[nodiscard]] std::optional<std::vector<domain::InetAddress>> addresses(std::string_view) const override {
+        return std::nullopt;
+    }
+};
+
+}  // namespace
+
+TEST(CompositionAssembly, AssembleVerifiedRuntime_MissingConfigReturnsConfigOrEnvError) {
+    const StubNetworkInterfaces interfaces;
+    int checkpoints = 0;
+    const auto result = composition::detail::assemble_verified_runtime("/nonexistent/yaddnsc/config.json", interfaces,
+                                                                       [&checkpoints] { ++checkpoints; });
+
+    EXPECT_EQ(checkpoints, 1);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().kind, composition::detail::RuntimeAssemblyError::Kind::CONFIG_OR_ENV);
+    EXPECT_FALSE(result.error().messages.empty());
+}
+
+TEST(CompositionAssembly, AssembleVerifiedRuntime_CheckpointCanInterruptBeforeConfigIo) {
+    struct Interrupted {};
+
+    const StubNetworkInterfaces interfaces;
+    EXPECT_THROW([[maybe_unused]] const auto result = composition::detail::assemble_verified_runtime(
+                     "/nonexistent/yaddnsc/config.json", interfaces, [] { throw Interrupted{}; }),
+                 Interrupted);
 }

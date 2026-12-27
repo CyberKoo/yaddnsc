@@ -1,7 +1,6 @@
 #include "config_loading.h"
 
 #include <expected>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +13,13 @@
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
 
 namespace composition::detail {
+namespace {
+
+[[nodiscard]] std::vector<domain::ConfigError> wrap_single_error(domain::ConfigError error) {
+    return {std::move(error)};
+}
+
+}  // namespace
 
 void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     if (!resolver.bootstrap_servers.empty()) {
@@ -29,50 +35,29 @@ void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
 
 std::expected<domain::RuntimeConfig, std::vector<domain::ConfigError>> load_runtime_config(
     const std::string& config_path) {
-    auto config = config::load_and_validate_runtime_config(config_path);
-    if (!config.has_value()) {
-        return config;
-    }
-    fill_bootstrap_servers(config->resolver);
-    return config;
+    return config::load_file(config_path)
+        .transform_error(wrap_single_error)
+        .and_then(config::validate_runtime)
+        .transform([](const config::ValidatedRuntimeDocument& validated) {
+            auto normalized = config::normalize_runtime(validated);
+            for (const auto& warning : normalized.warnings) {
+                SPDLOG_WARN("{}", warning);
+            }
+            fill_bootstrap_servers(normalized.config.resolver);
+            return std::move(normalized.config);
+        });
 }
 
 std::expected<domain::ResolverSettings, std::vector<domain::ConfigError>> load_resolver_config(
     const std::string& config_path) {
-    auto resolver = config::load_and_validate_resolver_settings(config_path);
-    if (!resolver.has_value()) {
-        return resolver;
-    }
-    fill_bootstrap_servers(*resolver);
-    return resolver;
-}
-
-std::vector<std::string> collect_config_error_messages(std::span<const domain::ConfigError> errors) {
-    std::vector<std::string> messages;
-    messages.reserve(errors.size());
-    for (const auto& error : errors) {
-        messages.push_back(error.message);
-    }
-    return messages;
-}
-
-std::string format_config_errors(std::span<const domain::ConfigError> errors) {
-    if (errors.empty()) {
-        return {};
-    }
-    std::size_t total = errors.size() - 1;
-    for (const auto& error : errors) {
-        total += error.message.size();
-    }
-    std::string joined;
-    joined.reserve(total);
-    for (const auto& error : errors) {
-        if (!joined.empty()) {
-            joined += '\n';
-        }
-        joined += error.message;
-    }
-    return joined;
+    return config::load_file(config_path)
+        .transform_error(wrap_single_error)
+        .and_then(config::validate_resolver)
+        .transform([](const config::ValidatedResolverDocument& validated) {
+            auto resolver = config::normalize_resolver(validated);
+            fill_bootstrap_servers(resolver);
+            return resolver;
+        });
 }
 
 }  // namespace composition::detail
