@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <exception>
 #include <string_view>
 #include <utility>
 
@@ -33,6 +34,10 @@ HostAsyncServicesContext::HostAsyncServicesContext(const logging::ExternalLogger
         .http_cancel = &http_cancel_entry,
         .log_enabled = &log_enabled_entry,
     };
+}
+
+void HostAsyncServicesContext::mark_delivered(const uint64_t op_id) noexcept {
+    std::erase(active_ops_, op_id);
 }
 
 std::int32_t HostAsyncServicesContext::is_cancelled() const noexcept {
@@ -80,6 +85,7 @@ yaddnsc_status HostAsyncServicesContext::http_start(const yaddnsc_http_request& 
         command.url = std::move(url);
         command.request = std::move(copied);
     } catch (...) {
+        record_defect(std::current_exception());
         write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async HTTP request copy failed");
         return YADDNSC_STATUS_INTERNAL_ERROR;
     }
@@ -89,12 +95,17 @@ yaddnsc_status HostAsyncServicesContext::http_start(const yaddnsc_http_request& 
         return YADDNSC_STATUS_INTERNAL_ERROR;
     }
     command.op_id = next_op_id_++;
-    active_ops_.insert(command.op_id);
-    *out_op_id = command.op_id;
+    bool op_tracked = false;
     try {
+        active_ops_.push_back(command.op_id);
+        op_tracked = true;
+        *out_op_id = command.op_id;
         commands_->starts.push_back(std::move(command));
     } catch (...) {
-        active_ops_.erase(*out_op_id);
+        record_defect(std::current_exception());
+        if (op_tracked) {
+            active_ops_.pop_back();
+        }
         *out_op_id = 0;
         write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async HTTP command copy failed");
         return YADDNSC_STATUS_INTERNAL_ERROR;
@@ -112,7 +123,7 @@ yaddnsc_status HostAsyncServicesContext::http_cancel(uint64_t op_id, yaddnsc_err
                     "http_cancel is only available during async begin/resume");
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
-    if (op_id == 0 || !active_ops_.contains(op_id)) {
+    if (op_id == 0 || std::ranges::find(active_ops_, op_id) == active_ops_.end()) {
         write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "unknown or already-delivered async op");
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
@@ -120,6 +131,7 @@ yaddnsc_status HostAsyncServicesContext::http_cancel(uint64_t op_id, yaddnsc_err
         try {
             commands_->cancels.push_back(op_id);
         } catch (...) {
+            record_defect(std::current_exception());
             write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "async HTTP cancel copy failed");
             return YADDNSC_STATUS_INTERNAL_ERROR;
         }
@@ -161,6 +173,7 @@ yaddnsc_status HostAsyncServicesContext::http_start_entry(void* context, const y
     try {
         return static_cast<HostAsyncServicesContext*>(context)->http_start(*request, out_op_id, out_error);
     } catch (...) {
+        static_cast<HostAsyncServicesContext*>(context)->record_defect(std::current_exception());
         write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "unknown exception during async http_start");
         return YADDNSC_STATUS_INTERNAL_ERROR;
     }
@@ -175,6 +188,7 @@ yaddnsc_status HostAsyncServicesContext::http_cancel_entry(void* context, uint64
     try {
         return static_cast<HostAsyncServicesContext*>(context)->http_cancel(op_id, out_error);
     } catch (...) {
+        static_cast<HostAsyncServicesContext*>(context)->record_defect(std::current_exception());
         write_error(out_error, YADDNSC_STATUS_INTERNAL_ERROR, "unknown exception during async http_cancel");
         return YADDNSC_STATUS_INTERNAL_ERROR;
     }

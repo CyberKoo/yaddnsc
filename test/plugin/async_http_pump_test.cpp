@@ -1,6 +1,7 @@
 // Direct regression tests for the async HTTP pump's stopping boundary on a
 // manual clock, covering zero-allocation finish, in-flight cancellation drain,
 // global cancellation, and stopping/finished admission rules.
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@
 #include "infrastructure/plugin/async/http.h"
 #include "infrastructure/plugin/async/services.h"
 #include "mocks/allocation_fault.h"
+#include "mocks/null_logger.h"
 
 namespace {
 
@@ -332,6 +334,35 @@ TEST(AsyncHttpPump, TerminalApplyKeepsStoppingBatchAdmissionWithoutStartingHttp)
     EXPECT_EQ(factory->tcp_calls, 0);
     EXPECT_EQ(factory->tls_calls, 0);
     EXPECT_EQ(clock.now(), coro::TimePoint{});
+}
+
+TEST(AsyncHttpPump, AsyncServicesRecordsAllocationFailureAsHostDefect) {
+    NullLogger logger;
+    std::atomic<bool> cancelled{false};
+    plugin::HostAsyncServicesContext services{logger, cancelled};
+    plugin::AsyncStepCommands commands;
+    const plugin::HostAsyncServicesContext::StepScope scope{services, plugin::HostAsyncServicesContext::Phase::BEGIN,
+                                                            &commands};
+
+    constexpr std::string_view url{"https://example.invalid/very-long-update-endpoint-path-exceeding-sso"};
+    yaddnsc_http_request request{};
+    request.struct_size = static_cast<std::uint32_t>(sizeof(request));
+    request.url = {url.data(), url.size()};
+    request.method = YADDNSC_HTTP_GET;
+    yaddnsc_error error{};
+    error.struct_size = static_cast<std::uint32_t>(sizeof(error));
+    std::uint64_t op_id = 0xdeadbeef;  // NOLINT: sentinel; must be overwritten
+
+    yaddnsc_status status = YADDNSC_STATUS_OK;
+    {
+        FinishAllocationWindow window;
+        status = services.services().http_start(services.services().context, &request, &op_id, &error);
+    }
+
+    EXPECT_EQ(status, YADDNSC_STATUS_INTERNAL_ERROR);
+    EXPECT_EQ(op_id, 0u);
+    EXPECT_TRUE(commands.starts.empty());
+    EXPECT_THROW(services.rethrow_defect(), std::bad_alloc);
 }
 
 }  // namespace

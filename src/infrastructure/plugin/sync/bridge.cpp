@@ -212,8 +212,13 @@ std::expected<http::Response, BridgeError> Bridge::exchange(std::shared_ptr<Brid
             }
         });
     } catch (...) {
-        return std::unexpected(BridgeError{YADDNSC_STATUS_INTERNAL_ERROR, "the request could not be dispatched", 0,
-                                           std::current_exception()});
+        auto defect = std::current_exception();
+        std::string message;
+        try {
+            message = "the request could not be dispatched";
+        } catch (...) {
+        }
+        return std::unexpected(BridgeError{YADDNSC_STATUS_INTERNAL_ERROR, std::move(message), 0, defect});
     }
 
     if (future.wait_until(call->worker_deadline_) != std::future_status::ready) {

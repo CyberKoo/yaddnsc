@@ -2,11 +2,12 @@
 
 #include <chrono>
 #include <expected>
-#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include <concepts>
 
 #include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
@@ -52,9 +53,12 @@ namespace {
 /// Run a single driver session directly inside the returned Task's coroutine
 /// frame so CycleRunner preserves the caller's cancellation and scheduling
 /// semantics without introducing an extra Task layer.
-[[nodiscard]] coro::Task<std::expected<void, domain::DriverError>> run_session(
-    std::unique_ptr<DriverSession> session, coro::NurseryToken cycle_nursery,
-    std::function<domain::DriverError()> on_plugin_cancelled) {
+template<typename OnPluginCancelled>
+    requires std::invocable<OnPluginCancelled&> &&
+             std::convertible_to<std::invoke_result_t<OnPluginCancelled&>, domain::DriverError>
+[[nodiscard]] coro::Task<std::expected<void, domain::DriverError>> run_session(std::unique_ptr<DriverSession> session,
+                                                                               coro::NurseryToken cycle_nursery,
+                                                                               OnPluginCancelled on_plugin_cancelled) {
     auto& scope = co_await coro::current_scope();
     CycleRunner runner{scope, std::move(session), cycle_nursery};
     co_await runner.wait_ready();

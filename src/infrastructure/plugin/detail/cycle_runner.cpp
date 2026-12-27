@@ -2,9 +2,9 @@
 
 #include <exception>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 
 #include "coro/cancel_scope.h"
 #include "coro/cancelled.h"
@@ -15,51 +15,76 @@
 namespace plugin {
 
 struct CycleRunner::Control {
+    enum class Phase { RUNNING, CANCELLING, PUBLISHED, DONE };
+    enum class Subscriber { ACTIVE, CONSUMED, DETACHED };
+
+    struct PluginCancelled {};
+
+    using Outcome = std::variant<std::monostate, DriverSessionResult, PluginCancelled, std::exception_ptr>;
+
     explicit Control(std::unique_ptr<DriverSession> driver_session) : session(std::move(driver_session)) {}
 
     std::unique_ptr<DriverSession> session;
     coro::Notification owner_changed;
     coro::Notification result_ready;
-    std::optional<DriverSessionResult> result;
-    std::exception_ptr error;
-    bool subscriber_active{false};
-    bool error_observed{false};
-    bool plugin_cancelled{false};
-    bool session_done{false};
-    bool cancel_delivered{false};
-    bool consumed{false};
+    Outcome outcome{std::monostate{}};
+    Phase phase{Phase::RUNNING};
+    Subscriber subscriber{Subscriber::ACTIVE};
 
     void request_cancel() noexcept {
-        if (!cancel_delivered && !session_done && session != nullptr) {
-            cancel_delivered = true;
+        if (phase == Phase::RUNNING && session != nullptr) {
+            phase = Phase::CANCELLING;
             session->request_cancel();
         }
-        owner_changed.notify();
     }
 
-    void record_error(std::exception_ptr defect) noexcept {
-        if (!error) {
-            error = std::move(defect);
+    void detach_subscriber() noexcept {
+        if (subscriber == Subscriber::ACTIVE) {
+            subscriber = Subscriber::DETACHED;
+            owner_changed.notify();
         }
+    }
+
+    void publish_result(DriverSessionOutcome session_outcome) {
+        if (session_outcome.plugin_cancelled) {
+            outcome.emplace<PluginCancelled>();
+        } else {
+            outcome.emplace<DriverSessionResult>(std::move(session_outcome.result));
+        }
+        phase = Phase::PUBLISHED;
+        result_ready.notify();
+    }
+
+    void publish_cancelled() noexcept {
+        if (std::holds_alternative<std::monostate>(outcome)) {
+            outcome.emplace<PluginCancelled>();
+        }
+        request_cancel();
+        phase = Phase::PUBLISHED;
+        result_ready.notify();
+    }
+
+    void publish_error(const std::exception_ptr& defect) noexcept {
+        if (!std::holds_alternative<std::exception_ptr>(outcome)) {
+            outcome.emplace<std::exception_ptr>(defect);
+        }
+        phase = Phase::PUBLISHED;
+        result_ready.notify();
     }
 
     static void request_cancel_hook(void* context) noexcept { static_cast<Control*>(context)->request_cancel(); }
 
     static coro::Task<void> drive_cycle(std::shared_ptr<Control> state) {
         try {
-            auto outcome = co_await state->session->run();
-            state->plugin_cancelled = outcome.plugin_cancelled;
-            state->result.emplace(std::move(outcome.result));
+            auto session_outcome = co_await state->session->run();
+            state->publish_result(std::move(session_outcome));
         } catch (const coro::Cancelled&) {
-            state->plugin_cancelled = true;
-            state->request_cancel();
+            state->publish_cancelled();
         } catch (...) {
-            state->record_error(std::current_exception());
+            state->publish_error(std::current_exception());
         }
 
-        state->session_done = true;
-        state->result_ready.notify();
-        while (state->subscriber_active) {
+        while (state->subscriber == Subscriber::ACTIVE) {
             co_await state->owner_changed.wait();
         }
     }
@@ -70,13 +95,14 @@ struct CycleRunner::Control {
         try {
             co_await coro::non_cancellable([&state](coro::CancelScope&) { return drive_cycle(state); });
         } catch (const coro::Cancelled&) {
-            state->plugin_cancelled = true;
-            state->request_cancel();
+            state->publish_cancelled();
         } catch (...) {
-            state->record_error(std::current_exception());
+            state->publish_error(std::current_exception());
         }
-        if (state->error && !state->error_observed) {
-            std::rethrow_exception(state->error);
+        state->phase = Phase::DONE;
+        if (const auto* defect = std::get_if<std::exception_ptr>(&state->outcome);
+            defect != nullptr && state->subscriber != Subscriber::CONSUMED) {
+            std::rethrow_exception(*defect);
         }
     }
 
@@ -88,8 +114,7 @@ struct CycleRunner::Control {
         try {
             group->spawn_discard(own_cycle(state));
         } catch (...) {
-            state->record_error(std::current_exception());
-            state->result_ready.notify();
+            state->publish_error(std::current_exception());
             throw;
         }
     }
@@ -99,12 +124,11 @@ CycleRunner::CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<Driver
                          const coro::NurseryToken& nursery)
     : control_(std::make_shared<Control>(std::move(session))), caller_scope_(caller_scope),
       cancellation_(caller_scope, control_.get(), &Control::request_cancel_hook) {
-    control_->subscriber_active = true;
     try {
         Control::start_cycle(nursery, control_);
     } catch (...) {
         cancellation_.disarm();
-        control_->subscriber_active = false;
+        control_->detach_subscriber();
         throw;
     }
 }
@@ -112,8 +136,7 @@ CycleRunner::CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<Driver
 CycleRunner::~CycleRunner() noexcept {
     cancellation_.disarm();
     if (control_) {
-        control_->subscriber_active = false;
-        control_->owner_changed.notify();
+        control_->detach_subscriber();
     }
 }
 
@@ -123,24 +146,28 @@ coro::Notification::Waiter CycleRunner::wait_ready() noexcept {
 
 DriverSessionOutcome CycleRunner::take_result() {
     caller_scope_.throw_if_cancelled();
-    if (control_->consumed) {
+    if (control_->subscriber == Control::Subscriber::CONSUMED) {
         throw std::logic_error("driver cycle result already consumed");
     }
-    control_->consumed = true;
-    if (control_->error) {
-        control_->error_observed = true;
-        std::rethrow_exception(control_->error);
+    if (control_->phase != Control::Phase::PUBLISHED) {
+        throw std::logic_error("driver cycle published without a result");
     }
-    if (control_->plugin_cancelled) {
+    control_->subscriber = Control::Subscriber::CONSUMED;
+    control_->owner_changed.notify();
+
+    if (const auto* defect = std::get_if<std::exception_ptr>(&control_->outcome)) {
+        std::rethrow_exception(*defect);
+    }
+    if (std::holds_alternative<Control::PluginCancelled>(control_->outcome)) {
         caller_scope_.throw_if_cancelled();
         return DriverSessionOutcome{{}, true};
     }
-    if (!control_->result.has_value()) {
-        throw std::logic_error("driver cycle published without a result");
+    if (auto* result = std::get_if<DriverSessionResult>(&control_->outcome)) {
+        auto taken = std::move(*result);
+        control_->outcome.emplace<std::monostate>();
+        return DriverSessionOutcome{std::move(taken), false};
     }
-    auto result = std::move(*control_->result);
-    control_->result.reset();
-    return DriverSessionOutcome{std::move(result), false};
+    throw std::logic_error("driver cycle published without a result");
 }
 
 }  // namespace plugin

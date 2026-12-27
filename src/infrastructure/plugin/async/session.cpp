@@ -133,6 +133,7 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::deliver_cancel(const std::s
     auto cancel_event = make_cancel_event();
     const auto cancelled = co_await detail::run_async_step(
         [this, cancel_event = std::move(cancel_event)] { return resume_step(*cancel_event); });
+    services_.rethrow_defect();
     [[maybe_unused]] const bool idle = apply_commands(true);
     if (cancelled.status == YADDNSC_STATUS_PENDING) {
         result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async cancel"));
@@ -173,11 +174,13 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
     const std::string_view fqdn = std::get<domain::DriverUpdateCommand>(payload_).fqdn;
 
     const auto create = co_await detail::run_async_step([this] { return create_step(); });
+    services_.rethrow_defect();
     if (!finish_step(create, "async create", result, plugin_cancelled, fqdn)) {
         co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
     }
 
     const auto begin = co_await detail::run_async_step([this] { return begin_step(); });
+    services_.rethrow_defect();
     if (auto settled = co_await settle_pending_step(begin, "async begin", fqdn)) {
         co_return std::move(*settled);
     }
@@ -204,6 +207,7 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
         }
         const auto resumed =
             co_await detail::run_async_step([this, event = std::move(event)] { return resume_step(*event); });
+        services_.rethrow_defect();
         if (auto settled = co_await settle_pending_step(resumed, "async resume", fqdn)) {
             co_return std::move(*settled);
         }

@@ -7,7 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <set>
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -90,11 +90,24 @@ public:
     [[nodiscard]] const yaddnsc_async_services& services() const noexcept { return services_; }
 
     /// Loop-only, between steps: the op has been delivered or discarded.
-    void mark_delivered(uint64_t op_id) noexcept { active_ops_.erase(op_id); }
+    void mark_delivered(uint64_t op_id) noexcept;
+
+    /// Rethrow the first host defect captured while executing a C ABI callback.
+    void rethrow_defect() {
+        if (defect_) {
+            std::rethrow_exception(defect_);
+        }
+    }
 
     [[nodiscard]] std::int32_t is_cancelled() const noexcept;
 
 private:
+    void record_defect(const std::exception_ptr& defect) noexcept {
+        if (!defect_) {
+            defect_ = defect;
+        }
+    }
+
     void set_phase(Phase phase) noexcept { phase_ = phase; }
 
     void set_commands(AsyncStepCommands* commands) noexcept { commands_ = commands; }
@@ -122,7 +135,9 @@ private:
     uint64_t next_op_id_ = 1;
     /// Accepted but not yet delivered ops. Worker during a step, loop between
     /// steps; the offload join provides the handoff.
-    std::set<uint64_t> active_ops_;
+    std::vector<uint64_t> active_ops_;
+    /// First host defect (e.g. std::bad_alloc) caught at a C ABI boundary.
+    std::exception_ptr defect_;
 };
 
 }  // namespace plugin
