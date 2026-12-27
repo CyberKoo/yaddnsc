@@ -17,14 +17,14 @@ namespace net::detail {
 
 /// Frees an OpenSSL SSL session.
 struct SslDeleter {
-    void operator()(ssl_st* ssl) const noexcept;
+    static void operator()(ssl_st* ssl) noexcept;
 };
 
 using SslPtr = std::unique_ptr<ssl_st, SslDeleter>;
 
 /// Frees an OpenSSL SSL_CTX.
 struct SslCtxDeleter {
-    void operator()(ssl_ctx_st* ctx) const noexcept;
+    static void operator()(ssl_ctx_st* ctx) noexcept;
 };
 
 using SslCtxPtr = std::unique_ptr<ssl_ctx_st, SslCtxDeleter>;

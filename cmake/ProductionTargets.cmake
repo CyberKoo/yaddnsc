@@ -75,6 +75,7 @@ add_library(yaddnsc_net STATIC
     src/infrastructure/network/address/socket_addr.cpp
     src/infrastructure/network/transport/tcp_stream.cpp
     src/infrastructure/network/tls/ssl_handle.cpp
+    src/infrastructure/network/tls/detail/ssl_util.cpp
     src/infrastructure/network/tls/stream.cpp
     src/infrastructure/network/tls/context.cpp
     src/infrastructure/network/tls/trust_store.cpp

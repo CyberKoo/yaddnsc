@@ -9,6 +9,7 @@
 #include <netinet/in.h>
 
 #include "domain/network/inet_address.h"
+#include "support/fmt.hpp"
 
 namespace net {
 
@@ -98,9 +99,9 @@ std::string SocketAddr::to_string() const {
     auto p = port();
 
     if (storage_.ss_family == AF_INET6) {
-        return "[" + std::move(addr_str) + "]:" + std::to_string(p);
+        return fmt::format("[{}]:{}", addr_str, p);
     }
-    return std::move(addr_str) + ":" + std::to_string(p);
+    return fmt::format("{}:{}", addr_str, p);
 }
 
 }  // namespace net

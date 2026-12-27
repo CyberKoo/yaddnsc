@@ -30,17 +30,13 @@
 #include "support/fmt.hpp"
 
 namespace app {
+namespace {
 
-coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const Services& services) {
+/// Step 1: resolve candidate addresses within the IP-source budget and pick the
+/// preferred local address according to the subdomain's address policy.
+[[nodiscard]] coro::Task<std::expected<domain::InetAddress, domain::UpdateError>> resolve_local_address(
+    const domain::UpdateTask& task, const Services& services, const std::string_view rd_type) {
     const auto& subdomain = task.subdomain;
-    const std::string_view rd_type = domain::record_kind_to_str(subdomain.type);
-
-    // --- Step 1: local IP -------------------------------------------------
-    // The source gets its own budget so a stalled provider (a peer that
-    // accepts and never answers) fails this cycle in seconds instead of
-    // holding it to the cycle budget — the coroutine HTTP layer has no I/O
-    // timeout, so the bound is composed here like the DNS read below.
-
     IpSourceQuery query{
         .record_kind = subdomain.type,
         .source_kind = subdomain.ip_source,
@@ -50,8 +46,7 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
     auto source_result =
         co_await coro::with_timeout(services.policy.ip_source_budget, services.ip_source.resolve(std::move(query)));
     if (source_result.timed_out) {
-        // Our own budget fired: a transient source
-        // failure, not an abort — skip this cycle.
+        // Our own budget fired: a transient source failure, not an abort — skip this cycle.
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(services.policy.ip_source_budget).count();
         YLOG_WARN(services.logger,
                   "Failed to resolve the local IP address for \"{}\" ({}); skipping update: IP source timed out after "
@@ -75,73 +70,46 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         co_return std::unexpected(
             domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, "No valid IP address found"});
     }
+    co_return *local_ip;
+}
 
-    // --- Step 2: current DNS records (unless force_update) ----------------
-    // A failed lookup never blocks the update: it is mapped to an empty
-    // record list, which decides the same as a successful empty answer.
-
-    std::vector<std::string> records;
-    if (!task.force_update) {
-        // The read gets its own budget so a resolver that never answers
-        // surfaces in seconds instead of holding the whole cycle to
-        // cycle budget. Timeout is a scope property composed here, not an
-        // I/O parameter — the new exchange layer has none.
-        auto read = co_await coro::with_timeout(services.policy.dns_read_budget,
-                                                services.resolver.resolve(task.fqdn, subdomain.type));
-
-        if (read.timed_out) {
-            // Our own budget fired: a transient read failure, not an abort —
-            // proceed with the update on an empty record list.
-            YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) timed out after {}s; proceeding with update)",
-                      task.fqdn, rd_type,
-                      std::chrono::duration_cast<std::chrono::seconds>(services.policy.dns_read_budget).count());
-        } else {
-            auto& resolved = *read;
-            if (!resolved) {
-                // Cannot verify the current record (transient failure, NXDOMAIN,
-                // NODATA, ...) — proceed with the update anyway: pushing an
-                // unchanged record is harmless, while skipping a changed one is not.
-                YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) failed ({}), proceeding with update: {})",
-                          task.fqdn, rd_type, domain::error_to_str(resolved.error().code), resolved.error().message);
-            } else {
-                records = std::move(*resolved);
-            }
-        }
+/// Step 2: fetch current DNS records unless force_update is active.
+/// A failed or timed-out lookup never blocks the update and falls back to an empty list.
+[[nodiscard]] coro::Task<std::vector<std::string>> fetch_current_records(const domain::UpdateTask& task,
+                                                                         const Services& services,
+                                                                         const std::string_view rd_type) {
+    if (task.force_update) {
+        co_return {};
     }
 
-    // --- Step 3: decision (only an entirely matching RRset means unchanged) ---
-
-    const auto local_addr = local_ip->to_string();
-    const auto decision = domain::decide_update(records, local_addr, task.force_update);
-    switch (decision) {
-        case domain::UpdateDecision::SKIP_NO_ADDRESS:
-            // Unreachable: step 1 already returned. Kept for exhaustive
-            // switching over the decision contract.
-            co_return std::unexpected(
-                domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, "No valid IP address found"});
-        case domain::UpdateDecision::SKIP_UNCHANGED:
-            YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) unchanged ({}), skipping update", task.fqdn, rd_type,
-                       local_addr);
-            co_return UpdateCycleResult{decision};
-        case domain::UpdateDecision::UPDATE_CHANGED:
-            if (!records.empty()) {
-                YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) will be updated to {} (was {})", task.fqdn, rd_type,
-                           local_addr, fmt::join(records, ", "));
-            } else {
-                YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) will be updated to {} (no current record)", task.fqdn,
-                           rd_type, local_addr);
-            }
-            break;
-        case domain::UpdateDecision::UPDATE_FORCED:
-            YLOG_DEBUG(services.logger, "Force update triggered for \"{}\" ({})", task.fqdn, rd_type);
-            break;
+    auto read = co_await coro::with_timeout(services.policy.dns_read_budget,
+                                            services.resolver.resolve(task.fqdn, task.subdomain.type));
+    if (read.timed_out) {
+        YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) timed out after {}s; proceeding with update)", task.fqdn,
+                  rd_type, std::chrono::duration_cast<std::chrono::seconds>(services.policy.dns_read_budget).count());
+        co_return {};
     }
 
-    // --- Step 4: delegate to the driver update port -----------------------
+    auto& resolved = *read;
+    if (!resolved) {
+        // Cannot verify the current record (transient failure, NXDOMAIN, NODATA, ...) —
+        // proceed with the update anyway: pushing an unchanged record is harmless, while
+        // skipping a changed one is not.
+        YLOG_WARN(services.logger, R"(DNS lookup for "{}" ({}) failed ({}), proceeding with update: {})", task.fqdn,
+                  rd_type, domain::error_to_str(resolved.error().code), resolved.error().message);
+        co_return {};
+    }
+    co_return std::move(*resolved);
+}
 
+/// Step 4: invoke the driver gateway to publish the address and log the outcome.
+[[nodiscard]] coro::Task<UpdateCycleOutcome> apply_driver_update(
+    const domain::UpdateTask& task, const Services& services, const domain::InetAddress& local_ip,
+    const std::string_view local_addr, const domain::UpdateDecision decision, const std::string_view rd_type) {
+    const auto& subdomain = task.subdomain;
     domain::DriverUpdateCommand command{
         .driver_params = subdomain.driver_params,
-        .ip_address = *local_ip,
+        .ip_address = local_ip,
         .record_kind = subdomain.type,
         .domain = task.domain.name,
         .subdomain = subdomain.name,
@@ -178,6 +146,46 @@ coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const
         YLOG_INFO(services.logger, "Domain \"{}\" ({}) updated to {}", task.fqdn, rd_type, local_addr);
     }
     co_return UpdateCycleResult{decision};
+}
+
+}  // namespace
+
+coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const Services& services) {
+    const std::string_view rd_type = domain::record_kind_to_str(task.subdomain.type);
+
+    auto local_ip = co_await resolve_local_address(task, services, rd_type);
+    if (!local_ip.has_value()) {
+        co_return std::unexpected(std::move(local_ip.error()));
+    }
+
+    const auto records = co_await fetch_current_records(task, services, rd_type);
+
+    const auto local_addr = local_ip->to_string();
+    const auto decision = domain::decide_update(records, local_addr, task.force_update);
+    switch (decision) {
+        case domain::UpdateDecision::SKIP_NO_ADDRESS:
+            // Unreachable: step 1 already returned. Kept for exhaustive switching.
+            co_return std::unexpected(
+                domain::UpdateError{domain::UpdateError::Code::SKIPPED_NO_ADDRESS, "No valid IP address found"});
+        case domain::UpdateDecision::SKIP_UNCHANGED:
+            YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) unchanged ({}), skipping update", task.fqdn, rd_type,
+                       local_addr);
+            co_return UpdateCycleResult{decision};
+        case domain::UpdateDecision::UPDATE_CHANGED:
+            if (!records.empty()) {
+                YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) will be updated to {} (was {})", task.fqdn, rd_type,
+                           local_addr, fmt::join(records, ", "));
+            } else {
+                YLOG_DEBUG(services.logger, "Domain \"{}\" ({}) will be updated to {} (no current record)", task.fqdn,
+                           rd_type, local_addr);
+            }
+            break;
+        case domain::UpdateDecision::UPDATE_FORCED:
+            YLOG_DEBUG(services.logger, "Force update triggered for \"{}\" ({})", task.fqdn, rd_type);
+            break;
+    }
+
+    co_return co_await apply_driver_update(task, services, *local_ip, local_addr, decision, rd_type);
 }
 
 }  // namespace app
