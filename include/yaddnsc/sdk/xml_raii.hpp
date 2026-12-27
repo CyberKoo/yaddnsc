@@ -54,6 +54,22 @@ using UniqueXPathObj = std::unique_ptr<xmlXPathObject, XPathObjDeleter>;
 /// independent documents may be used concurrently.
 class XmlDocument {
 public:
+    XmlDocument(XmlDocument&&) noexcept = default;
+
+    XmlDocument& operator=(XmlDocument&& other) noexcept {
+        if (this != &other) {
+            // Release XPath context before its owning document.
+            ctx_.reset();
+            doc_ = std::move(other.doc_);
+            ctx_ = std::move(other.ctx_);
+        }
+        return *this;
+    }
+
+    XmlDocument(const XmlDocument&) = delete;
+    XmlDocument& operator=(const XmlDocument&) = delete;
+    ~XmlDocument() noexcept = default;
+
     /// Parse @p body. Returns nullopt when libxml2 rejects the document or
     /// the XPath context cannot be created.
     [[nodiscard]] static std::optional<XmlDocument> parse(std::string_view body) {
@@ -99,6 +115,9 @@ public:
         if (!result || result->nodesetval == nullptr) {
             return values;
         }
+        if (result->nodesetval->nodeNr > 0) {
+            values.reserve(static_cast<std::size_t>(result->nodesetval->nodeNr));
+        }
         for (int i = 0; i < result->nodesetval->nodeNr; ++i) {
             const UniqueXmlText text(xmlNodeGetContent(result->nodesetval->nodeTab[i]));
             if (text != nullptr) {
@@ -114,7 +133,7 @@ public:
     }
 
 private:
-    XmlDocument(UniqueXmlDoc doc, UniqueXPathCtx ctx) : doc_(std::move(doc)), ctx_(std::move(ctx)) {}
+    XmlDocument(UniqueXmlDoc doc, UniqueXPathCtx ctx) noexcept : doc_(std::move(doc)), ctx_(std::move(ctx)) {}
 
     UniqueXmlDoc doc_;
     UniqueXPathCtx ctx_;

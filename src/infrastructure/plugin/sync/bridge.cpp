@@ -42,9 +42,18 @@ namespace {
 /// released even when the coroutine never reached its normal end.
 struct PromiseFulfil {
     std::shared_ptr<BridgeCall> call;
-    std::shared_ptr<BridgeSession> session;
+    BridgeSession* session;  // Borrowed from call->session_, which outlives call.
     std::promise<std::expected<http::Response, BridgeError>>* promise;
     bool done = false;
+
+    PromiseFulfil(std::shared_ptr<BridgeCall> bridge_call, BridgeSession* bridge_session,
+                  std::promise<std::expected<http::Response, BridgeError>>* bridge_promise) noexcept
+        : call(std::move(bridge_call)), session(bridge_session), promise(bridge_promise) {}
+
+    PromiseFulfil(const PromiseFulfil&) = delete;
+    PromiseFulfil& operator=(const PromiseFulfil&) = delete;
+    PromiseFulfil(PromiseFulfil&&) = delete;
+    PromiseFulfil& operator=(PromiseFulfil&&) = delete;
 
     void set(std::expected<http::Response, BridgeError> value) {
         if (!done) {
@@ -69,12 +78,30 @@ struct PromiseFulfil {
     }
 };
 
+void cancel_with_poster(const coro::LoopPoster poster, std::shared_ptr<BridgeCall> call) noexcept {
+    if (call == nullptr) {
+        return;
+    }
+    // Latch the flag at once (any thread): a serve_exchange that has not
+    // started yet sees it and never starts the exchange.
+    call->mark_cancelled();
+    try {
+        // The scope itself is loop-thread state, so the cancel is delivered
+        // through the inbox; a call whose exchange already finished reads as
+        // null and is skipped.
+        poster.post([call = std::move(call)] { call->cancel_on_loop(); });
+    } catch (...) {
+        // The post allocates; without it the in-flight exchange finishes on its
+        // own wait budget, which is the pre-cancel behaviour for this one call.
+    }
+}
+
 }  // namespace
 
 namespace detail {
 
 coro::Task<void> serve_exchange(std::shared_ptr<const BridgeState> state, std::shared_ptr<BridgeCall> call) {
-    const auto session = call->session_;
+    auto* const session = call->session_.get();
     auto* const promise = &call->promise_;
     PromiseFulfil fulfil{std::move(call), session, promise};
     std::expected<http::Response, BridgeError> result{
@@ -161,14 +188,14 @@ std::expected<http::Response, BridgeError> Bridge::exchange(std::shared_ptr<Brid
     // its own locals and the shared state, so the Bridge may be destroyed while
     // the worker is still blocked on an abandoned call.
     const coro::LoopPoster poster = poster_;
-    const std::shared_ptr<const detail::BridgeState> state = state_;
+    auto state = state_;
     auto future = call->promise_.get_future();
     call->worker_deadline_ = std::chrono::steady_clock::now() + state->wait_budget;
 
     try {
         // spawn_discard: the session nursery owns every exchange child through
         // retirement; discarding the handle avoids accumulating retired frames.
-        poster.post([state, call] {
+        poster.post([state = std::move(state), call] {
             // Admission happens on the loop, where scope closure and posting
             // cannot race. The shared token survives the group it refers to.
             const auto owner = call->session_->admission_token();
@@ -195,28 +222,14 @@ std::expected<http::Response, BridgeError> Bridge::exchange(std::shared_ptr<Brid
     }
 
     if (future.wait_until(call->worker_deadline_) != std::future_status::ready) {
-        cancel(call);
+        cancel_with_poster(poster, std::move(call));
         return std::unexpected(BridgeError{YADDNSC_STATUS_NETWORK_ERROR, "the API server did not respond in time"});
     }
     return future.get();
 }
 
 void Bridge::cancel(std::shared_ptr<BridgeCall> call) noexcept {
-    if (call == nullptr) {
-        return;
-    }
-    // Latch the flag at once (any thread): a serve_exchange that has not
-    // started yet sees it and never starts the exchange.
-    call->mark_cancelled();
-    try {
-        // The scope itself is loop-thread state, so the cancel is delivered
-        // through the inbox; a call whose exchange already finished reads as
-        // null and is skipped.
-        poster_.post([call = std::move(call)] { call->cancel_on_loop(); });
-    } catch (...) {
-        // The post allocates; without it the in-flight exchange finishes on its
-        // own wait budget, which is the pre-cancel behaviour for this one call.
-    }
+    cancel_with_poster(poster_, std::move(call));
 }
 
 }  // namespace plugin

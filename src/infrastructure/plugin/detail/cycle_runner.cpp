@@ -68,7 +68,7 @@ struct CycleRunner::Control {
         auto& parent = co_await coro::current_scope();
         const coro::CancelObserver cancellation{parent, state.get(), &request_cancel_hook};
         try {
-            co_await coro::non_cancellable([state](coro::CancelScope&) mutable { return drive_cycle(state); });
+            co_await coro::non_cancellable([&state](coro::CancelScope&) { return drive_cycle(state); });
         } catch (const coro::Cancelled&) {
             state->plugin_cancelled = true;
             state->request_cancel();
@@ -96,7 +96,7 @@ struct CycleRunner::Control {
 };
 
 CycleRunner::CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<DriverSession> session,
-                         const coro::NurseryToken nursery)
+                         const coro::NurseryToken& nursery)
     : control_(std::make_shared<Control>(std::move(session))), caller_scope_(caller_scope),
       cancellation_(caller_scope, control_.get(), &Control::request_cancel_hook) {
     control_->subscriber_active = true;

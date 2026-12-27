@@ -27,12 +27,12 @@ namespace {
 [[nodiscard]] domain::DriverError unsupported_record(std::string_view driver_name,
                                                      const domain::RecordKind record_kind) {
     const auto text = domain::record_kind_to_str(record_kind);
-    const auto message =
+    auto message =
         record_kind == domain::RecordKind::A || record_kind == domain::RecordKind::AAAA
             ? fmt::format("Driver '{}' does not support record type {} (missing capability {})", driver_name, text,
                           text)
             : fmt::format("Driver '{}' does not support record type {} (no v1 capability)", driver_name, text);
-    return {domain::DriverError::Code::UPDATE_FAILED, message, std::chrono::seconds{0}};
+    return {domain::DriverError::Code::UPDATE_FAILED, std::move(message), std::chrono::seconds{0}};
 }
 
 }  // namespace

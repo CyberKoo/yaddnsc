@@ -3,6 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glaze/glaze.hpp>
@@ -55,14 +56,13 @@ Task<Result> VultrDriver::update(AsyncUpdateContext& context) {
 
     HttpRequest request{};
     request.url = fmt::format(API_URL, fmt::arg("DOMAIN", params.domain), fmt::arg("RECORD_ID", cfg.record_id));
-    request.headers.push_back({"Authorization", fmt::format("Bearer {}", cfg.api_key)});
-    const auto body =
-        VultrRequestBody{.name = std::string(params.subdomain), .data = std::string(params.ip_address), .ttl = cfg.ttl};
+    request.headers.emplace_back("Authorization", fmt::format("Bearer {}", cfg.api_key));
+    const auto body = VultrRequestBody{.name = params.subdomain, .data = params.ip_address, .ttl = cfg.ttl};
     request.body = glz::write_json(body).value_or("{}");
     request.content_type = "application/json";
     request.method = Method::PATCH;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result VultrDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -70,7 +70,7 @@ Result VultrDriver::check_response(const AsyncHttpResponse& response, const Asyn
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     // Vultr returns 204 No Content with an empty body on success.

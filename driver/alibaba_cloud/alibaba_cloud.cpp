@@ -75,7 +75,12 @@ using ParamList = std::vector<std::pair<std::string, std::string>>;
 
 /// Build the canonical query string: URL-encoded key=value pairs sorted by key.
 [[nodiscard]] std::string build_canonical_query(const ParamList& params) {
+    std::size_t estimated = 0;
+    for (const auto& [key, value] : params) {
+        estimated += key.size() + value.size() + 2;
+    }
     std::string result;
+    result.reserve(estimated);
     bool first = true;
     for (const auto& [key, value] : params) {
         if (!first)
@@ -95,11 +100,11 @@ using ParamList = std::vector<std::pair<std::string, std::string>>;
 ///
 /// Signature = Base64(HMAC-SHA1(StringToSign, SecretAccessKey + "&"))
 [[nodiscard]] std::string compute_signature(std::string_view secret_access_key, std::string_view http_method,
-                                            const std::string& canonical_query) {
-    // Build string to sign.
-    auto encoded_path = yaddnsc::sdk::url_encode("/");
+                                            std::string_view canonical_query) {
+    // Build string to sign ("/" percent-encoded is always "%2F").
+    constexpr std::string_view ENCODED_PATH = "%2F";
     auto encoded_query = yaddnsc::sdk::url_encode(canonical_query);
-    auto string_to_sign = fmt::format("{}&{}&{}", http_method, encoded_path, encoded_query);
+    auto string_to_sign = fmt::format("{}&{}&{}", http_method, ENCODED_PATH, encoded_query);
 
     // HMAC-SHA1 with key = secret + "&".
     auto key_str = fmt::format("{}&", secret_access_key);
@@ -134,7 +139,7 @@ Task<Result> AlibabaCloudDriver::update(AsyncUpdateContext& context) {
 
     HttpRequest request = generate_request(cfg, params);
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 HttpRequest AlibabaCloudDriver::generate_request(const AlibabaParams& cfg, const yaddnsc::sdk::UpdateRequest& ctx) {
@@ -142,6 +147,7 @@ HttpRequest AlibabaCloudDriver::generate_request(const AlibabaParams& cfg, const
 
     // Build the common parameters (all RPC requests include these).
     ParamList params;
+    params.reserve(13);
     params.emplace_back("Action", "UpdateDomainRecord");
     params.emplace_back("Format", "JSON");
     params.emplace_back("Version", std::string(API_VERSION));
@@ -199,7 +205,7 @@ Result AlibabaCloudDriver::check_response(const AsyncHttpResponse& response, con
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     // Error responses include JSON with Code and Message.

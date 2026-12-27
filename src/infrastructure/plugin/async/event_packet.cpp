@@ -21,22 +21,19 @@ AsyncEventPacket::AsyncEventPacket(CreateKey) {
     event_.abi_minor = YADDNSC_DRIVER_ABI_MINOR;
 }
 
-std::shared_ptr<const AsyncEventPacket> make_http_event(const std::uint64_t op_id, const http::Response& response) {
+std::shared_ptr<const AsyncEventPacket> make_http_event(const std::uint64_t op_id, http::Response response) {
     auto packet = std::make_shared<AsyncEventPacket>(AsyncEventPacket::CreateKey{});
+    const auto& stored = packet->http_response_.emplace(std::move(response));
     packet->response_.struct_size = static_cast<std::uint32_t>(sizeof(packet->response_));
-    packet->response_.status_code = static_cast<std::uint32_t>(response.status());
-    packet->header_storage_.reserve(response.headers().size());
-    packet->headers_.reserve(response.headers().size());
-    for (const auto& [name, value] : response.headers()) {
-        packet->header_storage_.emplace_back(name, value);
-    }
-    for (const auto& [name, value] : packet->header_storage_) {
+    packet->response_.status_code = static_cast<std::uint32_t>(stored.status());
+    packet->headers_.reserve(stored.headers().size());
+    for (const auto& [name, value] : stored.headers()) {
         packet->headers_.push_back({{name.data(), name.size()}, {value.data(), value.size()}});
     }
-    packet->body_ = std::string(response.text());
+    const auto body = stored.bytes();
     packet->response_.headers = packet->headers_.empty() ? nullptr : packet->headers_.data();
     packet->response_.header_count = packet->headers_.size();
-    packet->response_.body = {reinterpret_cast<const std::uint8_t*>(packet->body_.data()), packet->body_.size()};
+    packet->response_.body = {body.data(), body.size()};
     packet->event_.kind = YADDNSC_EVENT_HTTP_FINISHED;
     packet->event_.op_id = op_id;
     packet->event_.status = YADDNSC_STATUS_OK;

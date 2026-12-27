@@ -3,6 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glaze/glaze.hpp>
@@ -63,13 +64,14 @@ Task<Result> PorkbunDriver::update(AsyncUpdateContext& context) {
     request.url = fmt::format(API_URL, fmt::arg("DOMAIN", params.domain), fmt::arg("TYPE", params.record_type),
                               fmt::arg("SUBDOMAIN", subdomain));
     // Use header auth (preferred per docs) and body auth as fallback
-    request.headers.push_back({"X-API-Key", cfg.api_key});
-    request.headers.push_back({"X-Secret-API-Key", cfg.secret_api_key});
+    request.headers.reserve(2);
+    request.headers.emplace_back("X-API-Key", cfg.api_key);
+    request.headers.emplace_back("X-Secret-API-Key", cfg.secret_api_key);
     request.body = generate_body(cfg, params);
     request.content_type = "application/json";
     request.method = Method::POST;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result PorkbunDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -83,7 +85,7 @@ Result PorkbunDriver::check_response(const AsyncHttpResponse& response, const As
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     if (!resp) {
@@ -101,9 +103,7 @@ Result PorkbunDriver::check_response(const AsyncHttpResponse& response, const As
 }
 
 std::string PorkbunDriver::generate_body(const PorkbunParams& cfg, const UpdateRequest& request) {
-    auto body = PorkbunRequestBody{.apikey = cfg.api_key,
-                                   .secretapikey = cfg.secret_api_key,
-                                   .content = std::string(request.ip_address),
-                                   .ttl = cfg.ttl};
+    const auto body = PorkbunRequestBody{
+        .apikey = cfg.api_key, .secretapikey = cfg.secret_api_key, .content = request.ip_address, .ttl = cfg.ttl};
     return glz::write_json(body).value_or("{}");
 }

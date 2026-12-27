@@ -5,6 +5,9 @@
 /// replacement mechanism ({key} -> value) shared by the host's fmt polyfill
 /// (src/support/fmt.hpp) and driver plugins (yaddnsc/sdk/format.hpp).
 
+#include <array>
+#include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -12,8 +15,6 @@
 #include <utility>
 
 #include <concepts>
-
-#include <format>
 
 namespace yaddnsc::util::fmt {
 
@@ -78,13 +79,39 @@ std::string format(std::format_string<Args...> fmt, Args&&... args) {
 
 namespace detail {
 
-/// Store one named argument. The name is read before the value is moved out
-/// of the argument: C++17 sequences the right operand of an assignment first,
-/// so moving inside the assignment would read the name after the move.
-template<typename Arg>
-void store_named(std::unordered_map<std::string, std::string>& values, Arg&& arg) {
-    const std::string name{arg.name};
-    values[name] = std::forward<Arg>(arg).value;
+[[nodiscard]] inline std::string format_named_span(
+    std::string_view fmt_, std::span<const std::pair<std::string_view, std::string_view>> values) {
+    std::string result;
+    result.reserve(fmt_.size());
+    for (std::size_t pos = 0; pos < fmt_.size();) {
+        if (fmt_.substr(pos, 2) == "{{" || fmt_.substr(pos, 2) == "}}") {
+            result += fmt_[pos];
+            pos += 2;
+        } else if (fmt_[pos] == '{') {
+            const auto end = fmt_.find('}', pos + 1);
+            if (end == std::string_view::npos) {
+                result.append(fmt_.substr(pos));
+                break;
+            }
+            const std::string_view key = fmt_.substr(pos + 1, end - pos - 1);
+            // Scan backwards so the last duplicate name wins.
+            bool matched = false;
+            for (std::size_t i = values.size(); i > 0; --i) {
+                if (values[i - 1].first == key) {
+                    result.append(values[i - 1].second);
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                result.append(fmt_.substr(pos, end - pos + 1));
+            }
+            pos = end + 1;
+        } else {
+            result += fmt_[pos++];
+        }
+    }
+    return result;
 }
 
 }  // namespace detail
@@ -93,10 +120,11 @@ void store_named(std::unordered_map<std::string, std::string>& values, Arg&& arg
 template<typename First, typename... Rest>
     requires std::same_as<std::decay_t<First>, NamedArg> && (std::same_as<std::decay_t<Rest>, NamedArg> && ...)
 std::string format(std::string_view fmt_, First&& first, Rest&&... rest) {
-    std::unordered_map<std::string, std::string> m;
-    detail::store_named(m, std::forward<First>(first));
-    (detail::store_named(m, std::forward<Rest>(rest)), ...);
-    return format_named(fmt_, m);
+    const std::array<std::pair<std::string_view, std::string_view>, 1 + sizeof...(Rest)> pairs{
+        std::pair<std::string_view, std::string_view>{first.name, first.value},
+        std::pair<std::string_view, std::string_view>{rest.name, rest.value}...,
+    };
+    return detail::format_named_span(fmt_, pairs);
 }
 
 }  // namespace yaddnsc::util::fmt

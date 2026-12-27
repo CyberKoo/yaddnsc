@@ -49,7 +49,7 @@ private:
 
     [[nodiscard]] detail::AsyncStepOutcome create_step();
     [[nodiscard]] detail::AsyncStepOutcome begin_step();
-    [[nodiscard]] detail::AsyncStepOutcome resume_step(const std::shared_ptr<const AsyncEventPacket>& event);
+    [[nodiscard]] detail::AsyncStepOutcome resume_step(const AsyncEventPacket& event);
     [[nodiscard]] detail::AsyncStepOutcome destroy_step();
     [[nodiscard]] bool finish_step(const detail::AsyncStepOutcome& outcome, std::string_view entry,
                                    DriverSessionResult& result, bool& plugin_cancelled,
@@ -58,7 +58,7 @@ private:
     std::shared_ptr<const AsyncPluginPackage> package_;
     std::shared_ptr<const SessionDependencies> dependencies_;
     std::atomic<bool> cancelled_{false};
-    std::shared_ptr<AsyncHttpPump> pump_;
+    std::optional<AsyncHttpPump> pump_;
     HostAsyncServicesContext services_;
     AsyncStepCommands commands_;
     yaddnsc_async_driver* handle_{nullptr};

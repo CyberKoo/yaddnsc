@@ -3,6 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::vector member complete; clangd sees no spelled use
 
 #include <yaddnsc/sdk/async_driver.hpp>
@@ -57,7 +58,7 @@ Task<Result> DuckDnsDriver::update(AsyncUpdateContext& context) {
     request.url = generate_url(cfg, params);
     request.method = Method::GET;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result DuckDnsDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -76,7 +77,7 @@ Result DuckDnsDriver::check_response(const AsyncHttpResponse& response, const As
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     // The body carries the provider's own message.

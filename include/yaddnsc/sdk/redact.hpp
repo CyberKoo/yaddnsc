@@ -20,6 +20,14 @@
 
 namespace yaddnsc::sdk::redact {
 
+namespace detail {
+
+[[nodiscard]] inline bool iends_with(std::string_view value, std::string_view suffix) noexcept {
+    return value.size() >= suffix.size() && util::iequals(value.substr(value.size() - suffix.size()), suffix);
+}
+
+}  // namespace detail
+
 /// Whether an HTTP header key carries credentials (case-insensitive).
 /// Exact match first, then a suffix fallback so custom headers ending in
 /// -key / -secret / -token / -password (or underscore variants) are covered.
@@ -29,13 +37,13 @@ namespace yaddnsc::sdk::redact {
         "x-api-key",      "x-secret-api-key",    "x-auth-token",
         "x-access-token", "x-api-token",         "x-amz-security-token",
     };
-    const auto lower = util::to_lower_copy(key);
-    if (std::ranges::find(SENSITIVE_HEADERS, lower) != std::end(SENSITIVE_HEADERS)) {
+    if (std::ranges::any_of(SENSITIVE_HEADERS, [key](std::string_view header) { return util::iequals(key, header); })) {
         return true;
     }
-    return lower.ends_with("-secret") || lower.ends_with("-token") || lower.ends_with("-password") ||
-           lower.ends_with("-key") || lower.ends_with("_secret") || lower.ends_with("_token") ||
-           lower.ends_with("_password") || lower.ends_with("_key");
+    return detail::iends_with(key, "-secret") || detail::iends_with(key, "-token") ||
+           detail::iends_with(key, "-password") || detail::iends_with(key, "-key") ||
+           detail::iends_with(key, "_secret") || detail::iends_with(key, "_token") ||
+           detail::iends_with(key, "_password") || detail::iends_with(key, "_key");
 }
 
 /// Whether a parameter key (form body, URL query, JSON key) carries
@@ -59,12 +67,11 @@ namespace yaddnsc::sdk::redact {
         "passwd",
         "signature",
     };
-    const auto lower = util::to_lower_copy(key);
-    if (std::ranges::find(SENSITIVE_PARAMS, lower) != std::end(SENSITIVE_PARAMS)) {
+    if (std::ranges::any_of(SENSITIVE_PARAMS, [key](std::string_view param) { return util::iequals(key, param); })) {
         return true;
     }
-    return lower.ends_with("_token") || lower.ends_with("_secret") || lower.ends_with("_password") ||
-           lower.ends_with("_key");
+    return detail::iends_with(key, "_token") || detail::iends_with(key, "_secret") ||
+           detail::iends_with(key, "_password") || detail::iends_with(key, "_key");
 }
 
 /// Redact a header value if its key is sensitive; otherwise pass through.
@@ -123,6 +130,7 @@ inline void redact_json(glz::generic& value) {
 /// or pairs hide the whole input; redaction never falls back to raw input.
 [[nodiscard]] inline std::string redact_form(std::string_view body) {
     std::string result;
+    result.reserve(body.size());
     while (!body.empty()) {
         const auto end = body.find('&');
         const auto pair = body.substr(0, end);
@@ -161,8 +169,10 @@ inline void redact_json(glz::generic& value) {
         if (!value.is_object() && !value.is_array())
             return "***";
         detail::redact_json(value);
-        const auto result = glz::write_json(value);
-        return result ? *result : "***";
+        if (auto result = glz::write_json(value)) {
+            return std::move(*result);
+        }
+        return "***";
     }
     if (!media_type.empty() && media_type != "application/x-www-form-urlencoded")
         return "***";

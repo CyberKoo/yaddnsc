@@ -1,8 +1,11 @@
 #include "godaddy.h"
 
+#include <array>
 #include <expected>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glaze/glaze.hpp>
@@ -39,9 +42,9 @@ constexpr std::string_view REJECTION_SUBJECT = "GoDaddy API request";
 
 /// GoDaddy DNS record update request body (single record in an array).
 struct GoDaddyRecordBody {
-    std::string data;  ///< Record value (IP address)
-    int ttl;           ///< Time-to-live in seconds
-    std::string type;  ///< DNS record type (A, AAAA)
+    std::string_view data;  ///< Record value (IP address)
+    int ttl;                ///< Time-to-live in seconds
+    std::string_view type;  ///< DNS record type (A, AAAA)
 };
 }  // anonymous namespace
 
@@ -52,7 +55,7 @@ struct glz::meta<GoDaddyRecordBody> {
 };
 
 YADDNSC_DEFINE_ASYNC_DRIVER(GoDaddyDriver, "godaddy", "Updates DNS records via the GoDaddy API", "Kotarou", "1.1.0",
-                      YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
+                            YADDNSC_DRIVER_CAPABILITY_A | YADDNSC_DRIVER_CAPABILITY_AAAA)
 
 GoDaddyParams GoDaddyDriver::parse_params(std::string_view json) {
     auto cfg = parse_config<GoDaddyParams>(json);
@@ -74,16 +77,16 @@ Task<Result> GoDaddyDriver::update(AsyncUpdateContext& context) {
     request.url = fmt::format(API_URL, fmt::arg("DOMAIN", params.domain), fmt::arg("TYPE", params.record_type),
                               fmt::arg("NAME", params.subdomain));
 
-    auto body = GoDaddyRecordBody{
-        .data = std::string(params.ip_address), .ttl = cfg.ttl.value_or(600), .type = std::string(params.record_type)};
+    const std::array<GoDaddyRecordBody, 1> body{
+        GoDaddyRecordBody{.data = params.ip_address, .ttl = cfg.ttl.value_or(600), .type = params.record_type}};
 
     // GoDaddy expects an array of records
-    request.body = fmt::format("[{}]", glz::write_json(body).value_or("{}"));
-    request.headers.push_back({"Authorization", fmt::format("sso-key {}:{}", cfg.key, cfg.secret)});
+    request.body = glz::write_json(body).value_or("[]");
+    request.headers.emplace_back("Authorization", fmt::format("sso-key {}:{}", cfg.key, cfg.secret));
     request.content_type = "application/json";
     request.method = Method::PUT;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result GoDaddyDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -91,7 +94,7 @@ Result GoDaddyDriver::check_response(const AsyncHttpResponse& response, const As
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     // GoDaddy returns 200 OK with an empty body on success.

@@ -3,6 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glaze/glaze.hpp>
@@ -60,12 +61,12 @@ Task<Result> CloudflareDriver::update(AsyncUpdateContext& context) {
 
     HttpRequest request{};
     request.url = fmt::format(API_URL, fmt::arg("ZONE_ID", cfg.zone_id), fmt::arg("RECORD_ID", cfg.record_id));
-    request.headers.push_back({"Authorization", fmt::format("Bearer {}", cfg.token)});
+    request.headers.emplace_back("Authorization", fmt::format("Bearer {}", cfg.token));
     request.body = generate_body(cfg, params);
     request.content_type = "application/json";
     request.method = Method::PUT;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result CloudflareDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -84,7 +85,7 @@ Result CloudflareDriver::check_response(const AsyncHttpResponse& response, const
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     if (!resp) {
@@ -104,10 +105,10 @@ Result CloudflareDriver::check_response(const AsyncHttpResponse& response, const
 }
 
 std::string CloudflareDriver::generate_body(const CloudflareParams& cfg, const UpdateRequest& request) {
-    auto body = CloudflareRequestBody{.type = std::string(request.record_type),
-                                      .name = std::string(request.subdomain),
-                                      .content = std::string(request.ip_address),
-                                      .ttl = cfg.ttl.value_or(1),
-                                      .proxied = cfg.proxied.value_or(false)};
+    const auto body = CloudflareRequestBody{.type = request.record_type,
+                                            .name = request.subdomain,
+                                            .content = request.ip_address,
+                                            .ttl = cfg.ttl.value_or(1),
+                                            .proxied = cfg.proxied.value_or(false)};
     return glz::write_json(body).value_or("{}");
 }

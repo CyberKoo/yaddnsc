@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <glaze/glaze.hpp>
 
@@ -16,8 +17,8 @@ struct LinodeParams {
 
 /// Linode DNS record update request body (PUT).
 struct LinodeRequestBody {
-    std::string name;            ///< Subdomain name
-    std::string target;          ///< Record value (IP address)
+    std::string_view name;       ///< Subdomain name
+    std::string_view target;     ///< Record value (IP address)
     std::optional<int> ttl_sec;  ///< TTL in seconds
 };
 

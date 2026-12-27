@@ -36,7 +36,7 @@ namespace {
 }
 
 [[nodiscard]] std::filesystem::path resolve_driver_path(const std::filesystem::path& base_dir,
-                                                        const std::string& driver) {
+                                                        const std::string_view driver) {
     std::filesystem::path path{driver};
     return path.is_relative() ? base_dir / path : path;
 }
@@ -56,7 +56,7 @@ template<typename NativeString>
     return {code, std::move(driver), std::move(message)};
 }
 
-[[nodiscard]] plugin::DriverLoadError translate_error(const plugin::PluginError& error, const std::string& path) {
+[[nodiscard]] plugin::DriverLoadError translate_error(plugin::PluginError error, std::string path) {
     using Code = plugin::DriverLoadError::Code;
     const auto code = [&error] {
         switch (error.code) {
@@ -71,26 +71,26 @@ template<typename NativeString>
         }
         return Code::LOAD_FAILED;
     }();
-    return {code, path, std::string(error.diagnostic())};
+    std::string message = !error.message.empty() ? std::move(error.message) : std::string(error.diagnostic());
+    return {code, std::move(path), std::move(message)};
 }
 
 [[nodiscard]] std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::DriverLoadError> load_one(
-    const std::string& path) {
+    std::string path) {
     std::error_code exists_error;
     if (!std::filesystem::exists(path, exists_error)) {
         if (exists_error) {
+            auto msg = fmt::format("Failed to inspect driver '{}': {}", path, exists_error.message());
             return std::unexpected(
-                make_error(plugin::DriverLoadError::Code::LOAD_FAILED, path,
-                           fmt::format("Failed to inspect driver '{}': {}", path, exists_error.message())));
+                make_error(plugin::DriverLoadError::Code::LOAD_FAILED, std::move(path), std::move(msg)));
         }
-        return std::unexpected(
-            make_error(plugin::DriverLoadError::Code::LOAD_FAILED, path,
-                       fmt::format("Driver library '{}' not found at {}", plugin::driver_library_name(path), path)));
+        auto msg = fmt::format("Driver library '{}' not found at {}", plugin::driver_library_name(path), path);
+        return std::unexpected(make_error(plugin::DriverLoadError::Code::LOAD_FAILED, std::move(path), std::move(msg)));
     }
 
     auto loaded = plugin::load_plugin(path);
     if (!loaded) {
-        return std::unexpected(translate_error(loaded.error(), path));
+        return std::unexpected(translate_error(std::move(loaded.error()), std::move(path)));
     }
     return std::move(*loaded);
 }
@@ -173,10 +173,11 @@ plugin::DriverLoadResult plugin::load_drivers(const domain::DriverSettings& sett
     plugin::DriverLoadReport report;
     auto load = settings.load;
     support::dedupe(load);
+    report.packages.reserve(load.size());
     for (const auto& driver : load) {
         auto loaded = load_one(resolve_driver_path(base_dir, driver).string());
         if (!loaded) {
-            return std::unexpected(loaded.error());
+            return std::unexpected(std::move(loaded.error()));
         }
         report.packages.push_back(std::move(*loaded));
     }

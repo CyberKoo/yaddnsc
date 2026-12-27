@@ -41,7 +41,7 @@ Task<Result> SimpleDriver::update(AsyncUpdateContext& context) {
 
     auto request = generate_request(params);
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result SimpleDriver::validate(std::string_view driver_param_json) const {
@@ -63,9 +63,10 @@ HttpRequest SimpleDriver::generate_request(const UpdateRequest& params) {
     auto full = parse_driver_param(params.driver_param_json);
     auto& obj = full.get_object();
     std::unordered_map<std::string, std::string> values;
+    values.reserve(obj.size() + 5);
     for (auto& [key, val] : obj) {
         if (key != "url" && val.is_string())
-            values[key] = val.get_string();
+            values.emplace(key, std::move(val.get_string()));
     }
     // Config parameters retain their existing precedence over context fields.
     values.try_emplace("ip_addr", params.ip_address);
@@ -86,7 +87,7 @@ Result SimpleDriver::check_response(const AsyncHttpResponse& response, const Asy
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     if (response.status_code >= 300) {

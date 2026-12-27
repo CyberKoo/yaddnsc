@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <glaze/glaze.hpp>
 
@@ -17,11 +18,11 @@ struct CloudflareParams {
 
 /// Cloudflare API request body for DNS record updates.
 struct CloudflareRequestBody {
-    std::string type;     ///< DNS record type (A, AAAA, TXT, etc.)
-    std::string name;     ///< Full domain name
-    std::string content;  ///< Record value (IP address, etc.)
-    int ttl;              ///< Time-to-live in seconds
-    bool proxied;         ///< Whether proxied through Cloudflare
+    std::string_view type;     ///< DNS record type (A, AAAA, TXT, etc.)
+    std::string_view name;     ///< Full domain name
+    std::string_view content;  ///< Record value (IP address, etc.)
+    int ttl;                   ///< Time-to-live in seconds
+    bool proxied;              ///< Whether proxied through Cloudflare
 };
 
 template<>

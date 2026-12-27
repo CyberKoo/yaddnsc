@@ -32,13 +32,20 @@ namespace {
 struct DestroyPhase {
     HostServicesContext& context;
 
+    explicit DestroyPhase(HostServicesContext& ctx) noexcept : context(ctx) {}
+
+    DestroyPhase(const DestroyPhase&) = delete;
+    DestroyPhase& operator=(const DestroyPhase&) = delete;
+    DestroyPhase(DestroyPhase&&) = delete;
+    DestroyPhase& operator=(DestroyPhase&&) = delete;
+
     ~DestroyPhase() noexcept { context.set_phase(HostServicesContext::Phase::DESTROY); }
 };
 
 template<typename InvokeFn, typename MapFailure>
 [[nodiscard]] DriverSessionOutcome execute_sync_cycle(const std::shared_ptr<const SyncPluginPackage>& package,
                                                       Bridge* bridge, const logging::ExternalLogger& logger,
-                                                      const std::shared_ptr<BridgeSession>& session,
+                                                      std::shared_ptr<BridgeSession> session,
                                                       const HostServicesContext::Phase active_phase,
                                                       const std::string_view entry_name, InvokeFn&& invoke,
                                                       MapFailure&& map_failure) {
@@ -47,7 +54,7 @@ template<typename InvokeFn, typename MapFailure>
         return DriverSessionOutcome{{}, true};
     }
 
-    HostServicesContext context{bridge, logger, session};
+    HostServicesContext context{bridge, logger, std::move(session)};
     const auto services = context.make_services_v1_1();
     yaddnsc_error create_error{};
     create_error.struct_size = static_cast<std::uint32_t>(sizeof(create_error));

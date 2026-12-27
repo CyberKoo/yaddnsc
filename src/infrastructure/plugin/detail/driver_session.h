@@ -23,8 +23,16 @@ class DriverSession {
 public:
     virtual ~DriverSession() = default;
 
+    DriverSession(const DriverSession&) = delete;
+    DriverSession& operator=(const DriverSession&) = delete;
+    DriverSession(DriverSession&&) = delete;
+    DriverSession& operator=(DriverSession&&) = delete;
+
     [[nodiscard]] virtual coro::Task<DriverSessionOutcome> run() = 0;
     virtual void request_cancel() noexcept = 0;
+
+protected:
+    DriverSession() = default;
 };
 
 }  // namespace plugin

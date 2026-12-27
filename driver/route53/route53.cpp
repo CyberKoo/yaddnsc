@@ -100,11 +100,12 @@ Task<Result> Route53Driver::update(AsyncUpdateContext& context) {
     request.method = Method::POST;
     request.content_type = "application/xml";
     request.body = std::move(body);
-    request.headers.push_back({"X-Amz-Date", std::move(signature.amz_date)});
-    request.headers.push_back({"X-Amz-Content-SHA256", std::move(signature.content_sha256)});
-    request.headers.push_back({"Authorization", std::move(signature.authorization)});
+    request.headers.reserve(3);
+    request.headers.emplace_back("X-Amz-Date", std::move(signature.amz_date));
+    request.headers.emplace_back("X-Amz-Content-SHA256", std::move(signature.content_sha256));
+    request.headers.emplace_back("Authorization", std::move(signature.authorization));
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 // =============================================================================
@@ -116,7 +117,7 @@ Result Route53Driver::check_response(const AsyncHttpResponse& response, const As
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     if (response.status_code == 200) {

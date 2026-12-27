@@ -49,7 +49,7 @@ constexpr std::string_view DESCRIPTOR_EXCEPTION_FALLBACK =
 ///
 /// @param detail  The exception's what() text, or nullptr for an exception
 ///                that does not derive from std::exception.
-[[nodiscard]] plugin::PluginError make_descriptor_error(const std::string& path, const char* detail) noexcept {
+[[nodiscard]] plugin::PluginError make_descriptor_error(const std::string_view path, const char* detail) noexcept {
     try {
         if (detail != nullptr) {
             return plugin::PluginError{plugin::PluginError::Code::CONTRACT_VIOLATION,
@@ -75,6 +75,7 @@ template<typename Signature>
 
 [[nodiscard]] domain::DriverCapabilities make_capabilities(const std::uint64_t bits) {
     std::vector<domain::RecordKind> records;
+    records.reserve(2);
     if ((bits & YADDNSC_DRIVER_CAPABILITY_A) != 0) {
         records.push_back(domain::RecordKind::A);
     }
@@ -85,7 +86,7 @@ template<typename Signature>
 }
 
 [[nodiscard]] std::expected<const yaddnsc_driver_descriptor*, plugin::PluginError> fetch_descriptor(
-    const plugin::SharedLibrary& library, const std::string& path) {
+    const plugin::SharedLibrary& library, const std::string_view path) {
     const auto get_descriptor =
         resolve_entry<decltype(yaddnsc_driver_get_descriptor)>(library, "yaddnsc_driver_get_descriptor");
     if (get_descriptor == nullptr) {
@@ -124,7 +125,7 @@ struct ValidatedDescriptor {
 };
 
 [[nodiscard]] std::expected<ValidatedDescriptor, plugin::PluginError> validate_descriptor(
-    const yaddnsc_driver_descriptor& raw, const std::string& path) {
+    const yaddnsc_driver_descriptor& raw, const std::string_view path) {
     if (raw.struct_size < YADDNSC_ABI_VERSION_PREFIX_SIZE) {
         return std::unexpected(
             make_error(plugin::PluginError::Code::ABI_MISMATCH,
@@ -215,7 +216,7 @@ struct ResolvedEntries {
 
 [[nodiscard]] std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError> select_package(
     std::shared_ptr<plugin::SharedLibrary> library, ValidatedDescriptor validated, const ResolvedEntries& entries,
-    const std::string& path) {
+    const std::string_view path) {
     const auto& sync = entries.sync;
     const auto& async = entries.async;
     const bool sync_complete = sync.create != nullptr && sync.destroy != nullptr && sync.update != nullptr;
@@ -282,13 +283,13 @@ std::expected<std::shared_ptr<const plugin::PluginPackage>, plugin::PluginError>
     }
     auto library = std::make_shared<plugin::SharedLibrary>(std::move(*opened));
 
-    const auto raw_descriptor = fetch_descriptor(*library, path);
+    auto raw_descriptor = fetch_descriptor(*library, path);
     if (!raw_descriptor) {
-        return std::unexpected(raw_descriptor.error());
+        return std::unexpected(std::move(raw_descriptor.error()));
     }
     auto validated = validate_descriptor(**raw_descriptor, path);
     if (!validated) {
-        return std::unexpected(validated.error());
+        return std::unexpected(std::move(validated.error()));
     }
     const auto entries = resolve_entry_points(*library);
     return select_package(std::move(library), std::move(*validated), entries, path);

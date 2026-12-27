@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <glaze/glaze.hpp>
 
@@ -15,10 +16,10 @@ struct PorkbunParams {
 
 /// Porkbun DNS record update request body (POST).
 struct PorkbunRequestBody {
-    std::string apikey;        ///< API key (in body as alternative to header)
-    std::string secretapikey;  ///< Secret API key (in body as alternative to header)
-    std::string content;       ///< Record value (IP address)
-    std::optional<int> ttl;    ///< TTL in seconds (optional)
+    std::string_view apikey;        ///< API key (in body as alternative to header)
+    std::string_view secretapikey;  ///< Secret API key (in body as alternative to header)
+    std::string_view content;       ///< Record value (IP address)
+    std::optional<int> ttl;         ///< TTL in seconds (optional)
 };
 
 template<>

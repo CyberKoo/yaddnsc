@@ -1,12 +1,12 @@
 #include "dnspod.h"
 
+#include <algorithm>
+#include <array>
 #include <expected>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <utility>  // IWYU pragma: keep — ERROR_CODES' braced entries construct std::pair; clangd sees no spelled use
+#include <utility>
 #include <vector>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::vector member complete; clangd sees no spelled use
 
 #include <yaddnsc/sdk/async_driver.hpp>
@@ -44,7 +44,7 @@ constexpr std::string_view DRIVER_NAME = "dnspod";
 /// Subject of the shared rejection messages.
 constexpr std::string_view REJECTION_SUBJECT = "DNSPod API request";
 
-const std::unordered_map<std::string_view, std::string_view> ERROR_CODES = {
+constexpr std::array<std::pair<std::string_view, std::string_view>, 21> ERROR_CODES{{
     {"-15", "Domain got prohibited"},
     {"-8", "You need a upgrade for the domain you are acting for"},
     {"-7", "A domain of a company account need a upgrade first"},
@@ -66,7 +66,26 @@ const std::unordered_map<std::string_view, std::string_view> ERROR_CODES = {
     {"26", "Invalid record line"},
     {"85", "Account logged-on in another place and your request got rejected"},
     {"-99", "This API is not ready to be used"},
-};
+}};
+
+[[nodiscard]] std::string encode_dnspod_form(
+    const std::array<std::pair<std::string_view, std::string_view>, 9>& fields) {
+    std::size_t estimated = 0;
+    for (const auto& [key, value] : fields) {
+        estimated += key.size() + value.size() + 2;
+    }
+    std::string out;
+    out.reserve(estimated);
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        if (i != 0) {
+            out += '&';
+        }
+        yaddnsc::sdk::detail::append_form_component(out, fields[i].first);
+        out += '=';
+        yaddnsc::sdk::detail::append_form_component(out, fields[i].second);
+    }
+    return out;
+}
 }  // namespace
 
 YADDNSC_DEFINE_ASYNC_DRIVER(DnsPodDriver, "dnspod", "Updates DNS records via the DNSPod API", "Kotarou", "2.1.0",
@@ -92,24 +111,33 @@ Task<Result> DnsPodDriver::update(AsyncUpdateContext& context) {
 
     auto request = generate_request(cfg, params);
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 HttpRequest DnsPodDriver::generate_request(const DnsPodParams& cfg, const UpdateRequest& params) {
     // record_line: optional, with dynamic default based on global flag
-    auto record_line = cfg.record_line.value_or(cfg.global.value_or(false) ? "default" : "默认");
+    const std::string_view record_line = cfg.record_line
+                                             ? std::string_view(*cfg.record_line)
+                                             : std::string_view(cfg.global.value_or(false) ? "default" : "默认");
+    const std::string_view record_line_id =
+        cfg.record_line_id ? std::string_view(*cfg.record_line_id) : std::string_view("0");
+
+    // Preserve lexicographic key order matching std::multimap<std::string, std::string>.
+    const std::array<std::pair<std::string_view, std::string_view>, 9> fields{{
+        {"domain_id", cfg.domain_id},
+        {"format", "json"},
+        {"login_token", cfg.login_token},
+        {"record_id", cfg.record_id},
+        {"record_line", record_line},
+        {"record_line_id", record_line_id},
+        {"record_type", params.record_type},
+        {"sub_domain", params.subdomain},
+        {"value", params.ip_address},
+    }};
 
     HttpRequest request{};
     request.url = std::string(cfg.global.value_or(false) ? API_URL_GLOBAL : API_URL_CN);
-    request.body = yaddnsc::sdk::encode_form({{"login_token", cfg.login_token},
-                                              {"domain_id", cfg.domain_id},
-                                              {"record_id", cfg.record_id},
-                                              {"sub_domain", std::string(params.subdomain)},
-                                              {"record_type", std::string(params.record_type)},
-                                              {"value", std::string(params.ip_address)},
-                                              {"record_line", record_line},
-                                              {"record_line_id", cfg.record_line_id.value_or("0")},
-                                              {"format", "json"}});
+    request.body = encode_dnspod_form(fields);
     request.content_type = "application/x-www-form-urlencoded";
     request.method = Method::POST;
 
@@ -131,7 +159,7 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     if (!resp) {
@@ -152,6 +180,6 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
 }
 
 std::string_view DnsPodDriver::describe_error_code(std::string_view code) {
-    const auto it = ERROR_CODES.find(code);
+    const auto it = std::ranges::find(ERROR_CODES, code, &std::pair<std::string_view, std::string_view>::first);
     return it != ERROR_CODES.end() ? it->second : "Unknown error code";
 }

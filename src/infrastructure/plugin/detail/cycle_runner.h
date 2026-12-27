@@ -18,7 +18,8 @@ namespace plugin {
 /// cancellation and scheduling semantics without an additional Task layer.
 class CycleRunner {
 public:
-    CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<DriverSession> session, coro::NurseryToken nursery);
+    CycleRunner(coro::CancelScope& caller_scope, std::unique_ptr<DriverSession> session,
+                const coro::NurseryToken& nursery);
     ~CycleRunner() noexcept;
 
     CycleRunner(const CycleRunner&) = delete;

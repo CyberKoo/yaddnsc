@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <glaze/glaze.hpp>
 
@@ -15,8 +16,8 @@ struct VultrParams {
 
 /// Vultr DNS record update request body (PATCH).
 struct VultrRequestBody {
-    std::string name;        ///< Subdomain name
-    std::string data;        ///< Record value (IP address)
+    std::string_view name;   ///< Subdomain name
+    std::string_view data;   ///< Record value (IP address)
     std::optional<int> ttl;  ///< TTL in seconds
 };
 

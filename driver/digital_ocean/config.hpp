@@ -2,6 +2,7 @@
 #define YADDNSC_DRV_DIGITAL_OCEAN_CONFIG_HPP
 
 #include <string>
+#include <string_view>
 
 #include <glaze/glaze.hpp>
 
@@ -13,7 +14,7 @@ struct DigitalOceanParams {
 
 /// DigitalOcean API request body for DNS record updates.
 struct DigitalOceanRequestBody {
-    std::string data;  ///< Record value (IP address)
+    std::string_view data;  ///< Record value (IP address)
 };
 
 template<>

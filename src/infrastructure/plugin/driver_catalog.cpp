@@ -25,16 +25,15 @@ DriverCatalog::DriverCatalog(std::vector<std::shared_ptr<const PluginPackage>> p
 }
 
 void DriverCatalog::register_package(std::shared_ptr<const PluginPackage> package) {
-    const std::string driver_name = package->descriptor().name;
-    const std::string path = package->path();
-    auto [_, inserted] = modules_.emplace(driver_name, std::move(package));
+    auto [it, inserted] = modules_.try_emplace(package->descriptor().name, std::move(package));
     if (!inserted) {
-        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", driver_name, driver_library_name(path));
+        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", package->descriptor().name,
+                    driver_library_name(package->path()));
         return;
     }
 
-    SPDLOG_DEBUG("Loaded driver '{}' ({})", driver_name, driver_library_name(path));
-    [[maybe_unused]] const auto& descriptor = modules_.at(driver_name)->descriptor();
+    SPDLOG_DEBUG("Loaded driver '{}' ({})", it->first, driver_library_name(it->second->path()));
+    [[maybe_unused]] const auto& descriptor = it->second->descriptor();
     SPDLOG_TRACE("Driver '{}' ({}), developed by {}, version {}", descriptor.name, descriptor.description,
                  descriptor.author, descriptor.version);
 }
@@ -61,15 +60,16 @@ std::vector<std::string> DriverCatalog::loaded_drivers() const {
     std::vector<std::string> loaded_drivers;
     loaded_drivers.reserve(modules_.size());
     std::ranges::transform(modules_, std::back_inserter(loaded_drivers),
-                           [](const auto& entry) -> std::string { return entry.first; });
+                           [](const auto& entry) -> const std::string& { return entry.first; });
     return loaded_drivers;
 }
 
 std::expected<app::DriverDescription, domain::DriverError> DriverCatalog::describe(const std::string_view name) const {
-    const auto package = find(name);
-    if (!package) {
+    const auto it = modules_.find(name);
+    if (it == modules_.end()) {
         return std::unexpected(domain::DriverError{domain::DriverError::Code::NOT_FOUND, {}});
     }
+    const auto& package = it->second;
     const auto& descriptor = package->descriptor();
     return app::DriverDescription{
         .name = descriptor.name,

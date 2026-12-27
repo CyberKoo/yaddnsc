@@ -17,9 +17,9 @@ public:
 
     /// Open the shared library at @p path.
     /// @return The library handle, or the dlerror() text on failure.
-    [[nodiscard]] static std::expected<SharedLibrary, std::string> open(const std::string& path);
+    [[nodiscard]] static std::expected<SharedLibrary, std::string> open(std::string path);
 
-    ~SharedLibrary();
+    ~SharedLibrary() noexcept;
 
     SharedLibrary(SharedLibrary&& other) noexcept;
     SharedLibrary& operator=(SharedLibrary&& other) noexcept;

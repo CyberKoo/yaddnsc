@@ -9,7 +9,7 @@ namespace plugin {
 
 SharedLibrary::SharedLibrary(void* handle, std::string path) noexcept : handle_(handle), path_(std::move(path)) {}
 
-std::expected<SharedLibrary, std::string> SharedLibrary::open(const std::string& path) {
+std::expected<SharedLibrary, std::string> SharedLibrary::open(std::string path) {
     // dlopen() takes a C string: a path with an embedded NUL would be
     // truncated, and the call would load a different image than requested.
     if (path.find('\0') != std::string::npos) {
@@ -22,31 +22,10 @@ std::expected<SharedLibrary, std::string> SharedLibrary::open(const std::string&
         return std::unexpected(error != nullptr ? error : "unknown dlopen error");
     }
 
-    // Keep the raw handle guarded until the last throwing step (the path
-    // copy) has completed; only then hand ownership to the RAII wrapper.
-    struct HandleGuard {
-        explicit HandleGuard(void* raw) : handle(raw) {}
-
-        ~HandleGuard() {
-            if (handle != nullptr) {
-                ::dlclose(handle);
-            }
-        }
-
-        HandleGuard(const HandleGuard&) = delete;
-        HandleGuard& operator=(const HandleGuard&) = delete;
-
-        [[nodiscard]] void* release() noexcept { return std::exchange(handle, nullptr); }
-
-        void* handle;
-    };
-
-    HandleGuard guard{raw_handle};
-    std::string owned_path = path;
-    return SharedLibrary{guard.release(), std::move(owned_path)};
+    return SharedLibrary{raw_handle, std::move(path)};
 }
 
-SharedLibrary::~SharedLibrary() {
+SharedLibrary::~SharedLibrary() noexcept {
     if (handle_ != nullptr) {
         ::dlclose(handle_);
     }

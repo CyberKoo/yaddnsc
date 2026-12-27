@@ -4,6 +4,7 @@
 #include <optional>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::optional member complete; clangd sees no spelled use
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>  // IWYU pragma: keep — sdk::HttpRequest aggregate init needs its std::vector member complete; clangd sees no spelled use
 
 #include <yaddnsc/sdk/async_driver.hpp>
@@ -71,7 +72,7 @@ Task<Result> NamecheapDriver::update(AsyncUpdateContext& context) {
 
     auto request = generate_request(cfg, params);
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 // =============================================================================
@@ -114,7 +115,7 @@ Result NamecheapDriver::check_response(const AsyncHttpResponse& response, const 
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     if (!doc) {

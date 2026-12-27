@@ -72,13 +72,12 @@ std::string build_change_body(const std::string& fqdn, std::string_view rd_type,
     xmlChar* xml_buf = nullptr;
     int xml_len = 0;
     xmlDocDumpMemory(doc.get(), &xml_buf, &xml_len);
+    const yaddnsc::sdk::xml::UniqueXmlText xml_guard(xml_buf);
 
-    if (!xml_buf)
+    if (!xml_guard || xml_len < 0)
         return {};
 
-    std::string result(reinterpret_cast<const char*>(xml_buf), static_cast<std::size_t>(xml_len));
-    xmlFree(xml_buf);
-    return result;
+    return std::string{reinterpret_cast<const char*>(xml_guard.get()), static_cast<std::size_t>(xml_len)};
 }
 
 ChangeResponse parse_change_response(std::string_view body) {
@@ -97,8 +96,8 @@ std::vector<ApiError> parse_error_response(std::string_view body) {
     if (!doc || !doc->register_ns(NS_PREFIX, R53_XMLNS))
         return {};
 
-    const auto codes = doc->all_text(XPATH_ERROR_CODE);
-    const auto messages = doc->all_text(XPATH_ERROR_MESSAGE);
+    auto codes = doc->all_text(XPATH_ERROR_CODE);
+    auto messages = doc->all_text(XPATH_ERROR_MESSAGE);
 
     // <Code> and <Message> are both present in every Route 53 <Error>; pair them
     // by position and keep an entry for whichever side is there.
@@ -108,9 +107,9 @@ std::vector<ApiError> parse_error_response(std::string_view body) {
     for (std::size_t i = 0; i < entry_count; ++i) {
         ApiError error;
         if (i < codes.size())
-            error.code = codes[i];
+            error.code = std::move(codes[i]);
         if (i < messages.size())
-            error.message = messages[i];
+            error.message = std::move(messages[i]);
         errors.push_back(std::move(error));
     }
     return errors;

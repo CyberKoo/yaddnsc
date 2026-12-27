@@ -48,6 +48,10 @@ std::string_view HostServicesContext::arena_copy(std::string_view value) {
     return string_arena_.emplace_back(value);
 }
 
+std::string_view HostServicesContext::arena_store(std::string value) {
+    return string_arena_.emplace_back(std::move(value));
+}
+
 void HostServicesContext::log(yaddnsc_log_level level, yaddnsc_string message,
                               const yaddnsc_source_location* location) {
     detail::log_record(logger_, level, message, location);
@@ -134,33 +138,34 @@ yaddnsc_status HostServicesContext::http_exchange(const yaddnsc_http_request& re
     // worker on the loop-side answer.
     auto [url, copied] = detail::copy_http_request(request, *method);
     auto call = std::make_shared<BridgeCall>(std::move(url), std::move(copied), session_);
-    auto response = bridge_->exchange(call);
+    auto response = bridge_->exchange(std::move(call));
 
     if (!response) {
-        const auto& error = response.error();
+        auto& error = response.error();
         if (error.defect) {
-            record_defect(error.defect);
+            record_defect(std::move(error.defect));
         }
         // The bridge translates cancellation, transport failures and defects
         // into the existing ABI status vocabulary before fulfilling the promise.
         const yaddnsc_status status = error.code;
         if (out_error != nullptr && out_error->struct_size >= YADDNSC_ERROR_MIN_SIZE) {
-            write_error(out_error, status, arena_copy(error.message), error.retry_after_seconds);
+            const auto retry_after = error.retry_after_seconds;
+            write_error(out_error, status, arena_store(std::move(error.message)), retry_after);
         }
         return status;
     }
 
     // Fill the caller-provided response struct; every view points into this
     // context's arena and stays valid until the cycle returns.
-    out_response->status_code = static_cast<uint32_t>(response->status());
-    const std::string_view body = arena_copy(response->text());
-    out_response->body = yaddnsc_bytes{reinterpret_cast<const uint8_t*>(body.data()), body.size()};
+    const auto& stored = response_arena_.emplace_back(std::move(*response));
+    out_response->status_code = static_cast<uint32_t>(stored.status());
+    const auto body = stored.bytes();
+    out_response->body = yaddnsc_bytes{body.data(), body.size()};
 
     auto& header_array = header_array_arena_.emplace_back();
-    header_array.reserve(response->headers().size());
-    for (const auto& [name, value] : response->headers()) {
-        header_array.push_back({yaddnsc_string{arena_copy(name).data(), name.size()},
-                                yaddnsc_string{arena_copy(value).data(), value.size()}});
+    header_array.reserve(stored.headers().size());
+    for (const auto& [name, value] : stored.headers()) {
+        header_array.push_back({yaddnsc_string{name.data(), name.size()}, yaddnsc_string{value.data(), value.size()}});
     }
     out_response->headers = header_array.data();
     out_response->header_count = header_array.size();

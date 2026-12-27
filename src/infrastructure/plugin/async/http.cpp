@@ -55,30 +55,36 @@ struct AsyncHttpPump::State {
         }
     }
 
-    static void complete_http(std::shared_ptr<State> state, const std::shared_ptr<AsyncOp>& op,
-                              AsyncHttpCompletion completion) noexcept {
-        assert(state->active_tasks > 0);
-        --state->active_tasks;
-        state->ops.erase(op->id);
+    static void complete_http(State& state, const std::uint64_t op_id, AsyncHttpCompletion completion) noexcept {
+        assert(state.active_tasks > 0);
+        --state.active_tasks;
+        state.ops.erase(op_id);
         try {
-            state->completions.push_back(std::move(completion));
+            state.completions.push_back(std::move(completion));
         } catch (...) {
-            state->record_error(std::current_exception());
+            state.record_error(std::current_exception());
         }
-        state->completion_changed.notify();
-        state->changed.notify();
+        state.completion_changed.notify();
+        state.changed.notify();
     }
 
     struct CompletionGuard {
-        std::shared_ptr<State> state;
-        std::shared_ptr<AsyncOp> op;
+        State& state;
+        std::uint64_t op_id;
         AsyncHttpCompletion completion{};
 
-        ~CompletionGuard() noexcept { complete_http(std::move(state), op, std::move(completion)); }
+        CompletionGuard(State& s, const std::uint64_t id) noexcept : state(s), op_id(id) {}
+
+        CompletionGuard(const CompletionGuard&) = delete;
+        CompletionGuard& operator=(const CompletionGuard&) = delete;
+        CompletionGuard(CompletionGuard&&) = delete;
+        CompletionGuard& operator=(CompletionGuard&&) = delete;
+
+        ~CompletionGuard() noexcept { complete_http(state, op_id, std::move(completion)); }
     };
 
     static coro::Task<void> run_http(std::shared_ptr<State> state, std::shared_ptr<AsyncOp> op) {
-        CompletionGuard guard{state, op};
+        CompletionGuard guard{*state, op->id};
         guard.completion.op_id = op->id;
         try {
             if (state->is_stopping() || op->cancel_slot.cancelled() || state->cancel_requested) {
@@ -105,7 +111,7 @@ struct AsyncHttpPump::State {
                 assert(!scoped.timed_out);
                 assert(scoped.has_value());
                 if (*scoped) {
-                    guard.completion.packet = make_http_event(op->id, **scoped);
+                    guard.completion.packet = make_http_event(op->id, std::move(**scoped));
                 } else {
                     auto& err = (*scoped).error();
                     guard.completion.packet =
@@ -126,13 +132,15 @@ struct AsyncHttpPump::State {
         }
     }
 
-    static ApplyResult apply_now(std::shared_ptr<State>& state, AsyncStepCommands& commands, const bool terminal) {
+    static ApplyResult apply_now(const std::shared_ptr<State>& state, AsyncStepCommands& commands,
+                                 const bool terminal) {
         ApplyResult result;
         if (terminal) {
             if (state->phase == Phase::RUNNING) {
                 state->phase = Phase::STOPPING;
             }
             state->cancel_all();
+            result.discarded.reserve(commands.starts.size());
             for (const auto& start : commands.starts) {
                 result.discarded.push_back(start.op_id);
             }
@@ -166,16 +174,17 @@ struct AsyncHttpPump::State {
 
             assert(state->group != nullptr);
             auto op = std::make_shared<AsyncOp>();
-            op->id = start.op_id;
+            const std::uint64_t op_id = start.op_id;
+            op->id = op_id;
             op->url = std::move(start.url);
             op->request = std::move(start.request);
-            state->ops.emplace(op->id, op);
+            state->ops.emplace(op_id, op);
             ++state->active_tasks;
             try {
-                state->group->spawn_discard(run_http(state, op));
+                state->group->spawn_discard(run_http(state, std::move(op)));
             } catch (...) {
                 --state->active_tasks;
-                state->ops.erase(op->id);
+                state->ops.erase(op_id);
                 throw;
             }
         }
@@ -195,6 +204,11 @@ struct AsyncHttpPump::State {
                             state.group = &g;
                             state.started.notify();
                         }
+
+                        GroupBind(const GroupBind&) = delete;
+                        GroupBind& operator=(const GroupBind&) = delete;
+                        GroupBind(GroupBind&&) = delete;
+                        GroupBind& operator=(GroupBind&&) = delete;
 
                         ~GroupBind() noexcept { state.group = nullptr; }
                     } bind{*state, group};
@@ -262,6 +276,11 @@ coro::Task<AsyncHttpPump::ApplyResult> AsyncHttpPump::apply(AsyncStepCommands co
         State& state;
 
         explicit ActiveApplyGuard(State& s) noexcept : state(s) { ++state.active_applies; }
+
+        ActiveApplyGuard(const ActiveApplyGuard&) = delete;
+        ActiveApplyGuard& operator=(const ActiveApplyGuard&) = delete;
+        ActiveApplyGuard(ActiveApplyGuard&&) = delete;
+        ActiveApplyGuard& operator=(ActiveApplyGuard&&) = delete;
 
         ~ActiveApplyGuard() noexcept {
             --state.active_applies;

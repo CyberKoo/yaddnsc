@@ -3,6 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glaze/glaze.hpp>
@@ -54,12 +55,12 @@ Task<Result> DigitalOceanDriver::update(AsyncUpdateContext& context) {
 
     HttpRequest request{};
     request.url = fmt::format(API_URL, fmt::arg("DOMAIN", params.domain), fmt::arg("RECORD_ID", cfg.record_id));
-    request.headers.push_back({"Authorization", fmt::format("Bearer {}", cfg.token)});
-    request.body = glz::write_json(DigitalOceanRequestBody{.data = std::string(params.ip_address)}).value_or("{}");
+    request.headers.emplace_back("Authorization", fmt::format("Bearer {}", cfg.token));
+    request.body = glz::write_json(DigitalOceanRequestBody{.data = params.ip_address}).value_or("{}");
     request.content_type = "application/json";
     request.method = Method::PUT;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result DigitalOceanDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -77,7 +78,7 @@ Result DigitalOceanDriver::check_response(const AsyncHttpResponse& response, con
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     // Error response: { "id": "...", "message": "..." }

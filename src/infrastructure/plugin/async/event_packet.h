@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,7 +37,7 @@ public:
     [[nodiscard]] const yaddnsc_event& event() const noexcept { return event_; }
 
 private:
-    friend std::shared_ptr<const AsyncEventPacket> make_http_event(std::uint64_t op_id, const http::Response& response);
+    friend std::shared_ptr<const AsyncEventPacket> make_http_event(std::uint64_t op_id, http::Response response);
     friend std::shared_ptr<const AsyncEventPacket> make_error_event(std::uint64_t op_id, yaddnsc_status status,
                                                                     std::string message,
                                                                     std::uint32_t retry_after_seconds);
@@ -45,14 +46,12 @@ private:
     yaddnsc_event event_{};
     yaddnsc_http_response response_{};
     yaddnsc_error error_{};
-    std::vector<std::pair<std::string, std::string>> header_storage_;
+    std::optional<http::Response> http_response_;
     std::vector<yaddnsc_http_header> headers_;
-    std::string body_;
     std::string error_message_;
 };
 
-[[nodiscard]] std::shared_ptr<const AsyncEventPacket> make_http_event(std::uint64_t op_id,
-                                                                      const http::Response& response);
+[[nodiscard]] std::shared_ptr<const AsyncEventPacket> make_http_event(std::uint64_t op_id, http::Response response);
 
 [[nodiscard]] std::shared_ptr<const AsyncEventPacket> make_error_event(std::uint64_t op_id, yaddnsc_status status,
                                                                        std::string message,

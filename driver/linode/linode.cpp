@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glaze/glaze.hpp>
@@ -56,12 +57,12 @@ Task<Result> LinodeDriver::update(AsyncUpdateContext& context) {
 
     HttpRequest request{};
     request.url = fmt::format(API_URL, fmt::arg("DOMAIN_ID", cfg.domain_id), fmt::arg("RECORD_ID", cfg.record_id));
-    request.headers.push_back({"Authorization", fmt::format("Bearer {}", cfg.token)});
+    request.headers.emplace_back("Authorization", fmt::format("Bearer {}", cfg.token));
     request.body = generate_body(params, cfg.ttl_sec);
     request.content_type = "application/json";
     request.method = Method::PUT;
 
-    return run_update(context, DRIVER_NAME, request, check_response);
+    return run_update(context, DRIVER_NAME, std::move(request), check_response);
 }
 
 Result LinodeDriver::check_response(const AsyncHttpResponse& response, const AsyncServices& services) {
@@ -69,7 +70,7 @@ Result LinodeDriver::check_response(const AsyncHttpResponse& response, const Asy
 
     // 429 and 5xx are retried by the next update cycle; the rest needs operator action.
     if (auto rejection = yaddnsc::sdk::transient_rejection(services, response, REJECTION_SUBJECT)) {
-        return std::unexpected(*rejection);
+        return std::unexpected(std::move(*rejection));
     }
 
     // Linode returns 200 OK with the updated record object on success.
@@ -95,7 +96,6 @@ Result LinodeDriver::check_response(const AsyncHttpResponse& response, const Asy
 }
 
 std::string LinodeDriver::generate_body(const UpdateRequest& request, std::optional<int> ttl_sec) {
-    auto body = LinodeRequestBody{
-        .name = std::string(request.subdomain), .target = std::string(request.ip_address), .ttl_sec = ttl_sec};
+    const auto body = LinodeRequestBody{.name = request.subdomain, .target = request.ip_address, .ttl_sec = ttl_sec};
     return glz::write_json(body).value_or("{}");
 }

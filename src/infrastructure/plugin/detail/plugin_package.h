@@ -32,6 +32,8 @@ public:
 
     PluginPackage(const PluginPackage&) = delete;
     PluginPackage& operator=(const PluginPackage&) = delete;
+    PluginPackage(PluginPackage&&) = delete;
+    PluginPackage& operator=(PluginPackage&&) = delete;
 
     [[nodiscard]] const PluginDescriptor& descriptor() const noexcept { return descriptor_; }
 

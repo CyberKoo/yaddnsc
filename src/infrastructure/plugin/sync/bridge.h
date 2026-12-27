@@ -88,10 +88,18 @@ class BridgeSession {
 public:
     virtual ~BridgeSession() = default;
 
+    BridgeSession(const BridgeSession&) = delete;
+    BridgeSession& operator=(const BridgeSession&) = delete;
+    BridgeSession(BridgeSession&&) = delete;
+    BridgeSession& operator=(BridgeSession&&) = delete;
+
     [[nodiscard]] virtual coro::NurseryToken admission_token() const = 0;
     [[nodiscard]] virtual bool cancelled() const noexcept = 0;
     virtual void register_call(const std::shared_ptr<BridgeCall>& call) = 0;
     virtual void unregister_call(const std::shared_ptr<BridgeCall>& call) noexcept = 0;
+
+protected:
+    BridgeSession() = default;
 };
 
 /// One bridged exchange: everything the loop side needs, plus the shared cell

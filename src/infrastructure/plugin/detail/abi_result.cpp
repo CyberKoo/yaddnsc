@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include <yaddnsc/sdk/driver_abi.h>
 #include <yaddnsc/util/format.hpp>  // IWYU pragma: keep
@@ -20,26 +21,31 @@ bool has_valid_plugin_error(const yaddnsc_error& error, yaddnsc_status returned_
 domain::DriverError map_error(yaddnsc_status status, std::string_view plugin_message, std::string_view driver_name,
                               std::string_view fqdn, std::uint32_t retry_after_seconds) {
     using Code = domain::DriverError::Code;
-    const std::string message = !plugin_message.empty()
-                                    ? std::string(plugin_message)
-                                    : fmt::format("Driver '{}' update failed for {}", driver_name, fqdn);
+    std::string message = !plugin_message.empty() ? std::string(plugin_message)
+                                                  : fmt::format("Driver '{}' update failed for {}", driver_name, fqdn);
     const std::chrono::seconds retry{retry_after_seconds};
+    Code code = Code::UNKNOWN;
     switch (status) {
         case YADDNSC_STATUS_RATE_LIMITED:
-            return {Code::RATE_LIMITED, message, retry};
+            code = Code::RATE_LIMITED;
+            break;
         case YADDNSC_STATUS_INVALID_CONFIG:
         case YADDNSC_STATUS_INTERNAL_ERROR:
-            return {Code::UNKNOWN, message, retry};
+            code = Code::UNKNOWN;
+            break;
         case YADDNSC_STATUS_NETWORK_ERROR:
         case YADDNSC_STATUS_AUTHENTICATION_FAILED:
         case YADDNSC_STATUS_UPSTREAM_REJECTED:
         case YADDNSC_STATUS_UNSUPPORTED_RECORD:
         case YADDNSC_STATUS_INVALID_RESPONSE:
-            return {Code::UPDATE_FAILED, message, retry};
+            code = Code::UPDATE_FAILED;
+            break;
         default:
             // INVALID_ARGUMENT and unknown codes indicate a contract bug.
-            return {Code::UNKNOWN, message, retry};
+            code = Code::UNKNOWN;
+            break;
     }
+    return {code, std::move(message), retry};
 }
 
 domain::DriverError invalid_plugin_result(std::string_view driver_name, std::string_view entry) {
@@ -49,10 +55,10 @@ domain::DriverError invalid_plugin_result(std::string_view driver_name, std::str
 }
 
 domain::DriverError map_validate_error(yaddnsc_status, std::string_view plugin_message, std::string_view driver_name) {
-    const std::string message = !plugin_message.empty()
-                                    ? std::string(plugin_message)
-                                    : fmt::format("Driver '{}' rejected its driver_params configuration", driver_name);
-    return {domain::DriverError::Code::UNKNOWN, message, std::chrono::seconds{0}};
+    std::string message = !plugin_message.empty()
+                              ? std::string(plugin_message)
+                              : fmt::format("Driver '{}' rejected its driver_params configuration", driver_name);
+    return {domain::DriverError::Code::UNKNOWN, std::move(message), std::chrono::seconds{0}};
 }
 
 }  // namespace plugin::detail

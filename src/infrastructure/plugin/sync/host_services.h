@@ -121,6 +121,9 @@ private:
     /// context is destroyed.
     [[nodiscard]] std::string_view arena_copy(std::string_view value);
 
+    /// Move an owned string into the arena without copying.
+    [[nodiscard]] std::string_view arena_store(std::string value);
+
     static void log_entry(void* context, yaddnsc_log_level level, yaddnsc_string message,
                           const yaddnsc_source_location* location) noexcept;
 
@@ -143,6 +146,7 @@ private:
 
     // Arenas — std::deque never invalidates references on push_back.
     std::deque<std::string> string_arena_;
+    std::deque<http::Response> response_arena_;
     std::deque<std::vector<yaddnsc_http_header>> header_array_arena_;
 };
 

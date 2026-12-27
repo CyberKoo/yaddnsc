@@ -380,30 +380,20 @@ private:
     void set_internal_error(std::string message);
 
     void prepare_request() {
-        url_ = std::string(request_.url);
-        content_type_ = std::string(request_.content_type);
-        header_storage_.clear();
         c_headers_.clear();
-        header_storage_.reserve(request_.headers.size());
-        for (const auto& header : request_.headers) {
-            header_storage_.emplace_back(std::string(header.name), std::string(header.value));
-        }
-        c_headers_.reserve(header_storage_.size());
-        for (const auto& [name, value] : header_storage_) {
+        c_headers_.reserve(request_.headers.size());
+        for (const auto& [name, value] : request_.headers) {
             c_headers_.push_back({{name.data(), name.size()}, {value.data(), value.size()}});
-        }
-        if (request_.body.has_value()) {
-            body_ = *request_.body;
         }
         c_request_ = yaddnsc_http_request{
             .struct_size = static_cast<uint32_t>(sizeof(yaddnsc_http_request)),
-            .url = {url_.data(), url_.size()},
+            .url = {request_.url.data(), request_.url.size()},
             .method = static_cast<yaddnsc_http_method>(request_.method),
             .headers = c_headers_.empty() ? nullptr : c_headers_.data(),
             .header_count = c_headers_.size(),
-            .content_type = {content_type_.data(), content_type_.size()},
+            .content_type = {request_.content_type.data(), request_.content_type.size()},
             .body = request_.body.has_value()
-                        ? yaddnsc_bytes{reinterpret_cast<const uint8_t*>(body_.data()), body_.size()}
+                        ? yaddnsc_bytes{reinterpret_cast<const uint8_t*>(request_.body->data()), request_.body->size()}
                         : yaddnsc_bytes{},
         };
     }
@@ -414,10 +404,6 @@ private:
     const void* group_id_ = nullptr;
     bool admission_failed_ = false;
     yaddnsc_http_request c_request_{};
-    std::string url_;
-    std::string content_type_;
-    std::string body_;
-    std::vector<std::pair<std::string, std::string>> header_storage_;
     std::vector<yaddnsc_http_header> c_headers_;
     AsyncExchangeResult result_{std::unexpect,
                                 HttpError{YADDNSC_STATUS_INTERNAL_ERROR, "async exchange not started", 0}};

@@ -25,7 +25,7 @@ AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage>
                                        domain::DriverUpdateCommand command,
                                        std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)),
-      pump_(std::make_shared<AsyncHttpPump>(dependencies_->http, dependencies_->exchange_budget)),
+      pump_(std::in_place, dependencies_->http, dependencies_->exchange_budget),
       services_(dependencies_->host.logger, cancelled_), payload_(std::move(command)) {}
 
 AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package, std::string driver_param_json,
@@ -80,7 +80,8 @@ bool AsyncDriverSession::finish_step(const detail::AsyncStepOutcome& outcome, co
 }
 
 coro::Task<bool> AsyncDriverSession::apply_commands(const bool terminal) {
-    auto applied = co_await pump_->apply(std::move(commands_), terminal);
+    auto commands = std::exchange(commands_, {});
+    auto applied = co_await pump_->apply(std::move(commands), terminal);
     for (const std::uint64_t op_id : applied.discarded) {
         services_.mark_delivered(op_id);
     }
@@ -110,12 +111,12 @@ detail::AsyncStepOutcome AsyncDriverSession::begin_step() {
     return detail::make_step_outcome(status, error);
 }
 
-detail::AsyncStepOutcome AsyncDriverSession::resume_step(const std::shared_ptr<const AsyncEventPacket>& event) {
+detail::AsyncStepOutcome AsyncDriverSession::resume_step(const AsyncEventPacket& event) {
     yaddnsc_error error{};
     error.struct_size = static_cast<std::uint32_t>(sizeof(error));
     const HostAsyncServicesContext::StepScope step_scope{services_, HostAsyncServicesContext::Phase::RESUME,
                                                          &commands_};
-    const auto status = package_->async_resume(handle_, event->event(), error);
+    const auto status = package_->async_resume(handle_, event.event(), error);
     return detail::make_step_outcome(status, error);
 }
 
@@ -130,7 +131,8 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::deliver_cancel(const std::s
     DriverSessionResult result;
     bool plugin_cancelled = false;
     auto cancel_event = make_cancel_event();
-    const auto cancelled = co_await detail::run_async_step([this, cancel_event] { return resume_step(cancel_event); });
+    const auto cancelled = co_await detail::run_async_step(
+        [this, cancel_event = std::move(cancel_event)] { return resume_step(*cancel_event); });
     co_await apply_commands(true);
     if (cancelled.status == YADDNSC_STATUS_PENDING) {
         result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async cancel"));
@@ -188,7 +190,8 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
         if (event->event().kind == YADDNSC_EVENT_HTTP_FINISHED) {
             services_.mark_delivered(event->event().op_id);
         }
-        const auto resumed = co_await detail::run_async_step([this, event] { return resume_step(event); });
+        const auto resumed =
+            co_await detail::run_async_step([this, event = std::move(event)] { return resume_step(*event); });
         if (resumed.status != YADDNSC_STATUS_PENDING) {
             co_await apply_commands(true);
             [[maybe_unused]] const bool resume_finished =

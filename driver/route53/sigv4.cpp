@@ -42,8 +42,8 @@ constexpr std::string_view REQUEST_TYPE = "aws4_request";
 
 SignedHeaders sign_request(std::string_view access_key_id, std::string_view secret_access_key, std::string_view region,
                            std::string_view uri_path, std::string_view body) {
-    auto amz_date = signing::iso8601_timestamp();     // "YYYYMMDDTHHmmSSZ"
-    const auto date_stamp = signing::iso8601_date();  // "YYYYMMDD"
+    auto amz_date = signing::iso8601_timestamp();                     // "YYYYMMDDTHHmmSSZ"
+    const auto date_stamp = std::string_view(amz_date).substr(0, 8);  // "YYYYMMDD"
     auto payload_hash = signing::sha256_hex(body);
 
     // Canonical headers (sorted alphabetically), terminated by a newline.
@@ -68,7 +68,7 @@ SignedHeaders sign_request(std::string_view access_key_id, std::string_view secr
     auto authorization = fmt::format("{} Credential={}/{}, SignedHeaders={}, Signature={}", SIGV4_ALGORITHM,
                                      access_key_id, credential_scope, SIGNED_HEADERS, signature);
 
-    return {amz_date, payload_hash, authorization};
+    return {std::move(amz_date), std::move(payload_hash), std::move(authorization)};
 }
 
 }  // namespace route53

@@ -33,13 +33,14 @@ namespace yaddnsc::sdk {
     for (const auto& [name, value] : request.headers) {
         headers.append(name);
         headers.append("=");
-        headers.append(redact::redact_header(name, value));
+        headers.append(redact::is_sensitive_header(name) ? std::string_view("***") : std::string_view(value));
         headers.append("; ");
     }
     if (headers.size() >= 2)
         headers.erase(headers.size() - 2);
+    const std::string_view body_view = request.body ? std::string_view(*request.body) : std::string_view{};
     return fmt::format(R"(Request(body="{}", content_type="{}", method="{}", url="{}", header="{}"))",
-                       redact::truncate_for_log(redact::redact_body(request.body.value_or(""), request.content_type)),
+                       redact::truncate_for_log(redact::redact_body(body_view, request.content_type)),
                        request.content_type, method_name(request.method), redact::redact_url_query(request.url),
                        headers);
 }
@@ -72,7 +73,7 @@ template<typename Services, typename Response, typename CheckResponse>
                                  params.record_type, response.error().message);
                  });
         return std::unexpected(
-            Error{response.error().status, response.error().message, response.error().retry_after_seconds});
+            Error{response.error().status, std::move(response.error().message), response.error().retry_after_seconds});
     }
     auto checked = std::invoke(std::forward<CheckResponse>(check_response), *response, Services{services});
     if (!checked) {

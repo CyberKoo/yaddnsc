@@ -72,7 +72,7 @@ inline HttpError capacity_error() {
 inline std::expected<ExchangeSlotLease, HttpError> acquire_slot(AsyncExchangeHost& host) {
     auto index = host.reserve_slot();
     if (!index) {
-        return std::unexpected(index.error());
+        return std::unexpected(std::move(index.error()));
     }
     return ExchangeSlotLease{host, *index};
 }
@@ -85,7 +85,7 @@ inline std::expected<ExchangeSlotBatch, HttpError> reserve_group(AsyncExchangeHo
     for (std::size_t i = 0; i < count; ++i) {
         auto lease = acquire_slot(host);
         if (!lease) {
-            return std::unexpected(lease.error());
+            return std::unexpected(std::move(lease.error()));
         }
         leases.items[i] = std::move(*lease);
     }
@@ -154,7 +154,7 @@ inline bool ExchangeAwaitable::await_suspend(std::coroutine_handle<> handle) {
 inline AsyncWhenAllOperation AsyncServices::when_all(std::vector<HttpRequest> requests) const {
     auto leases = detail::reserve_group(*host_, requests.size());
     if (!leases) {
-        return std::unexpected(leases.error());
+        return std::unexpected(std::move(leases.error()));
     }
     return detail::run_when_all(*host_, std::move(requests), std::move(*leases));
 }
@@ -163,7 +163,7 @@ inline AsyncWhenAnyOperation AsyncServices::when_any(std::vector<HttpRequest> re
                                                      AsyncWhenAnyPolicy policy) const {
     auto leases = detail::reserve_group(*host_, requests.size());
     if (!leases) {
-        return std::unexpected(leases.error());
+        return std::unexpected(std::move(leases.error()));
     }
     return detail::run_exchange_group(*host_, std::move(requests), std::move(*leases), policy);
 }
@@ -187,8 +187,8 @@ inline void ExchangeAwaitable::set_response(const yaddnsc_http_response& respons
     value.body = std::string(detail::to_view(response.body));
     value.headers.reserve(response.header_count);
     for (size_t i = 0; i < response.header_count; ++i) {
-        value.headers.push_back({std::string(detail::to_view(response.headers[i].name)),
-                                 std::string(detail::to_view(response.headers[i].value))});
+        value.headers.emplace_back(std::string(detail::to_view(response.headers[i].name)),
+                                   std::string(detail::to_view(response.headers[i].value)));
     }
     result_ = std::move(value);
 }
