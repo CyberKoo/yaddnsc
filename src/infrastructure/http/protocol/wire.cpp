@@ -30,9 +30,13 @@ std::string_view method_name(const Method method) noexcept {
 
 std::string serialize(const WireRequest& request) {
     const std::size_t body_size = request.body.has_value() ? request.body->size() : 0;
+    std::size_t headers_size = 0;
+    for (const auto& [name, value] : request.headers) {
+        headers_size += name.size() + value.size() + 4;
+    }
 
     std::string out;
-    out.reserve(64 + request.target.size() + body_size);
+    out.reserve(24 + request.target.size() + headers_size + body_size);
 
     out += method_name(request.method);
     out += ' ';

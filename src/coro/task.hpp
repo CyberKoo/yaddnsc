@@ -94,12 +94,12 @@ private:
 namespace detail {
 
 template<typename T>
-Task<T> TaskPromise<T>::get_return_object() {
+Task<T> TaskPromise<T>::get_return_object() noexcept {
     const auto handle = std::coroutine_handle<TaskPromise>::from_promise(*this);
     return Task<T>{handle};
 }
 
-inline Task<void> TaskPromise<void>::get_return_object() {
+inline Task<void> TaskPromise<void>::get_return_object() noexcept {
     const auto handle = std::coroutine_handle<TaskPromise>::from_promise(*this);
     return Task<void>{handle};
 }

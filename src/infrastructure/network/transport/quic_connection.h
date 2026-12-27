@@ -134,6 +134,8 @@ public:
     QuicConnectionFactory() = default;
     QuicConnectionFactory(const QuicConnectionFactory&) = delete;
     QuicConnectionFactory& operator=(const QuicConnectionFactory&) = delete;
+    QuicConnectionFactory(QuicConnectionFactory&&) = delete;
+    QuicConnectionFactory& operator=(QuicConnectionFactory&&) = delete;
     virtual ~QuicConnectionFactory() = default;
 
     /// Build a QUIC connection to @p address:@p port. A null trust context fails
@@ -142,7 +144,7 @@ public:
                                                                       const ConnectOptions& options,
                                                                       const TlsOptions& tls_options,
                                                                       std::shared_ptr<const QuicContext> quic_context,
-                                                                      const QuicAppErrorCodes& app_errors = {}) = 0;
+                                                                      QuicAppErrorCodes app_errors = {}) = 0;
 };
 
 }  // namespace net

@@ -91,7 +91,7 @@ coro::Task<std::expected<Response, Error>> exchange_hop(const Origin& origin, st
 
 }  // namespace
 
-coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri current_uri, Request request,
+coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri current_uri, const Request& initial_request,
                                                               const Options& options, Session* initial_session,
                                                               bool session_locked) {
     Origin origin{
@@ -100,6 +100,7 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri curre
         .port = effective_port(current_uri),
     };
     std::string target = current_uri.target();
+    std::optional<Request> redirected_request;
 
     for (int redirect_count = 0;; ++redirect_count) {
         if ((origin.scheme != "http" && origin.scheme != "https") || origin.host.empty()) {
@@ -109,12 +110,14 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri curre
                           ? "invalid request URL"
                           : fmt::format(R"(invalid URL: "{}")", redacted_url(current_uri.get_raw_uri()))});
         }
-        auto response = co_await exchange_hop(origin, target, request, options, initial_session, session_locked);
+        const Request& active_request = redirected_request ? *redirected_request : initial_request;
+        auto response =
+            co_await exchange_hop(origin, std::move(target), active_request, options, initial_session, session_locked);
         if (!response) {
             co_return std::unexpected(std::move(response.error()));
         }
-        auto eval =
-            evaluate_redirect(response->status(), response->headers(), redirect_count, options, request, current_uri);
+        auto eval = evaluate_redirect(response->status(), response->headers(), redirect_count, options, active_request,
+                                      current_uri);
         if (!eval.plan) {
             if (eval.limit_reached) {
                 co_return std::unexpected(Error{ErrorCode::REDIRECT_LIMIT_EXCEEDED, "redirect limit exceeded"});
@@ -129,15 +132,16 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri curre
             SPDLOG_DEBUG("HTTP redirect {} \"{}\" -> \"{}\"", response->status(),
                          redacted_url(current_uri.get_raw_uri()), redacted_url(eval.plan->uri.get_raw_uri()));
         }
-        request = std::move(eval.plan->next);
+        redirected_request = std::move(eval.plan->next);
         current_uri = std::move(eval.plan->uri);
         origin = std::move(eval.plan->origin);
         target = std::move(eval.plan->target);
     }
 }
 
-coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, Request request, const Options& options,
-                                                              Session* initial_session, const bool session_locked) {
+coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, const Request& request,
+                                                              const Options& options, Session* initial_session,
+                                                              const bool session_locked) {
     auto uri = support::Uri::parse(url);
     if (!uri || (uri->get_schema() != "http" && uri->get_schema() != "https") || uri->get_host().empty()) {
         co_return std::unexpected(
@@ -145,8 +149,7 @@ coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, R
                                               ? "invalid request URL"
                                               : fmt::format(R"(invalid URL: "{}")", redacted_url(url))});
     }
-    co_return co_await exchange_redirects(std::move(*uri), std::move(request), options, initial_session,
-                                          session_locked);
+    co_return co_await exchange_redirects(std::move(*uri), request, options, initial_session, session_locked);
 }
 
 }  // namespace http::detail

@@ -235,7 +235,8 @@ std::expected<std::string, domain::DnsErrorInfo> dns::RecordParser::parse_record
 }
 
 std::expected<dns::ParsedResponse, domain::DnsErrorInfo> dns::RecordParser::parse_response(
-    const std::span<const std::uint8_t> data, const std::string& host, const std::optional<RecordType> type_filter) {
+    const std::span<const std::uint8_t> data, const std::string_view host,
+    const std::optional<RecordType> type_filter) {
     auto message = parse_message(data);
     if (!message) {
         return std::unexpected(std::move(message.error()));
@@ -259,7 +260,8 @@ std::expected<dns::ParsedResponse, domain::DnsErrorInfo> dns::RecordParser::pars
 }
 
 std::expected<dns::FormattedResponse, domain::DnsErrorInfo> dns::RecordParser::parse_strings(
-    const std::span<const std::uint8_t> data, const std::string& host, const std::optional<RecordType> type_filter) {
+    const std::span<const std::uint8_t> data, const std::string_view host,
+    const std::optional<RecordType> type_filter) {
     auto msg = parse_message(data, false);
     if (!msg) {
         return std::unexpected(std::move(msg.error()));

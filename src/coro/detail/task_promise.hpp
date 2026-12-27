@@ -12,6 +12,8 @@
 #include <type_traits>
 #include <utility>
 
+#include <concepts>
+
 #include "coro/cancel_scope.h"
 #include "coro/detail/execution_record.hpp"
 #include "coro/detail/execution_scheduler.h"
@@ -104,7 +106,7 @@ struct TaskPromise : PromiseBase {
     ResultState<T>* result = nullptr;
 
     /// Defined in task.hpp, after Task<T> is complete: it constructs one.
-    Task<T> get_return_object();
+    Task<T> get_return_object() noexcept;
 
     /// Lazy task: the frame starts suspended, so calling a task function runs
     /// nothing until the result is awaited.
@@ -117,9 +119,11 @@ struct TaskPromise : PromiseBase {
     /// constructor does: the coroutine's own machinery then routes the failure
     /// to unhandled_exception(), so no success is ever published for a body that
     /// did not finish writing one.
-    void return_value(T value) {
+    template<typename U = T>
+        requires std::convertible_to<U&&, T>
+    void return_value(U&& value) {
         assert(result != nullptr && "return_value() before the activation bound the result slot");
-        result->write_value(std::move(value));
+        result->write_value(std::forward<U>(value));
     }
 };
 
@@ -130,7 +134,7 @@ struct TaskPromise<void> : PromiseBase {
     ResultState<void>* result = nullptr;
 
     /// Defined in task.hpp, after Task<void> is complete: it constructs one.
-    Task<void> get_return_object();
+    Task<void> get_return_object() noexcept;
 
     /// Lazy task: the frame starts suspended (see TaskPromise<T>).
     std::suspend_always initial_suspend() noexcept { return {}; }

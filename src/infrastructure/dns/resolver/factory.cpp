@@ -89,16 +89,26 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const do
     if (settings.servers.empty()) {
         return std::unexpected("ResolverSettings.servers must not be empty");
     }
-    const net::HostResolver shared_resolve =
-        deps.resolve ? deps.resolve : make_bootstrap_resolver(settings.bootstrap_servers, policy);
+    net::HostResolver fallback_resolve;
+    const auto resolve_for_backend = [&]() -> const net::HostResolver& {
+        if (deps.resolve) {
+            return deps.resolve;
+        }
+        if (!fallback_resolve) {
+            fallback_resolve = make_bootstrap_resolver(settings.bootstrap_servers, policy);
+        }
+        return fallback_resolve;
+    };
     std::vector<std::unique_ptr<Resolver>> backends;
     backends.reserve(settings.servers.size());
     for (const auto& server : settings.servers) {
         auto endpoint = parse_resolver_endpoint(server);
         if (!endpoint) {
-            return std::unexpected(endpoint.error().front());
+            return std::unexpected(std::move(endpoint.error().front()));
         }
-        auto backend = make_backend(*endpoint, deps, shared_resolve, policy);
+        auto backend = make_backend(
+            *endpoint, deps, endpoint->kind == ResolverEndpoint::Kind::CLASSIC ? deps.resolve : resolve_for_backend(),
+            policy);
         if (!backend) {
             return std::unexpected(std::move(backend.error()));
         }
@@ -131,9 +141,8 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const do
 }
 
 std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
-    const domain::ResolverSettings& settings, const std::shared_ptr<const net::TlsContext>& tls_context,
-    Policy policy) {
-    return make_dispatcher(settings, DispatcherDependencies{.tls_context = tls_context}, policy);
+    const domain::ResolverSettings& settings, std::shared_ptr<const net::TlsContext> tls_context, Policy policy) {
+    return make_dispatcher(settings, DispatcherDependencies{.tls_context = std::move(tls_context)}, policy);
 }
 
 }  // namespace dns

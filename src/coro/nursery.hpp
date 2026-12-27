@@ -46,7 +46,11 @@ public:
     /// or the result is already reserved or consumed by another consumer.
     /// Cancelling the awaiting scope throws coro::Cancelled and releases the
     /// claim without consuming the result or cancelling the producer.
-    detail::JoinAwaiter<T> operator co_await() noexcept { return detail::JoinAwaiter<T>{entry_}; }
+    [[nodiscard]] detail::JoinAwaiter<T> operator co_await() const& noexcept { return detail::JoinAwaiter<T>{entry_}; }
+
+    [[nodiscard]] detail::JoinAwaiter<T> operator co_await() && noexcept {
+        return detail::JoinAwaiter<T>{std::move(entry_)};
+    }
 
 private:
     friend class Nursery;
@@ -68,6 +72,8 @@ class Nursery {
 public:
     Nursery(const Nursery&) = delete;
     Nursery& operator=(const Nursery&) = delete;
+    Nursery(Nursery&&) = delete;
+    Nursery& operator=(Nursery&&) = delete;
 
     /// Start `task` as a child of this nursery and return its result handle.
     ///
@@ -94,8 +100,8 @@ public:
     /// contract as spawn().
     void spawn_discard(Task<void> task) {
         check_admission(task.valid());
-        auto entry = state_->prepare_child<void>(nullptr);
-        start_nursery_child(task, *entry);
+        auto& entry = state_->prepare_discard_child();
+        start_nursery_child(task, entry);
     }
 
     /// Await the next unconsumed child result of type `T`.

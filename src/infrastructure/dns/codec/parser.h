@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/codec/types.h"
@@ -39,11 +40,11 @@ public:
         std::span<const std::uint8_t> data, bool copy_rdata = true);
 
     [[nodiscard]] static std::expected<ParsedResponse, domain::DnsErrorInfo> parse_response(
-        std::span<const std::uint8_t> data, const std::string& host = {},
+        std::span<const std::uint8_t> data, std::string_view host = {},
         std::optional<RecordType> type_filter = std::nullopt);
 
     [[nodiscard]] static std::expected<FormattedResponse, domain::DnsErrorInfo> parse_strings(
-        std::span<const std::uint8_t> data, const std::string& host = {},
+        std::span<const std::uint8_t> data, std::string_view host = {},
         std::optional<RecordType> type_filter = std::nullopt);
 
     [[nodiscard]] const ParsedMessage& message() const noexcept { return message_; }

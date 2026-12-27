@@ -95,9 +95,9 @@ void NurseryState::close() noexcept {
     lifetime_->nursery = nullptr;
 }
 
-void NurseryState::on_body_failed(std::exception_ptr error, const bool cancelled) noexcept {
+void NurseryState::on_body_failed(const std::exception_ptr& error, const bool cancelled) noexcept {
     if (!supervisor_ && !cancelled && !first_error_) {
-        first_error_ = std::move(error);
+        first_error_ = error;
     }
     scope_.cancel();
 }
@@ -117,12 +117,12 @@ void NurseryState::clear_results() noexcept {
         static_cast<void>(tag);
         ch.clear();
     }
-    for (auto& entry : children_) {
+    for (const auto& entry : children_) {
         entry->result()->expire();
         entry->owner = nullptr;
         entry->channel = nullptr;
     }
-    for (auto& entry : children_) {
+    for (const auto& entry : children_) {
         entry->clear_payload(*entry);
     }
     children_.clear();

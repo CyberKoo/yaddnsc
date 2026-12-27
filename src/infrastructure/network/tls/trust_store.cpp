@@ -24,7 +24,7 @@ namespace net::detail {
 namespace {
 
 #if OPENSSL_VERSION_NUMBER >= 0x30300000L
-void free_object_stack(STACK_OF(X509_OBJECT) * stack) {
+void free_object_stack(STACK_OF(X509_OBJECT) * stack) noexcept {
     sk_X509_OBJECT_pop_free(stack, X509_OBJECT_free);
 }
 #endif
@@ -40,7 +40,6 @@ std::expected<void, IoError> load_trust_directory(X509_STORE& store, const std::
     }
 
     struct IndexedFile {
-        std::string prefix;
         std::uint64_t index;
         unsigned long hash;
         bool crl;
@@ -71,22 +70,31 @@ std::expected<void, IoError> load_trust_directory(X509_STORE& store, const std::
         }
         unsigned long hash = 0;
         std::from_chars(name.data(), name.data() + 8, hash, 16);
-        files.push_back(
-            {name.substr(0, suffix.starts_with('r') ? 10 : 9), index, hash, suffix.starts_with('r'), entry->path()});
+        files.emplace_back(index, hash, suffix.starts_with('r'), entry->path());
     }
     if (error) {
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
     std::ranges::sort(files, [](const IndexedFile& left, const IndexedFile& right) {
-        return left.prefix == right.prefix ? left.index < right.index : left.prefix < right.prefix;
+        if (left.hash != right.hash) {
+            return left.hash < right.hash;
+        }
+        if (left.crl != right.crl) {
+            return left.crl < right.crl;
+        }
+        return left.index < right.index;
     });
 
-    std::string prefix;
+    bool has_bucket = false;
+    unsigned long current_hash = 0;
+    bool current_crl = false;
     std::uint64_t expected_index = 0;
     bool certificate_loaded = false;
     for (const auto& file : files) {
-        if (file.prefix != prefix) {
-            prefix = file.prefix;
+        if (!has_bucket || file.hash != current_hash || file.crl != current_crl) {
+            has_bucket = true;
+            current_hash = file.hash;
+            current_crl = file.crl;
             expected_index = 0;
         }
         if (file.index != expected_index) {

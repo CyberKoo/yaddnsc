@@ -47,7 +47,7 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, Error>> resolve_host(
     }
     auto resolved = co_await options.resolve(std::move(host), options.address_family);
     if (!resolved) {
-        co_return std::unexpected(Error{ErrorCode::RESOLVE_FAILED, resolved.error().message});
+        co_return std::unexpected(Error{ErrorCode::RESOLVE_FAILED, std::move(resolved.error().message)});
     }
     co_return std::move(*resolved);
 }
@@ -58,7 +58,7 @@ coro::Task<std::expected<std::unique_ptr<net::Stream>, Error>> connect_stream(
     const bool tls = scheme == "https";
     net::DefaultStreamFactory fallback;
     net::StreamFactory& factory = options.factory != nullptr ? *options.factory : fallback;
-    const net::TlsOptions tls_options = tls ? net::resolve_sni(options.tls, host) : options.tls;
+    const net::TlsOptions tls_options = tls ? net::resolve_sni(options.tls, host) : net::TlsOptions{};
 
     auto dialed = co_await net::dial_first(addresses, options.connect_timeout, [&](const domain::InetAddress& address) {
         return tls ? factory.create_tls(address, port, options.connect, tls_options, options.tls_context)

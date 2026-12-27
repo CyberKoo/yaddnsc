@@ -17,11 +17,9 @@ namespace {
     return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
-void strip_auth_headers(Request& request) {
-    std::erase_if(request.headers, [](const auto& field) {
-        return yaddnsc::util::iequals(field.first, "Authorization") || yaddnsc::util::iequals(field.first, "Cookie") ||
-               yaddnsc::util::iequals(field.first, "Proxy-Authorization");
-    });
+[[nodiscard]] bool is_auth_header(const std::string_view name) noexcept {
+    return yaddnsc::util::iequals(name, "Authorization") || yaddnsc::util::iequals(name, "Cookie") ||
+           yaddnsc::util::iequals(name, "Proxy-Authorization");
 }
 
 }  // namespace
@@ -56,33 +54,43 @@ RedirectEval evaluate_redirect(const int status, const std::multimap<std::string
     }
     const std::uint16_t port = effective_port(*resolved);
     const std::uint16_t current_port = effective_port(current_uri);
+    const bool cross_origin = resolved->get_schema() != current_uri.get_schema() ||
+                              resolved->get_host() != current_uri.get_host() || port != current_port;
+    const bool preserve_body = status == 307 || status == 308;
+    if (preserve_body && cross_origin && current.body.has_value()) {
+        return {};
+    }
+
+    Request next;
+    next.method = preserve_body ? current.method : Method::GET;
+    next.replay_safe = current.replay_safe;
+    if (preserve_body) {
+        next.body = current.body;
+        next.content_type = current.content_type;
+    }
+    if (cross_origin) {
+        for (const auto& [name, value] : current.headers) {
+            if (!is_auth_header(name)) {
+                next.headers.emplace(name, value);
+            }
+        }
+    } else {
+        next.headers = current.headers;
+    }
+
     std::string target = resolved->target();
     Origin origin{
         .scheme = std::string(resolved->get_schema()),
         .host = std::string(resolved->get_host()),
         .port = port,
     };
-    const bool cross_origin = resolved->get_schema() != current_uri.get_schema() ||
-                              resolved->get_host() != current_uri.get_host() || port != current_port;
-    RedirectPlan plan{
-        .next = current,
-        .uri = std::move(*resolved),
-        .origin = std::move(origin),
-        .target = std::move(target),
-        .cross_origin = cross_origin,
-    };
-    if ((status == 307 || status == 308) && plan.cross_origin && plan.next.body.has_value()) {
-        return {};
-    }
-    if (status != 307 && status != 308) {
-        plan.next.method = Method::GET;
-        plan.next.body = std::nullopt;
-        plan.next.content_type.clear();
-    }
-    if (plan.cross_origin) {
-        strip_auth_headers(plan.next);
-    }
-    return {.plan = std::move(plan)};
+    return {.plan = RedirectPlan{
+                .next = std::move(next),
+                .uri = std::move(*resolved),
+                .origin = std::move(origin),
+                .target = std::move(target),
+                .cross_origin = cross_origin,
+            }};
 }
 
 }  // namespace http

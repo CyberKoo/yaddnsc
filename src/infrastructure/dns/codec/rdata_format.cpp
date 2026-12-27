@@ -43,6 +43,7 @@ using FormatResult = std::expected<std::string, domain::DnsErrorInfo>;
 [[nodiscard]] FormatResult format_txt(const std::span<const std::uint8_t> rdata) {
     const auto rdlen = rdata.size();
     std::string result;
+    result.reserve(rdlen);
     std::size_t pos = 0;
     while (pos < rdlen) {
         const auto seg_len = static_cast<std::size_t>(rdata[pos]);

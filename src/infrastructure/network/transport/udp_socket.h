@@ -46,7 +46,7 @@ public:
     ///                default meaning of UNSPECIFIED) or IPV6.
     explicit UdpSocket(domain::AddressFamily family = domain::AddressFamily::IPV4);
 
-    ~UdpSocket();
+    ~UdpSocket() noexcept;
 
     UdpSocket(const UdpSocket&) = delete;
     UdpSocket& operator=(const UdpSocket&) = delete;

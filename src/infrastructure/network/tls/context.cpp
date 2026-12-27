@@ -25,7 +25,7 @@
 namespace net {
 namespace {
 
-[[nodiscard]] std::optional<std::string> resolve_ca_bundle(const TlsTrustOptions& options) {
+[[nodiscard]] const std::optional<std::string>& resolve_ca_bundle(const TlsTrustOptions& options) {
     if (options.ca_bundle) {
         return options.ca_bundle;
     }
@@ -80,7 +80,7 @@ std::expected<std::shared_ptr<const TlsContext>, IoError> TlsContext::create(con
         return std::make_shared<TlsContext>(ConstructionKey{}, std::move(context));
     }
 
-    const std::optional<std::string> bundle = resolve_ca_bundle(options);
+    const std::optional<std::string>& bundle = resolve_ca_bundle(options);
     if (bundle) {
         if (SSL_CTX_load_verify_locations(context.get(), bundle->c_str(), nullptr) != 1) {
             if (logging::level_enabled(spdlog::level::debug)) {

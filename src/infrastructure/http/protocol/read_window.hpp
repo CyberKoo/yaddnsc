@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace http::protocol {
 
@@ -27,8 +28,17 @@ public:
     /// Consumed-prefix size below which compaction is never attempted.
     static constexpr std::size_t COMPACT_THRESHOLD = 4096;
 
+    /// Start with an empty window.
+    ReadWindow() noexcept = default;
+
     /// Seed the window with bytes already read past the header block.
-    explicit ReadWindow(std::string_view initial = {}) : data_(initial) {}
+    explicit ReadWindow(std::string_view initial) : data_(initial) {}
+
+    /// Seed the window from a C string literal without ambiguity.
+    explicit ReadWindow(const char* initial) : data_(initial) {}
+
+    /// Seed the window by taking ownership of an existing buffer without copying.
+    explicit ReadWindow(std::string initial) noexcept : data_(std::move(initial)) {}
 
     /// The unconsumed bytes.
     [[nodiscard]] std::string_view view() const noexcept { return std::string_view(data_).substr(consumed_); }
@@ -54,10 +64,16 @@ public:
 
     /// Take the unconsumed remainder as a string, emptying the window.
     [[nodiscard]] std::string take_rest() {
-        std::string rest{view()};
-        data_.clear();
-        consumed_ = 0;
-        return rest;
+        if (consumed_ >= data_.size()) {
+            data_.clear();
+            consumed_ = 0;
+            return {};
+        }
+        if (consumed_ > 0) {
+            data_.erase(0, consumed_);
+            consumed_ = 0;
+        }
+        return std::exchange(data_, {});
     }
 
 private:

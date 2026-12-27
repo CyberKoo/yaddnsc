@@ -13,7 +13,7 @@ namespace net {
 
 UdpSocket::UdpSocket(const domain::AddressFamily family) : family_(family) {}
 
-UdpSocket::~UdpSocket() {
+UdpSocket::~UdpSocket() noexcept {
     close();
 }
 

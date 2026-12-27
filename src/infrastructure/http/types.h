@@ -32,7 +32,7 @@ struct Request {
     std::string content_type{};
     bool replay_safe{false};
 
-    void set_body(const std::string_view text) { body = std::string(text); }
+    void set_body(const std::string_view text) { body.emplace(text); }
 
     void set_body(const std::span<const std::uint8_t> bytes) {
         body.emplace(reinterpret_cast<const char*>(bytes.data()), bytes.size());

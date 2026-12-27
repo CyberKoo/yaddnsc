@@ -10,6 +10,7 @@
 #define YADDNSC_CORO_SCOPE_OUTCOME_HPP
 
 #include <optional>
+#include <utility>
 
 #include "coro/fwd.h"
 
@@ -37,10 +38,16 @@ struct ScopeOutcome {
     [[nodiscard]] explicit operator bool() const noexcept { return value.has_value(); }
 
     /// The body's value. Precondition: has_value().
-    [[nodiscard]] T& operator*() noexcept { return *value; }
+    [[nodiscard]] T& operator*() & noexcept { return *value; }
 
     /// The body's value. Precondition: has_value().
-    [[nodiscard]] const T& operator*() const noexcept { return *value; }
+    [[nodiscard]] const T& operator*() const& noexcept { return *value; }
+
+    /// The body's value. Precondition: has_value().
+    [[nodiscard]] T&& operator*() && noexcept { return std::move(*value); }
+
+    /// The body's value. Precondition: has_value().
+    [[nodiscard]] const T&& operator*() const&& noexcept { return std::move(*value); }
 
     /// The body's value. Precondition: has_value().
     [[nodiscard]] T* operator->() noexcept { return &*value; }

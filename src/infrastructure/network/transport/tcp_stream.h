@@ -44,7 +44,7 @@ public:
     /// @param options  Connection-level options.
     TcpStream(domain::InetAddress address, std::uint16_t port, ConnectOptions options = {});
 
-    ~TcpStream() override;
+    ~TcpStream() noexcept override;
 
     TcpStream(const TcpStream&) = delete;
     TcpStream& operator=(const TcpStream&) = delete;

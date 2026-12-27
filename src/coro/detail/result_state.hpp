@@ -74,11 +74,11 @@ public:
     /// Store the exception a frame captured and classify it: coro::Cancelled
     /// becomes CANCELLED, every other exception a defect. This is the
     /// unhandled-exception write path, so it may neither throw nor allocate.
-    void capture_exception(const std::exception_ptr& error) noexcept {
-        error_ = error;
+    void capture_exception(std::exception_ptr error) noexcept {
+        error_ = std::move(error);
         content_ = ResultContent::ERROR;
         try {
-            std::rethrow_exception(error);
+            std::rethrow_exception(error_);
         } catch (const Cancelled&) {
             content_ = ResultContent::CANCELLED;
         } catch (...) {

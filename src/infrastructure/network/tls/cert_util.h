@@ -13,7 +13,7 @@ namespace net::cert {
 /// The result is cached after the first invocation.
 ///
 /// @return  Path to a CA bundle file, or std::nullopt.
-[[nodiscard]] std::optional<std::string> discover_ca_bundle();
+[[nodiscard]] const std::optional<std::string>& discover_ca_bundle();
 }  // namespace net::cert
 
 #endif  // YADDNSC_INFRASTRUCTURE_NETWORK_TLS_CERT_UTIL_H

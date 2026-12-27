@@ -90,24 +90,25 @@ struct Attempt {
 /// The same failure precedence applies to sequential and concurrent searches.
 class BatchErrors {
 public:
-    void note(const Attempt& attempt) {
+    void note(const std::uint64_t id, domain::DnsErrorInfo error) {
         // A recovery result supersedes that backend's earlier transient failure.
-        errors_.insert_or_assign(attempt.id, attempt.error);
+        errors_.insert_or_assign(id, std::move(error));
     }
 
-    [[nodiscard]] domain::DnsErrorInfo best(const std::string& host) const {
+    [[nodiscard]] domain::DnsErrorInfo best(const std::string_view host) const {
         if (errors_.empty())
             return {domain::DnsError::UNKNOWN, fmt::format(R"(No resolver reported a diagnosis for "{}")", host)};
-        auto result = errors_.begin()->second;
+        const domain::DnsErrorInfo* chosen = &errors_.begin()->second;
         std::size_t nxdomains = 0;
         std::size_t nodata = 0;
         for (const auto& entry : errors_) {
             const auto& error = entry.second;
             nxdomains += error.code == domain::DnsError::NX_DOMAIN ? 1U : 0U;
             nodata += error.code == domain::DnsError::NODATA ? 1U : 0U;
-            if (dns::error_priority(error.code) > dns::error_priority(result.code))
-                result = error;
+            if (dns::error_priority(error.code) > dns::error_priority(chosen->code))
+                chosen = &error;
         }
+        auto result = *chosen;
         if ((nxdomains != 0 && result.code != domain::DnsError::NX_DOMAIN) ||
             (nodata != 0 && result.code != domain::DnsError::NODATA)) {
             result.message += fmt::format("; negative responses: NXDOMAIN={}, NODATA={}", nxdomains, nodata);
@@ -126,15 +127,17 @@ private:
 /// waiting for a whole wave to settle. Negative answers and endpoint failures
 /// free slots too; only INVALID_QUERY ends the search without a positive answer.
 [[nodiscard]] coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> run_concurrent_race(
-    const std::span<Resolver* const> resolvers, std::string host, const domain::RecordKind kind, BatchErrors& errors,
-    std::vector<Resolver*>& retry, const std::size_t max_concurrent) {
+    const std::span<Resolver* const> resolvers, const std::string_view host, const domain::RecordKind kind,
+    BatchErrors& errors, std::vector<Resolver*>& retry, const std::size_t max_concurrent) {
     std::optional<std::vector<std::string>> winner;
 
     co_await coro::run_bounded_race<Attempt>(
         resolvers.size(), max_concurrent,
-        [resolvers, &host, kind](const std::size_t index) { return attempt_one(*resolvers[index], host, kind); },
-        [&winner, &errors, &retry, &host](Attempt attempt) -> bool {
-            [[maybe_unused]] const std::string& trace_host = host;
+        [resolvers, host, kind](const std::size_t index) {
+            return attempt_one(*resolvers[index], std::string{host}, kind);
+        },
+        [&winner, &errors, &retry, host](Attempt attempt) -> bool {
+            [[maybe_unused]] const std::string_view trace_host = host;
             if (attempt.ok) {
                 SPDLOG_TRACE(R"(Resolver #{} returned {} record(s) for "{}")", attempt.id, attempt.records.size(),
                              trace_host);
@@ -143,7 +146,7 @@ private:
             }
 
             const auto code = attempt.error.code;
-            errors.note(attempt);
+            errors.note(attempt.id, std::move(attempt.error));
             if (detail::is_definitive(code)) {
                 SPDLOG_TRACE(R"(Resolver #{} failed for "{}": {})", attempt.id, trace_host, domain::error_to_str(code));
                 return true;
@@ -169,10 +172,10 @@ private:
 
 /// Walk backends in order; stop on any answer or definitive failure.
 [[nodiscard]] coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> run_sequential(
-    const std::span<Resolver* const> order, std::string host, const domain::RecordKind kind, BatchErrors& errors,
-    std::vector<Resolver*>& retry) {
+    const std::span<Resolver* const> order, const std::string_view host, const domain::RecordKind kind,
+    BatchErrors& errors, std::vector<Resolver*>& retry) {
     for (Resolver* resolver : order) {
-        auto attempt = co_await attempt_one(*resolver, host, kind);
+        auto attempt = co_await attempt_one(*resolver, std::string{host}, kind);
         const auto id = attempt.id;
         if (attempt.ok) {
             if (attempt.records.size() > 1) {
@@ -186,13 +189,13 @@ private:
             co_return std::move(attempt.records);
         }
 
-        SPDLOG_TRACE(R"(Fallback resolver #{} failed for "{}": {})", id, host,
-                     domain::error_to_str(attempt.error.code));
-        if (detail::is_definitive(attempt.error.code)) {
+        const auto code = attempt.error.code;
+        SPDLOG_TRACE(R"(Fallback resolver #{} failed for "{}": {})", id, host, domain::error_to_str(code));
+        if (detail::is_definitive(code)) {
             co_return std::unexpected(std::move(attempt.error));
         }
-        errors.note(attempt);
-        if (attempt.error.code == domain::DnsError::CONNECTION || attempt.error.code == domain::DnsError::RETRY)
+        errors.note(attempt.id, std::move(attempt.error));
+        if (code == domain::DnsError::CONNECTION || code == domain::DnsError::RETRY)
             retry.push_back(resolver);
         SPDLOG_TRACE(R"(Fallback resolver #{} could not answer, moving to next)", id);
     }
@@ -237,18 +240,19 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
     // Actual backends acquire secure IDs and translate entropy failure to
     // CONNECTION, so they participate in the same failover/retry policy as other
     // operations.
-    if (const auto valid = validate_query_name(host, Util::type_to_record_type(kind)); !valid) {
-        co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, valid.error().reason});
+    if (auto valid = validate_query_name(host, Util::type_to_record_type(kind)); !valid) {
+        co_return std::unexpected(
+            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, std::move(valid.error().reason)});
+    }
+
+    if (resolvers_.size() == 1) {
+        co_return co_await run_single(std::move(host), kind, policy_.max_retries, policy_.retry_backoff);
     }
 
     std::vector<Resolver*> all;
     all.reserve(resolvers_.size());
     for (const auto& resolver : resolvers_) {
         all.push_back(resolver.get());
-    }
-
-    if (all.size() == 1) {
-        co_return co_await run_single(host, kind, policy_.max_retries, policy_.retry_backoff);
     }
 
     if (strategy_ == domain::ResolverStrategy::SHUFFLE)

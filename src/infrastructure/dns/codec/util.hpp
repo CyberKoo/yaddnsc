@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "domain/dns/record_kind.h"
@@ -33,20 +34,27 @@ namespace dns::Util {
 
 /// Classify a server's RCODE consistently at every DNS entry point.
 /// NOERROR still requires the caller to check for usable records.
-[[nodiscard]] inline std::optional<domain::DnsErrorInfo> rcode_error(Rcode rcode, const std::string& host) {
-    const auto prefix = "DNS lookup for \"" + host + "\"";
+[[nodiscard]] inline std::optional<domain::DnsErrorInfo> rcode_error(Rcode rcode, const std::string_view host) {
+    if (rcode == Rcode::NOERROR) {
+        return std::nullopt;
+    }
+    std::string prefix;
+    prefix.reserve(18 + host.size());
+    prefix.append("DNS lookup for \"");
+    prefix.append(host);
+    prefix.push_back('"');
     switch (rcode) {
         case Rcode::NOERROR:
             return std::nullopt;
         case Rcode::NXDOMAIN:
-            return domain::DnsErrorInfo{domain::DnsError::NX_DOMAIN, prefix + " returned NXDOMAIN"};
+            return domain::DnsErrorInfo{domain::DnsError::NX_DOMAIN, std::move(prefix) + " returned NXDOMAIN"};
         case Rcode::SERVFAIL:
-            return domain::DnsErrorInfo{domain::DnsError::RETRY, prefix + " returned SERVFAIL"};
+            return domain::DnsErrorInfo{domain::DnsError::RETRY, std::move(prefix) + " returned SERVFAIL"};
         case Rcode::REFUSED:
-            return domain::DnsErrorInfo{domain::DnsError::SERVER_REFUSED, prefix + " was refused"};
+            return domain::DnsErrorInfo{domain::DnsError::SERVER_REFUSED, std::move(prefix) + " was refused"};
         default:
-            return domain::DnsErrorInfo{domain::DnsError::UNKNOWN,
-                                        prefix + " returned RCODE " + std::to_string(std::to_underlying(rcode))};
+            return domain::DnsErrorInfo{domain::DnsError::UNKNOWN, std::move(prefix) + " returned RCODE " +
+                                                                       std::to_string(std::to_underlying(rcode))};
     }
 }
 }  // namespace dns::Util

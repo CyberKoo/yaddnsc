@@ -162,7 +162,7 @@ std::expected<void, domain::DnsErrorInfo> validate_complete_response(const std::
 
 std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
                                                          const std::span<const std::uint8_t> wire,
-                                                         const std::string& host,
+                                                         const std::string_view host,
                                                          const std::optional<RecordType> type_filter) {
     if (host.empty()) {
         return {};

@@ -65,7 +65,7 @@ namespace net::detail {
 
 /// Non-blocking connect: EINPROGRESS parks on writability, then SO_ERROR
 /// decides. @p fd is borrowed; the caller owns it.
-[[nodiscard]] coro::Task<std::expected<void, IoError>> connect_socket(int fd, const domain::InetAddress& target,
+[[nodiscard]] coro::Task<std::expected<void, IoError>> connect_socket(int fd, domain::InetAddress target,
                                                                       std::uint16_t port);
 
 /// One recv(). Returns 0 at EOF; parks on readability when the socket would
@@ -85,7 +85,7 @@ namespace net::detail {
 [[nodiscard]] coro::Task<std::expected<Datagram, IoError>> recv_datagram(int fd, std::span<std::uint8_t> buf);
 
 /// One sendto().
-[[nodiscard]] coro::Task<std::expected<void, IoError>> send_datagram(int fd, const domain::InetAddress& target,
+[[nodiscard]] coro::Task<std::expected<void, IoError>> send_datagram(int fd, domain::InetAddress target,
                                                                      std::uint16_t port,
                                                                      std::span<const std::uint8_t> data);
 

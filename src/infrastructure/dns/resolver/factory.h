@@ -44,8 +44,7 @@ struct DispatcherDependencies {
 
 /// Convenience overload preserving callers that supply only TlsContext.
 [[nodiscard]] std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
-    const domain::ResolverSettings& settings, const std::shared_ptr<const net::TlsContext>& tls_context,
-    Policy policy = {});
+    const domain::ResolverSettings& settings, std::shared_ptr<const net::TlsContext> tls_context, Policy policy = {});
 
 }  // namespace dns
 

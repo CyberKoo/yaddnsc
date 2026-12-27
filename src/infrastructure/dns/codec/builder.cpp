@@ -22,6 +22,36 @@ namespace {
     return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, std::move(message)});
 }
 
+[[nodiscard]] std::expected<void, std::string> validate_domain_name(const std::string_view name) {
+    if (name.find('\0') != std::string_view::npos) {
+        return std::unexpected(std::string("DNS query name contains an embedded NUL"));
+    }
+    if (name.empty() || name == ".") {
+        return {};
+    }
+    const bool trailing_dot = name.back() == '.';
+    const std::size_t encoded_size = name.size() + (trailing_dot ? 1 : 2);
+    if (encoded_size > 255) {
+        return std::unexpected(fmt::format("Domain name \"{}\" is too long ({} octets, max 255)", name, encoded_size));
+    }
+    std::size_t pos = 0;
+    while (pos < name.size()) {
+        auto dot = name.find('.', pos);
+        if (dot == std::string_view::npos) {
+            dot = name.size();
+        }
+        const std::size_t label_len = dot - pos;
+        if (label_len == 0) {
+            return std::unexpected(fmt::format("Empty label in domain name \"{}\" at offset {}", name, pos));
+        }
+        if (label_len > 63) {
+            return std::unexpected(fmt::format("Label too long in domain name \"{}\" at offset {}", name, pos));
+        }
+        pos = dot + 1;
+    }
+    return {};
+}
+
 class WireWriter {
 public:
     WireWriter() { buf_.reserve(512); }
@@ -45,25 +75,13 @@ public:
     //   - any label is empty or exceeds 63 octets
     //   - the encoded name exceeds 255 octets
     [[nodiscard]] std::expected<void, std::string> try_encode_name(std::string_view name) {
-        if (name.find('\0') != std::string_view::npos) {
-            return std::unexpected(std::string("DNS query name contains an embedded NUL"));
+        if (auto valid = validate_domain_name(name); !valid) {
+            return valid;
         }
         if (name.empty() || name == ".") {
             // Root label only — empty name or bare dot represents the root.
             buf_.push_back(0);
             return {};
-        }
-
-        // Pre-compute the total encoded length to validate early.
-        // Encoded size = sum(label_len + 1) per label + 1 (terminating zero).
-        // For names without a trailing dot this equals name.size() + 2;
-        // for names with a trailing dot it equals name.size() + 1 (the trailing
-        // dot is consumed and its length byte coincides with the terminator).
-        const bool trailing_dot = name.back() == '.';
-        const size_t encoded_size = name.size() + (trailing_dot ? 1 : 2);
-        if (encoded_size > 255) {
-            return std::unexpected(
-                fmt::format("Domain name \"{}\" is too long ({} octets, max 255)", name, encoded_size));
         }
 
         size_t pos = 0;
@@ -74,16 +92,6 @@ public:
             }
 
             const auto label_len = static_cast<std::uint8_t>(dot - pos);
-            if (label_len == 0) {
-                // An interior empty label ("a..b" or a leading dot) would emit
-                // a zero length byte mid-name, which parsers read as the root
-                // terminator — silently truncating the name on the wire.
-                return std::unexpected(fmt::format("Empty label in domain name \"{}\" at offset {}", name, pos));
-            }
-            if (label_len > 63) {
-                return std::unexpected(fmt::format("Label too long in domain name \"{}\" at offset {}", name, pos));
-            }
-
             buf_.push_back(label_len);
             for (size_t i = 0; i < label_len; ++i) {
                 buf_.push_back(static_cast<std::uint8_t>(name[pos + i]));
@@ -316,13 +324,10 @@ std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> QueryBuilder::bui
     return std::move(w).finish();
 }
 
-std::expected<void, QueryNameError> validate_query_name(const std::string_view host, const RecordType type) {
-    WireWriter w;
-    if (auto encoded = w.try_encode_name(host); !encoded) {
-        return std::unexpected(QueryNameError{std::move(encoded.error())});
+std::expected<void, QueryNameError> validate_query_name(const std::string_view host, RecordType) {
+    if (auto valid = validate_domain_name(host); !valid) {
+        return std::unexpected(QueryNameError{std::move(valid.error())});
     }
-    w.write_uint16(static_cast<std::uint16_t>(type));
-    w.write_uint16(static_cast<std::uint16_t>(RecordClass::IN));
     return {};
 }
 }  // namespace dns

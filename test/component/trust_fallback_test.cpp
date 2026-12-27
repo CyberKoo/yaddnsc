@@ -25,9 +25,10 @@ int directory_queries = 0;
 int discovery_queries = 0;
 }  // namespace
 
-std::optional<std::string> net::cert::discover_ca_bundle() {
+const std::optional<std::string>& net::cert::discover_ca_bundle() {
     ++discovery_queries;
-    return std::nullopt;
+    static const std::optional<std::string> none = std::nullopt;
+    return none;
 }
 
 extern "C" const char* X509_get_default_cert_dir() {

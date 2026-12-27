@@ -20,8 +20,8 @@ void set_int_option(int fd, int level, int option, int value) {
     }
 }
 
-std::expected<void, std::error_code> membership(int fd, const domain::InetAddress& group,
-                                                const MulticastInterface& interface, bool join) noexcept {
+std::expected<void, std::error_code> membership(int fd, const domain::InetAddress& group, MulticastInterface interface,
+                                                bool join) noexcept {
     if (const auto* v6 = group.as_v6(); v6 != nullptr) {
         ipv6_mreq request{};
         std::memcpy(&request.ipv6mr_multiaddr, v6->data(), sizeof(request.ipv6mr_multiaddr));

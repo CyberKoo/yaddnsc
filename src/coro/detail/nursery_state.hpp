@@ -142,6 +142,8 @@ public:
 
     NurseryState(const NurseryState&) = delete;
     NurseryState& operator=(const NurseryState&) = delete;
+    NurseryState(NurseryState&&) = delete;
+    NurseryState& operator=(NurseryState&&) = delete;
 
     void bind_nursery(Nursery& nursery) noexcept { lifetime_->nursery = &nursery; }
 
@@ -149,7 +151,7 @@ public:
     void clear_results() noexcept;
     void validate_consumer(const ExecutionRecord& caller) const;
 
-    void on_body_failed(std::exception_ptr error, bool cancelled) noexcept;
+    void on_body_failed(const std::exception_ptr& error, bool cancelled) noexcept;
     void arm_done_waiter(WaitCore& waiter) noexcept;
 
     [[nodiscard]] Loop* loop() const noexcept { return loop_; }
@@ -166,7 +168,7 @@ public:
 
     [[nodiscard]] bool all_done() const noexcept { return active_count_ == 0; }
 
-    [[nodiscard]] std::exception_ptr first_error() const noexcept { return first_error_; }
+    [[nodiscard]] const std::exception_ptr& first_error() const noexcept { return first_error_; }
 
     [[nodiscard]] std::shared_ptr<NurseryLifetime> lifetime() const noexcept { return lifetime_; }
 
@@ -180,12 +182,23 @@ public:
         entry->owner = this;
         entry->index = children_.size();
         entry->channel = channel;
-        children_.push_back(std::move(entry));
+        children_.push_back(entry);
         if (channel != nullptr) {
             channel->on_spawn();
         }
         ++active_count_;
-        return std::static_pointer_cast<ChildEntry<T>>(children_.back());
+        return entry;
+    }
+
+    ChildEntry<void>& prepare_discard_child() {
+        auto entry = std::make_shared<ChildEntry<void>>();
+        ChildEntry<void>& ref = *entry;
+        entry->owner = this;
+        entry->index = children_.size();
+        entry->channel = nullptr;
+        children_.push_back(std::move(entry));
+        ++active_count_;
+        return ref;
     }
 
     void child_terminal(ChildEntryBase& entry) noexcept;
@@ -231,6 +244,13 @@ private:
 /// Exception-safe release of a claimed entry.
 struct ConsumedEntry {
     ChildEntryBase& entry;
+
+    explicit ConsumedEntry(ChildEntryBase& target) noexcept : entry(target) {}
+
+    ConsumedEntry(const ConsumedEntry&) = delete;
+    ConsumedEntry& operator=(const ConsumedEntry&) = delete;
+    ConsumedEntry(ConsumedEntry&&) = delete;
+    ConsumedEntry& operator=(ConsumedEntry&&) = delete;
 
     ~ConsumedEntry() noexcept {
         if (entry.owner != nullptr) {

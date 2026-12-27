@@ -71,13 +71,13 @@ std::uint16_t SocketAddr::port() const noexcept {
 std::optional<domain::InetAddress> SocketAddr::address() const noexcept {
     switch (storage_.ss_family) {
         case AF_INET: {
-            const auto& sin = reinterpret_cast<const sockaddr_in*>(&storage_);
+            const auto* sin = reinterpret_cast<const sockaddr_in*>(&storage_);
             domain::Inet4Address::AddrType bytes{};
             std::copy_n(reinterpret_cast<const std::uint8_t*>(&sin->sin_addr), 4, bytes.begin());
             return domain::InetAddress{domain::Inet4Address::from_bytes(bytes)};
         }
         case AF_INET6: {
-            const auto& sin6 = reinterpret_cast<const sockaddr_in6*>(&storage_);
+            const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(&storage_);
             domain::Inet6Address::AddrType bytes{};
             std::copy_n(reinterpret_cast<const std::uint8_t*>(&sin6->sin6_addr), 16, bytes.begin());
             const auto v6 = domain::Inet6Address::from_bytes(bytes, sin6->sin6_scope_id);
@@ -98,9 +98,9 @@ std::string SocketAddr::to_string() const {
     auto p = port();
 
     if (storage_.ss_family == AF_INET6) {
-        return "[" + addr_str + "]:" + std::to_string(p);
+        return "[" + std::move(addr_str) + "]:" + std::to_string(p);
     }
-    return addr_str + ":" + std::to_string(p);
+    return std::move(addr_str) + ":" + std::to_string(p);
 }
 
 }  // namespace net

@@ -31,7 +31,7 @@ struct DialFailure {
 /// @p base.sni_hostname is unset. RFC 6066 §3 forbids IP literals in SNI.
 [[nodiscard]] inline TlsOptions resolve_sni(TlsOptions base, const std::string_view host) {
     if (!base.sni_hostname.has_value() && !host.empty() && !domain::InetAddress::parse(host).has_value()) {
-        base.sni_hostname = std::string(host);
+        base.sni_hostname.emplace(host);
     }
     return base;
 }
@@ -52,11 +52,8 @@ template<typename MakeCandidate>
     DialFailure last{};
     for (const domain::InetAddress& address : addresses) {
         Handle candidate = make_candidate(address);
-        auto attempt = [&candidate]() -> coro::Task<std::expected<void, IoError>> {
-            co_return co_await candidate->ensure_connected();
-        };
         if (connect_timeout.count() > 0) {
-            auto bounded = co_await coro::with_timeout(connect_timeout, std::move(attempt));
+            auto bounded = co_await coro::with_timeout(connect_timeout, candidate->ensure_connected());
             if (bounded.timed_out) {
                 last = DialFailure{.timed_out = true, .error = IoError::CONNECTION_FAILED};
                 continue;
@@ -65,7 +62,7 @@ template<typename MakeCandidate>
                 co_return candidate;
             }
             last = DialFailure{.error = (*bounded).error()};
-        } else if (auto connected = co_await attempt(); connected) {
+        } else if (auto connected = co_await candidate->ensure_connected(); connected) {
             co_return candidate;
         } else {
             last = DialFailure{.error = connected.error()};

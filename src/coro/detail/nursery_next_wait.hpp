@@ -92,12 +92,12 @@ public:
             std::terminate();
         }
         if (outcome.content() == ResultContent::ERROR) {
-            return Result<T>{std::unexpect, outcome.error()};
+            return std::optional<Result<T>>{std::in_place, std::unexpect, outcome.error()};
         }
         if constexpr (std::is_void_v<T>) {
-            return Result<T>{};
+            return std::optional<Result<T>>{std::in_place};
         } else {
-            return Result<T>{outcome.take_value()};
+            return std::optional<Result<T>>{std::in_place, std::in_place, outcome.take_value()};
         }
     }
 

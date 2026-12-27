@@ -74,7 +74,8 @@ DotResolver::~DotResolver() {
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotResolver::query(
     std::string host, const domain::RecordKind kind) {
     auto guard = co_await mutex_.lock();
-    co_return co_await detail::bounded_query([this, &host, kind]() { return query_once(host, kind); }, options_.policy);
+    co_return co_await detail::bounded_query([this, &host, kind]() { return query_once(std::move(host), kind); },
+                                             options_.policy);
 }
 
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotResolver::query_once(

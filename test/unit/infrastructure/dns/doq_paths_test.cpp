@@ -129,7 +129,7 @@ public:
     std::unique_ptr<net::QuicConnection> create_quic(const domain::InetAddress address, const std::uint16_t port,
                                                      const net::ConnectOptions&, const net::TlsOptions& tls_options,
                                                      std::shared_ptr<const net::QuicContext>,
-                                                     const net::QuicAppErrorCodes& app_errors) override {
+                                                     const net::QuicAppErrorCodes app_errors) override {
         ++created_count;
         last_address = address;
         last_port = port;
@@ -361,7 +361,7 @@ TEST(DoqResolverTest, MultiplexesConcurrentQueriesOverSingleConnection) {
         std::unique_ptr<net::QuicConnection> create_quic(domain::InetAddress, std::uint16_t, const net::ConnectOptions&,
                                                          const net::TlsOptions&,
                                                          std::shared_ptr<const net::QuicContext>,
-                                                         const net::QuicAppErrorCodes&) override {
+                                                         net::QuicAppErrorCodes) override {
             ++state_.created;
             return std::make_unique<BarrierQuicConnection>(state_);
         }
@@ -629,7 +629,7 @@ TEST(DoqResolverTest, IsolatesConcurrentStreamResetWithoutInterruptingSiblingQue
         std::unique_ptr<net::QuicConnection> create_quic(domain::InetAddress, std::uint16_t, const net::ConnectOptions&,
                                                          const net::TlsOptions&,
                                                          std::shared_ptr<const net::QuicContext>,
-                                                         const net::QuicAppErrorCodes&) override {
+                                                         net::QuicAppErrorCodes) override {
             ++state_.created;
             return std::make_unique<IsolationQuicConnection>(state_);
         }

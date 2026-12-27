@@ -94,11 +94,10 @@ std::uint16_t effective_port(const support::Uri& uri) noexcept {
 
 std::string make_host_header(const std::string_view scheme, const std::string_view host, const std::uint16_t port) {
     const bool is_ipv6 = host.find(':') != std::string_view::npos;
-    auto bracketed = is_ipv6 ? fmt::format("[{}]", host) : std::string(host);
     if (port == default_port(scheme)) {
-        return bracketed;
+        return is_ipv6 ? fmt::format("[{}]", host) : std::string(host);
     }
-    return fmt::format("{}:{}", bracketed, port);
+    return is_ipv6 ? fmt::format("[{}]:{}", host, port) : fmt::format("{}:{}", host, port);
 }
 
 std::string make_target(const support::Uri& uri) {

@@ -42,7 +42,7 @@ namespace {
             "/etc/openssl/cert.pem",
         };
 
-        for (const auto& p : SEARCH_PATHS) {
+        for (const std::string_view p : SEARCH_PATHS) {
             std::error_code ec;
             if (std::filesystem::is_regular_file(p, ec)) {
                 return std::string(p);
@@ -58,7 +58,7 @@ namespace {
 
 // ── discover_ca_bundle ──────────────────────────────────────────────────
 
-std::optional<std::string> discover_ca_bundle() {
+const std::optional<std::string>& discover_ca_bundle() {
     static const std::optional<std::string> ca_bundle = []() -> std::optional<std::string> {
         // Tier 1: SSL_CERT_FILE environment variable (explicit override).
         // Logged at INFO level because an env-var override of the trust anchor

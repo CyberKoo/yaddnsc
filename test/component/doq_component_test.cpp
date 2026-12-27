@@ -952,7 +952,7 @@ TEST(DoqComponentTest, ConnectionFailureAndCloseWakeSiblingParkedInIoPump) {
                                                              const net::ConnectOptions& options,
                                                              const net::TlsOptions& tls_options,
                                                              std::shared_ptr<const net::QuicContext> quic_context,
-                                                             const net::QuicAppErrorCodes& app_errors) override {
+                                                             const net::QuicAppErrorCodes app_errors) override {
                 ++created_count;
                 auto conn =
                     inner_.create_quic(address, port, options, tls_options, std::move(quic_context), app_errors);

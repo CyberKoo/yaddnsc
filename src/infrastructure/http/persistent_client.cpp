@@ -32,7 +32,7 @@ namespace {
                   .port = effective_port(*parsed)};
 }
 
-[[nodiscard]] Origin parse_origin_or_throw(const std::string& base_url) {
+[[nodiscard]] Origin parse_origin_or_throw(const std::string_view base_url) {
     auto origin = parse_origin_checked(base_url);
     if (!origin) {
         throw std::invalid_argument(origin.error().message);
@@ -51,7 +51,7 @@ std::expected<std::unique_ptr<PersistentClient>, Error> PersistentClient::create
     return std::make_unique<PersistentClient>(CreateKey{}, std::move(*origin), std::move(options));
 }
 
-PersistentClient::PersistentClient(const std::string& base_url, Options options)
+PersistentClient::PersistentClient(const std::string_view base_url, Options options)
     : PersistentClient(CreateKey{}, parse_origin_or_throw(base_url), std::move(options)) {}
 
 PersistentClient::PersistentClient(CreateKey, Origin origin, Options options)

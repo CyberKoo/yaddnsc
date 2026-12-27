@@ -153,11 +153,11 @@ struct ExchangeFailure {
         co_return std::unexpected(ExchangeFailure{
             .error = {domain::DnsError::PARSE, "DoQ server announced an invalid or mismatched response length"}});
     }
-    std::vector<std::uint8_t> response(raw->begin() + 2, raw->end());
-    if (auto valid = Validator::validate_complete_response(query, response, "DoQ server"); !valid) {
+    if (auto valid = Validator::validate_complete_response(query, std::span(*raw).subspan(2), "DoQ server"); !valid) {
         co_return std::unexpected(ExchangeFailure{.error = std::move(valid.error())});
     }
-    co_return response;
+    raw->erase(raw->begin(), raw->begin() + 2);
+    co_return std::move(*raw);
 }
 
 }  // namespace
@@ -197,7 +197,8 @@ struct DoqResolver::InFlightGuard {
 
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqResolver::query(
     std::string host, const domain::RecordKind kind) {
-    co_return co_await detail::bounded_query([this, &host, kind]() { return query_once(host, kind); }, options_.policy);
+    co_return co_await detail::bounded_query([this, &host, kind]() { return query_once(std::move(host), kind); },
+                                             options_.policy);
 }
 
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DoqResolver::query_once(

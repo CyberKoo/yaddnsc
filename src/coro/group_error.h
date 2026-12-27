@@ -3,6 +3,7 @@
 #define YADDNSC_CORO_GROUP_ERROR_H
 
 #include <exception>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -21,7 +22,7 @@ public:
 
     /// The collected child failures. Cancellation is never among them, and
     /// failures already consumed through Handle/next() are not repeated here.
-    [[nodiscard]] const std::vector<std::exception_ptr>& errors() const noexcept { return errors_; }
+    [[nodiscard]] std::span<const std::exception_ptr> errors() const noexcept { return errors_; }
 
 private:
     std::vector<std::exception_ptr> errors_;

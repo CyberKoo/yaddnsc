@@ -89,7 +89,7 @@ TlsStream::TlsStream(domain::InetAddress address, const std::uint16_t port, std:
                      ConnectOptions options, TlsOptions tls_options)
     : tcp_(address, port, std::move(options)), tls_options_(std::move(tls_options)), context_(std::move(context)) {}
 
-TlsStream::~TlsStream() {
+TlsStream::~TlsStream() noexcept {
     close();
 }
 
@@ -133,7 +133,7 @@ std::expected<void, IoError> TlsStream::prepare_session() {
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
 
-    detail::SslPtr ssl{detail::TlsOpenSslAccess::create_ssl(*context_)};
+    detail::SslPtr ssl = detail::TlsOpenSslAccess::create_ssl(*context_);
     if (!ssl) {
         if (logging::level_enabled(spdlog::level::debug)) {
             SPDLOG_DEBUG("SSL_new failed: {}", detail::ssl_errors());
@@ -165,7 +165,7 @@ std::expected<void, IoError> TlsStream::prepare_session() {
 }
 
 template<typename SslCall>
-coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall&& ssl_call, const bool eof_is_end_of_stream,
+coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall ssl_call, const bool eof_is_end_of_stream,
                                                              const IoError failure_error,
                                                              [[maybe_unused]] const char* op_name) {
     for (;;) {

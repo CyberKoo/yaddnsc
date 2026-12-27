@@ -171,7 +171,7 @@ std::expected<std::uint16_t, IoError> local_port(const int fd) noexcept {
     return SocketAddr::from_raw(reinterpret_cast<const sockaddr*>(&storage), length).port();
 }
 
-coro::Task<std::expected<void, IoError>> connect_socket(const int fd, const domain::InetAddress& target,
+coro::Task<std::expected<void, IoError>> connect_socket(const int fd, const domain::InetAddress target,
                                                         const std::uint16_t port) {
     co_await coro::checkpoint();
     const auto addr = SocketAddr::from_inet(target, port);
@@ -215,7 +215,7 @@ namespace {
 template<typename T, typename TrySyscall>
 [[nodiscard]] coro::Task<std::expected<T, IoError>> retry_nonblocking(const int fd, const bool wait_write,
                                                                       [[maybe_unused]] const char* syscall_name,
-                                                                      TrySyscall&& try_syscall) {
+                                                                      TrySyscall try_syscall) {
     co_await coro::checkpoint();
     for (;;) {
         if (std::optional<T> ready = try_syscall(); ready.has_value()) {
@@ -307,7 +307,7 @@ coro::Task<std::expected<Datagram, IoError>> recv_datagram(const int fd, const s
     });
 }
 
-coro::Task<std::expected<void, IoError>> send_datagram(const int fd, const domain::InetAddress& target,
+coro::Task<std::expected<void, IoError>> send_datagram(const int fd, const domain::InetAddress target,
                                                        const std::uint16_t port,
                                                        const std::span<const std::uint8_t> data) {
     const auto addr = SocketAddr::from_inet(target, port);

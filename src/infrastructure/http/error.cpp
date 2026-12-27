@@ -42,8 +42,4 @@ std::string failure_reason(const std::string_view role, const Error& error) {
     return fmt::format("the request to the {} failed", role);
 }
 
-std::string redacted_url(const std::string_view url) {
-    return std::string(url.substr(0, url.find('?')));
-}
-
 }  // namespace http

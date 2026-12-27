@@ -13,9 +13,11 @@
 #include <cstddef>
 #include <exception>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -67,9 +69,7 @@ TEST(ScopeNurseryPaths, WithTimeout_ValueBody_CompletesWithValue) {
     int value = 0;
 
     auto root = [&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::with_timeout(1s, []() -> coro::Task<int> {
-            return value_after(5ms, 21);
-        });
+        const auto outcome = co_await coro::with_timeout(1s, []() -> coro::Task<int> { return value_after(5ms, 21); });
         has_value = outcome.has_value();
         timed_out = outcome.timed_out;
         if (outcome.has_value()) {
@@ -90,9 +90,7 @@ TEST(ScopeNurseryPaths, WithTimeout_ValueBodyExpires_AbsorbsWithoutValue) {
     bool timed_out = false;
 
     auto root = [&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::with_timeout(1ms, []() -> coro::Task<int> {
-            return value_after(1h, 1);
-        });
+        const auto outcome = co_await coro::with_timeout(1ms, []() -> coro::Task<int> { return value_after(1h, 1); });
         has_value = outcome.has_value();
         timed_out = outcome.timed_out;
         co_return;
@@ -109,9 +107,8 @@ TEST(ScopeNurseryPaths, WithDeadline_ValueBody_CompletesWithValue) {
     int value = 0;
 
     auto root = [&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::with_deadline(clock.now() + 1s, []() -> coro::Task<int> {
-            return value_after(5ms, 7);
-        });
+        const auto outcome =
+            co_await coro::with_deadline(clock.now() + 1s, []() -> coro::Task<int> { return value_after(5ms, 7); });
         has_value = outcome.has_value();
         if (outcome.has_value()) {
             value = *outcome;
@@ -131,9 +128,8 @@ TEST(ScopeNurseryPaths, WithCancelScope_ValueBody_CompletesWithValue) {
     int value = 0;
 
     auto root = [&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::with_cancel_scope([](coro::CancelScope&) -> coro::Task<int> {
-            return value_after(1ms, 3);
-        });
+        const auto outcome =
+            co_await coro::with_cancel_scope([](coro::CancelScope&) -> coro::Task<int> { return value_after(1ms, 3); });
         has_value = outcome.has_value();
         cancelled = outcome.cancelled;
         if (outcome.has_value()) {
@@ -154,9 +150,8 @@ TEST(ScopeNurseryPaths, NonCancellable_ValueBody_CompletesWithValue) {
     int value = 0;
 
     auto root = [&]() -> coro::Task<void> {
-        const auto outcome = co_await coro::non_cancellable([](coro::CancelScope&) -> coro::Task<int> {
-            return value_after(1ms, 11);
-        });
+        const auto outcome =
+            co_await coro::non_cancellable([](coro::CancelScope&) -> coro::Task<int> { return value_after(1ms, 11); });
         has_value = outcome.has_value();
         if (outcome.has_value()) {
             value = *outcome;
@@ -179,9 +174,8 @@ TEST(ScopeNurseryPaths, WithCancelScope_BodyDefect_Propagates) {
 
     auto root = [&]() -> coro::Task<void> {
         try {
-            co_await coro::with_cancel_scope([](coro::CancelScope&) -> coro::Task<void> {
-                return throw_after(1ms, "value-body defect");
-            });
+            co_await coro::with_cancel_scope(
+                [](coro::CancelScope&) -> coro::Task<void> { return throw_after(1ms, "value-body defect"); });
         } catch (const std::runtime_error&) {
             caught = true;
         }
@@ -466,4 +460,21 @@ TEST(ScopeNurseryPaths, Nursery_FailFastBodyDefect_NotOverwrittenByChildCleanupD
     coro::run(loop, root());
     EXPECT_TRUE(child_threw_cleanup);
     EXPECT_EQ(reported, "body root defect");
+}
+
+TEST(ScopeNurseryPaths, ScopeOutcome_RvalueDereferenceMovesMoveOnlyValue) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    std::unique_ptr<int> extracted;
+
+    auto root = [&]() -> coro::Task<void> {
+        auto outcome = co_await coro::with_timeout(
+            10ms, []() -> coro::Task<std::unique_ptr<int>> { co_return std::make_unique<int>(42); });
+        EXPECT_TRUE(outcome.has_value());
+        extracted = *std::move(outcome);
+        co_return;
+    };
+    coro::run(loop, root());
+    ASSERT_NE(extracted, nullptr);
+    EXPECT_EQ(*extracted, 42);
 }

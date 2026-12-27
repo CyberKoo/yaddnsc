@@ -15,12 +15,15 @@
 #include <openssl/x509.h>
 
 #include "infrastructure/network/tls/context.h"
+#include "infrastructure/network/tls/ssl_handle.h"
 
 namespace net::detail {
 
 struct TlsOpenSslAccess {
     /// Allocate a new client SSL session borrowing @p context's immutable SSL_CTX.
-    [[nodiscard]] static SSL* create_ssl(const TlsContext& context) noexcept { return SSL_new(context.context_.get()); }
+    [[nodiscard]] static SslPtr create_ssl(const TlsContext& context) noexcept {
+        return SslPtr{SSL_new(context.context_.get())};
+    }
 
     /// Copy verification mode and ref-counted trust store snapshot from
     /// @p source onto @p target without exposing mutable access to @p source.

@@ -30,19 +30,25 @@ constexpr std::size_t MAX_HEADERS = 64;
 
 [[nodiscard]] std::optional<unsigned> keep_alive_parameter(const std::string_view value,
                                                            const std::string_view wanted) {
-    for (const auto& parameter : yaddnsc::util::split(value, ",")) {
+    std::size_t pos = 0;
+    while (pos <= value.size()) {
+        const auto comma = value.find(',', pos);
+        const auto parameter = comma == std::string_view::npos ? value.substr(pos) : value.substr(pos, comma - pos);
         const auto trimmed = yaddnsc::util::trim(parameter);
         const auto equals = trimmed.find('=');
-        if (equals == std::string_view::npos ||
-            !yaddnsc::util::iequals(yaddnsc::util::trim(trimmed.substr(0, equals)), wanted)) {
-            continue;
+        if (equals != std::string_view::npos &&
+            yaddnsc::util::iequals(yaddnsc::util::trim(trimmed.substr(0, equals)), wanted)) {
+            unsigned number{};
+            const auto param = yaddnsc::util::trim(trimmed.substr(equals + 1));
+            const auto [ptr, ec] = std::from_chars(param.data(), param.data() + param.size(), number);
+            if (!param.empty() && ec == std::errc{} && ptr == param.data() + param.size()) {
+                return number;
+            }
         }
-        unsigned number{};
-        const auto param = yaddnsc::util::trim(trimmed.substr(equals + 1));
-        const auto [ptr, ec] = std::from_chars(param.data(), param.data() + param.size(), number);
-        if (!param.empty() && ec == std::errc{} && ptr == param.data() + param.size()) {
-            return number;
+        if (comma == std::string_view::npos) {
+            break;
         }
+        pos = comma + 1;
     }
     return std::nullopt;
 }
@@ -218,7 +224,7 @@ HeaderOutcome parse_headers(const std::string_view buffer, const Limits& limits)
             return out;
         }
 
-        out.headers.emplace(std::string(name), std::string(yaddnsc::util::trim(value)));
+        out.headers.emplace(name, yaddnsc::util::trim(value));
     }
 
     if (out.connection_close && out.connection_keep_alive) {

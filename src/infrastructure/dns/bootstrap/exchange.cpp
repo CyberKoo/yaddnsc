@@ -28,12 +28,12 @@
 namespace dns::detail {
 namespace {
 
-[[nodiscard]] domain::DnsErrorInfo connection_error(const char* stage, const domain::InetAddress& server,
+[[nodiscard]] domain::DnsErrorInfo connection_error(const std::string_view stage, const domain::InetAddress& server,
                                                     const std::uint16_t port) {
     return {domain::DnsError::CONNECTION, fmt::format("DNS {} to {}:{} failed", stage, server.to_string(), port)};
 }
 
-[[nodiscard]] domain::DnsErrorInfo budget_exceeded(const char* stage, const domain::InetAddress& server,
+[[nodiscard]] domain::DnsErrorInfo budget_exceeded(const std::string_view stage, const domain::InetAddress& server,
                                                    const std::uint16_t port, const Policy& policy) {
     return {domain::DnsError::RETRY, fmt::format("DNS {} to {}:{} timed out after {}ms", stage, server.to_string(),
                                                  port, policy.wire_budget.count())};

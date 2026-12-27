@@ -16,7 +16,6 @@
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"
 #include "coro/detail/context_awaitables.hpp"
-#include "coro/detail/result_box.hpp"
 #include "coro/detail/task_promise.hpp"
 #include "coro/detail/time_math.hpp"
 #include "coro/detail/timer_node.h"
@@ -86,7 +85,7 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
         LoopAccess::add_timer(loop, timer, deadline, &ScopeAccess::timeout_action, &scope);
     }
 
-    ResultBox<R> box;
+    ScopeOutcome<R> outcome;
     std::exception_ptr error;
     {
         try {
@@ -94,7 +93,7 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
             if constexpr (std::is_void_v<R>) {
                 co_await TaskAccess::await_in_scope(body, loop, scope);
             } else {
-                box.value.emplace(co_await TaskAccess::await_in_scope(body, loop, scope));
+                outcome.value.emplace(co_await TaskAccess::await_in_scope(body, loop, scope));
             }
         } catch (...) {
             // Capture so the timer is always removed before finalize_scope_exit
@@ -104,16 +103,13 @@ Task<ScopeOutcome<BodyResult<Fn>>> run_scoped(Fn fn, ScopeSpec spec) {
     }
     LoopAccess::remove_timer(loop, timer);
 
-    ScopeOutcome<R> outcome;
     outcome.timed_out = scope.timed_out();
     outcome.cancelled = scope.cancelled();
     const bool cancelled = finalize_scope_exit(scope, error, absorb_timeout_only);
     if constexpr (std::is_void_v<R>) {
         outcome.completed = !cancelled;
-    } else {
-        if (!cancelled) {
-            outcome.value.emplace(std::move(*box.value));
-        }
+    } else if (cancelled) {
+        outcome.value.reset();
     }
     co_return outcome;
 }

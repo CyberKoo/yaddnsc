@@ -37,7 +37,7 @@ constexpr std::size_t READ_CHUNK = 4096;
 
 [[nodiscard]] coro::Task<std::expected<std::string, Error>> read_fixed_body(net::Stream& stream, ReadWindow& window,
                                                                             const std::size_t total,
-                                                                            const std::string_view context) {
+                                                                            const WireRequest& request) {
     std::string body;
     body.reserve(total);
 
@@ -50,11 +50,11 @@ constexpr std::size_t READ_CHUNK = 4096;
         std::array<std::uint8_t, READ_CHUNK> buffer{};
         auto read = co_await stream.read_some(std::span(buffer.data(), needed));
         if (!read) {
-            co_return std::unexpected(connection_error(context));
+            co_return std::unexpected(connection_error(stage_context(request)));
         }
         assert(*read > 0);
         if (*read == 0) {
-            co_return std::unexpected(connection_error(context));
+            co_return std::unexpected(connection_error(stage_context(request)));
         }
         body.append(reinterpret_cast<const char*>(buffer.data()), *read);
     }
@@ -63,9 +63,8 @@ constexpr std::size_t READ_CHUNK = 4096;
 
 [[nodiscard]] coro::Task<std::expected<std::string, Error>> read_until_eof(net::Stream& stream, ReadWindow& window,
                                                                            const Limits& limits,
-                                                                           const std::string_view context) {
-    std::string body{window.view()};
-    window.consume(window.size());
+                                                                           const WireRequest& request) {
+    std::string body = window.take_rest();
 
     for (;;) {
         if (body.size() > limits.max_body_bytes) {
@@ -81,11 +80,11 @@ constexpr std::size_t READ_CHUNK = 4096;
             if (read.error() == net::IoError::END_OF_STREAM) {
                 co_return body;
             }
-            co_return std::unexpected(connection_error(context));
+            co_return std::unexpected(connection_error(stage_context(request)));
         }
         assert(*read > 0);
         if (*read == 0) {
-            co_return std::unexpected(connection_error(context));
+            co_return std::unexpected(connection_error(stage_context(request)));
         }
         body.append(reinterpret_cast<const char*>(buffer.data()), *read);
     }
@@ -95,11 +94,12 @@ constexpr std::size_t READ_CHUNK = 4096;
                                                                                   ReadWindow& window,
                                                                                   const HeaderOutcome& headers,
                                                                                   const Limits& limits,
-                                                                                  const std::string_view context) {
+                                                                                  const WireRequest& request) {
     if (headers.has_content_length && headers.content_length != 0) {
         co_return std::unexpected(Error{ErrorCode::RESPONSE_PARSE_FAILED, "205 response has a non-empty body"});
     }
     if (headers.is_chunked) {
+        const std::string context = stage_context(request);
         auto chunked = co_await read_chunked_body(stream, window, limits, context);
         if (!chunked) {
             co_return std::unexpected(std::move(chunked.error()));
@@ -113,7 +113,7 @@ constexpr std::size_t READ_CHUNK = 4096;
         co_return ChunkedBody{};
     }
     if (headers.connection_close) {
-        auto body = co_await read_until_eof(stream, window, limits, context);
+        auto body = co_await read_until_eof(stream, window, limits, request);
         if (!body) {
             co_return std::unexpected(std::move(body.error()));
         }
@@ -129,16 +129,13 @@ constexpr std::size_t READ_CHUNK = 4096;
 
 coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, const WireRequest& request,
                                                        const Limits& limits, std::string& pending) {
-    const std::string context = stage_context(request);
-
     const auto wire = serialize(request);
     const auto* wire_bytes = reinterpret_cast<const std::uint8_t*>(wire.data());
     if (auto sent = co_await stream.send_all(std::span(wire_bytes, wire.size())); !sent) {
-        co_return std::unexpected(connection_error(context));
+        co_return std::unexpected(connection_error(stage_context(request)));
     }
 
-    ReadWindow window{pending};
-    pending.clear();
+    ReadWindow window{std::exchange(pending, {})};
 
     HeaderOutcome headers;
     std::size_t interim_responses = 0;
@@ -172,11 +169,11 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
                 const auto capacity = std::min(read_buffer.size(), limits.max_header_bytes - window.size());
                 auto read = co_await stream.read_some(std::span(read_buffer.data(), capacity));
                 if (!read) {
-                    co_return std::unexpected(connection_error(context));
+                    co_return std::unexpected(connection_error(stage_context(request)));
                 }
                 assert(*read > 0);
                 if (*read == 0) {
-                    co_return std::unexpected(connection_error(context));
+                    co_return std::unexpected(connection_error(stage_context(request)));
                 }
                 window.append(reinterpret_cast<const char*>(read_buffer.data()), *read);
                 break;
@@ -198,7 +195,7 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
             body = std::string{};
             break;
         case BodyFraming::ZERO_LENGTH: {
-            auto chunked = co_await read_zero_length_body(stream, window, headers, limits, context);
+            auto chunked = co_await read_zero_length_body(stream, window, headers, limits, request);
             if (!chunked) {
                 co_return std::unexpected(std::move(chunked.error()));
             }
@@ -207,9 +204,10 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
             break;
         }
         case BodyFraming::FIXED:
-            body = co_await read_fixed_body(stream, window, headers.content_length, context);
+            body = co_await read_fixed_body(stream, window, headers.content_length, request);
             break;
         case BodyFraming::CHUNKED: {
+            const std::string context = stage_context(request);
             auto chunked = co_await read_chunked_body(stream, window, limits, context);
             if (!chunked) {
                 co_return std::unexpected(std::move(chunked.error()));
@@ -219,7 +217,7 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
             break;
         }
         case BodyFraming::UNTIL_EOF:
-            body = co_await read_until_eof(stream, window, limits, context);
+            body = co_await read_until_eof(stream, window, limits, request);
             break;
     }
     if (!body) {

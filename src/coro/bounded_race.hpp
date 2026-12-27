@@ -31,7 +31,7 @@ namespace coro {
 template<typename Result, typename LaunchFn, typename OnCompleteFn>
     requires std::invocable<LaunchFn&, std::size_t> &&
              std::convertible_to<std::invoke_result_t<OnCompleteFn&, Result>, bool>
-[[nodiscard]] Task<void> run_bounded_race(const std::size_t total, const std::size_t max_concurrent, LaunchFn launch,
+[[nodiscard]] Task<void> run_bounded_race(std::size_t total, std::size_t max_concurrent, LaunchFn launch,
                                           OnCompleteFn on_complete) {
     if (total == 0 || max_concurrent == 0) {
         co_return;

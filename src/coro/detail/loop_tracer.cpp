@@ -44,7 +44,10 @@ namespace {
     if ((events & POLLNVAL) != 0) {
         append("POLLNVAL");
     }
-    return out.empty() ? "0" : out;
+    if (out.empty()) {
+        out = "0";
+    }
+    return out;
 }
 
 }  // namespace

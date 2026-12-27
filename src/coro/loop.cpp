@@ -184,6 +184,13 @@ void Loop::run() {
     struct ResetRunning {
         bool& running;
 
+        explicit ResetRunning(bool& flag) noexcept : running(flag) {}
+
+        ResetRunning(const ResetRunning&) = delete;
+        ResetRunning& operator=(const ResetRunning&) = delete;
+        ResetRunning(ResetRunning&&) = delete;
+        ResetRunning& operator=(ResetRunning&&) = delete;
+
         ~ResetRunning() noexcept { running = false; }
     } reset{running_};
 

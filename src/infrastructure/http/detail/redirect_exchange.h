@@ -19,14 +19,14 @@ namespace detail {
 /// One logical exchange owns the redirect budget, even when it leaves a
 /// persistent origin. Borrows options/session through completion. Cancellation
 /// propagates; HTTP failures are values. Loop-thread only.
-[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, Request request,
+[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, const Request& request,
                                                                             const Options& options,
                                                                             Session* initial_session = nullptr,
                                                                             bool session_locked = false);
 
 /// Overload for callers that already hold a validated parsed Uri (such as
 /// PersistentClient), avoiding any URL serialize -> re-parse round trip.
-[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri uri, Request request,
+[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri uri, const Request& request,
                                                                             const Options& options,
                                                                             Session* initial_session = nullptr,
                                                                             bool session_locked = false);

@@ -32,7 +32,7 @@ namespace dns {
 namespace {
 constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
 
-[[nodiscard]] domain::DnsErrorInfo map_http_error(const http::Error& error) {
+[[nodiscard]] domain::DnsErrorInfo map_http_error(http::Error error) {
     switch (error.code) {
         case http::ErrorCode::RESPONSE_PARSE_FAILED:
         case http::ErrorCode::UNSUPPORTED_PROTOCOL:
@@ -40,13 +40,13 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
         case http::ErrorCode::BODY_TOO_LARGE:
         case http::ErrorCode::INVALID_REQUEST:
         case http::ErrorCode::REDIRECT_LIMIT_EXCEEDED:
-            return {domain::DnsError::PARSE, error.message};
+            return {domain::DnsError::PARSE, std::move(error.message)};
         case http::ErrorCode::QUEUE_TIMEOUT:
-            return {domain::DnsError::RETRY, error.message};
+            return {domain::DnsError::RETRY, std::move(error.message)};
         case http::ErrorCode::INVALID_URL:
-            return {domain::DnsError::CONFIG, error.message};
+            return {domain::DnsError::CONFIG, std::move(error.message)};
         default:
-            return {domain::DnsError::CONNECTION, error.message};
+            return {domain::DnsError::CONNECTION, std::move(error.message)};
     }
 }
 
@@ -67,7 +67,7 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
 
     auto response = co_await lease.exchange(target, request);
     if (!response) {
-        co_return std::unexpected(map_http_error(response.error()));
+        co_return std::unexpected(map_http_error(std::move(response.error())));
     }
     if (response->status() < 200 || response->status() >= 300) {
         co_return std::unexpected(domain::DnsErrorInfo{
@@ -83,10 +83,10 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
                                                  content_type.empty() ? "<missing>" : content_type)});
     }
     const auto octets = response->bytes();
-    std::vector<std::uint8_t> body(octets.begin(), octets.end());
-    if (auto valid = Validator::validate_complete_response(*query_bytes, body, "DoH endpoint"); !valid) {
+    if (auto valid = Validator::validate_complete_response(*query_bytes, octets, "DoH endpoint"); !valid) {
         co_return std::unexpected(std::move(valid.error()));
     }
+    std::vector<std::uint8_t> body(octets.begin(), octets.end());
     SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", resolver_id, body.size(), host);
     co_return body;
 }
@@ -110,10 +110,10 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohRe
     std::string host, const domain::RecordKind kind) {
     auto lease = co_await client_->acquire();
     if (!lease) {
-        co_return std::unexpected(map_http_error(lease.error()));
+        co_return std::unexpected(map_http_error(std::move(lease.error())));
     }
     co_return co_await detail::bounded_query(
-        [this, &lease, &host, kind]() { return query_once(*lease, target_, id(), host, kind); }, policy_);
+        [this, &lease, &host, kind]() { return query_once(*lease, target_, id(), std::move(host), kind); }, policy_);
 }
 
 void DohResolver::close() noexcept {

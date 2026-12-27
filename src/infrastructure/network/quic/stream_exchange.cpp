@@ -160,22 +160,25 @@ coro::Task<std::expected<void, QuicStreamError>> OpenSslQuicConnection::write_re
 coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> OpenSslQuicConnection::read_response(
     ssl_st* stream, const std::size_t max_response_bytes) {
     std::vector<std::uint8_t> response;
-    std::array<std::uint8_t, 4096> chunk{};
     for (;;) {
         if (!connected()) {
             co_return std::unexpected(connection_failed_error());
         }
-        ERR_clear_error();
-        std::size_t read_bytes = 0;
-        const int ok = SSL_read_ex(stream, chunk.data(), chunk.size(), &read_bytes);
-        if (ok == 1 && read_bytes > 0) {
-            assert(response.size() <= max_response_bytes);
-            if (read_bytes > max_response_bytes - response.size()) {
-                SPDLOG_TRACE("QUIC stream response exceeded {} byte limit", max_response_bytes);
-                co_return std::unexpected(QuicStreamError::response_too_large());
+        int ok = 0;
+        {
+            std::array<std::uint8_t, 4096> chunk;  // NOLINT(cppcoreguidelines-pro-type-member-init)
+            ERR_clear_error();
+            std::size_t read_bytes = 0;
+            ok = SSL_read_ex(stream, chunk.data(), chunk.size(), &read_bytes);
+            if (ok == 1 && read_bytes > 0) {
+                assert(response.size() <= max_response_bytes);
+                if (read_bytes > max_response_bytes - response.size()) {
+                    SPDLOG_TRACE("QUIC stream response exceeded {} byte limit", max_response_bytes);
+                    co_return std::unexpected(QuicStreamError::response_too_large());
+                }
+                response.insert(response.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(read_bytes));
+                continue;
             }
-            response.insert(response.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(read_bytes));
-            continue;
         }
         switch (detail::classify_ssl_error(SSL_get_error(stream, ok))) {
             case detail::SslWaitAction::END_OF_STREAM:

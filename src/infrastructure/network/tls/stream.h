@@ -50,7 +50,7 @@ public:
     TlsStream(domain::InetAddress address, std::uint16_t port, std::shared_ptr<const TlsContext> context,
               ConnectOptions options = {}, TlsOptions tls_options = {});
 
-    ~TlsStream() override;
+    ~TlsStream() noexcept override;
 
     TlsStream(const TlsStream&) = delete;
     TlsStream& operator=(const TlsStream&) = delete;
@@ -71,7 +71,7 @@ private:
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
 
     template<typename SslCall>
-    [[nodiscard]] coro::Task<std::expected<int, IoError>> drive_ssl(SslCall&& ssl_call, bool eof_is_end_of_stream,
+    [[nodiscard]] coro::Task<std::expected<int, IoError>> drive_ssl(SslCall ssl_call, bool eof_is_end_of_stream,
                                                                     IoError failure_error, const char* op_name);
 
     [[nodiscard]] std::string peer_label() const;

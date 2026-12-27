@@ -9,6 +9,7 @@
 #include <openssl/types.h>
 
 #include "infrastructure/network/quic/context.h"
+#include "infrastructure/network/tls/ssl_handle.h"
 
 #include "config_cmake.h"
 
@@ -17,8 +18,8 @@ namespace net::detail {
 #if YADDNSC_HAS_DOQ
 
 struct QuicOpenSslAccess {
-    [[nodiscard]] static SSL* create_ssl(const QuicContext& context) noexcept {
-        return SSL_new(context.context_.get());
+    [[nodiscard]] static SslPtr create_ssl(const QuicContext& context) noexcept {
+        return SslPtr{SSL_new(context.context_.get())};
     }
 };
 

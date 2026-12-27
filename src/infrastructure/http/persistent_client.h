@@ -36,7 +36,7 @@ public:
     [[nodiscard]] static std::expected<std::unique_ptr<PersistentClient>, Error> create(std::string_view base_url,
                                                                                         Options options = {});
 
-    explicit PersistentClient(const std::string& base_url, Options options = {});
+    explicit PersistentClient(std::string_view base_url, Options options = {});
 
     PersistentClient(const PersistentClient&) = delete;
     PersistentClient& operator=(const PersistentClient&) = delete;
@@ -50,8 +50,17 @@ public:
     /// under an inner deadline scope without double-locking.
     class Lease {
     public:
-        Lease(Lease&&) noexcept = default;
-        Lease& operator=(Lease&&) noexcept = default;
+        Lease(Lease&& other) noexcept
+            : client_(std::exchange(other.client_, nullptr)), guard_(std::move(other.guard_)) {}
+
+        Lease& operator=(Lease&& other) noexcept {
+            if (this != &other) {
+                guard_ = std::move(other.guard_);
+                client_ = std::exchange(other.client_, nullptr);
+            }
+            return *this;
+        }
+
         Lease(const Lease&) = delete;
         Lease& operator=(const Lease&) = delete;
         ~Lease() = default;

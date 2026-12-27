@@ -118,7 +118,7 @@ std::expected<void, IoError> OpenSslQuicConnection::open_and_prepare() {
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
 
-    detail::SslPtr ssl{detail::QuicOpenSslAccess::create_ssl(*context_)};
+    detail::SslPtr ssl = detail::QuicOpenSslAccess::create_ssl(*context_);
     if (!ssl) {
         if (logging::level_enabled(spdlog::level::debug)) {
             SPDLOG_DEBUG("QUIC SSL_new failed: {}", detail::ssl_errors());

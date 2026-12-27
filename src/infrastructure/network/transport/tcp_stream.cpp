@@ -27,7 +27,7 @@ namespace net {
 TcpStream::TcpStream(domain::InetAddress address, const std::uint16_t port, ConnectOptions options)
     : address_(address), port_(port), options_(std::move(options)) {}
 
-TcpStream::~TcpStream() {
+TcpStream::~TcpStream() noexcept {
     close();
 }
 

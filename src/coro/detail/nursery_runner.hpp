@@ -30,6 +30,14 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
         std::optional<Fn>& fn;
         std::optional<NurseryState>& state;
 
+        Cleanup(std::optional<Resources>& res, std::optional<Fn>& body_fn, std::optional<NurseryState>& st) noexcept
+            : resources(res), fn(body_fn), state(st) {}
+
+        Cleanup(const Cleanup&) = delete;
+        Cleanup& operator=(const Cleanup&) = delete;
+        Cleanup(Cleanup&&) = delete;
+        Cleanup& operator=(Cleanup&&) = delete;
+
         ~Cleanup() noexcept {
             if (state) {
                 state->clear_results();
@@ -62,14 +70,14 @@ Task<void> run_nursery(std::optional<Resources> resources, std::optional<Fn> fn,
     co_await AllDoneAwaitable{&state};
 
     if (!state.is_supervisor()) {
-        if (auto first = state.first_error()) {
+        if (const auto& first = state.first_error()) {
             std::rethrow_exception(first);
         }
     } else {
         auto unobserved = state.unobserved_errors();
         if (!unobserved.empty()) {
             if (body_error && !body_cancelled) {
-                unobserved.push_back(body_error);
+                unobserved.push_back(std::move(body_error));
             }
             throw GroupError{std::move(unobserved)};
         }

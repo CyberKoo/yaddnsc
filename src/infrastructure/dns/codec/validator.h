@@ -58,7 +58,7 @@ namespace dns::Validator {
 /// that hands back every answer of the packet.
 [[nodiscard]] std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
                                                                        std::span<const std::uint8_t> wire,
-                                                                       const std::string& host,
+                                                                       std::string_view host,
                                                                        std::optional<RecordType> type_filter);
 
 }  // namespace dns::Validator

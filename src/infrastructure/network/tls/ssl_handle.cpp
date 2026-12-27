@@ -33,8 +33,10 @@ SslWaitAction classify_ssl_error(const int ssl_error) noexcept {
 
 std::string format_peer_label(const TlsOptions& tls_options, const domain::InetAddress& address,
                               const std::uint16_t port) {
-    const std::string host = tls_options.sni_hostname.value_or(address.to_string());
-    return host + ':' + std::to_string(port);
+    if (tls_options.sni_hostname.has_value()) {
+        return *tls_options.sni_hostname + ':' + std::to_string(port);
+    }
+    return address.to_string() + ':' + std::to_string(port);
 }
 
 }  // namespace net::detail
