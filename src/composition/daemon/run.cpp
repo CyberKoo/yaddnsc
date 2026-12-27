@@ -2,7 +2,10 @@
 
 #include <cstdlib>
 #include <exception>
+#include <expected>
+#include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include <spdlog/spdlog.h>
@@ -52,12 +55,70 @@ private:
     const coro::StopSignals& signals_;
 };
 
-[[nodiscard]] bool startup_interrupted(const coro::StopSignals& signals) {
-    if (!signals.requested()) {
-        return false;
+/// Cooperative control-flow signal for SIGINT/SIGTERM observed during
+/// synchronous startup, deliberately not a std::exception.
+struct StartupInterrupted {};
+
+/// Tier 1 immutable startup assets. Must outlive the event loop so loaded
+/// driver shared libraries remain mapped until every offload worker has joined
+/// and every session has retired.
+struct StartupAssets {
+    domain::RuntimeConfig config;
+    plugin::DriverCatalog catalog;
+    http::Options http_options;
+    std::unique_ptr<dns::Dispatcher> dispatcher;
+};
+
+void checkpoint(const coro::StopSignals& signals) {
+    if (signals.requested()) {
+        throw StartupInterrupted{};
     }
-    SPDLOG_INFO("Received stop signal during startup, shutting down...");
-    return true;
+}
+
+[[nodiscard]] std::string format_catalog_error(const composition::detail::CatalogLoadError& error) {
+    if (error.kind == composition::detail::CatalogLoadError::Kind::PLUGIN) {
+        return "Failed to load driver plugin: " + error.message;
+    }
+    return error.message;
+}
+
+[[nodiscard]] std::expected<StartupAssets, std::string> assemble_assets(const app::DaemonRequest& request,
+                                                                        const coro::StopSignals& signals) {
+    checkpoint(signals);
+    auto config = composition::detail::load_runtime_config(request.config_path);
+    if (!config.has_value()) {
+        return std::unexpected(composition::detail::format_config_errors(config.error()));
+    }
+
+    checkpoint(signals);
+    auto catalog = composition::detail::load_catalog(config->drivers);
+    if (!catalog.has_value()) {
+        return std::unexpected(format_catalog_error(catalog.error()));
+    }
+
+    checkpoint(signals);
+    const ipsource::SystemNetworkInterfaces interfaces;
+    if (const auto env = app::validate_environment(*config, *catalog, interfaces); !env.has_value()) {
+        return std::unexpected(composition::detail::format_config_errors(env.error()));
+    }
+
+    checkpoint(signals);
+    auto tls_context = composition::detail::make_default_tls_context();
+
+    checkpoint(signals);
+    auto http_options = composition::detail::make_coro_http_options(config->resolver, std::move(tls_context));
+    auto dispatcher = composition::detail::make_dispatcher(config->resolver, http_options);
+    if (!dispatcher.has_value()) {
+        return std::unexpected(std::move(dispatcher.error().message));
+    }
+
+    checkpoint(signals);
+    return StartupAssets{
+        .config = std::move(*config),
+        .catalog = std::move(*catalog),
+        .http_options = std::move(http_options),
+        .dispatcher = std::move(*dispatcher),
+    };
 }
 
 /// Perform blocking startup assembly on the main thread, then run the daemon
@@ -66,83 +127,36 @@ private:
 [[nodiscard]] int run_daemon(const app::DaemonRequest& request, const coro::StopSignals& signals,
                              const composition::detail::ProcessLogging& logging) {
     try {
-        if (startup_interrupted(signals)) {
-            return EXIT_SUCCESS;
-        }
-
         // --- Tier 1: immutable startup assets (must outlive the event loop) ---
-        auto loaded_config = composition::detail::load_runtime_config(request.config_path);
-        if (!loaded_config.has_value()) {
-            SPDLOG_ERROR("{}", composition::detail::format_config_errors(loaded_config.error()));
+        const auto assets = assemble_assets(request, signals);
+        if (!assets.has_value()) {
+            SPDLOG_ERROR("{}", assets.error());
             return EXIT_FAILURE;
-        }
-        const auto runtime_config = std::move(*loaded_config);
-        if (startup_interrupted(signals)) {
-            return EXIT_SUCCESS;
-        }
-
-        auto loaded_catalog = composition::detail::load_catalog(runtime_config.drivers);
-        if (!loaded_catalog.has_value()) {
-            if (loaded_catalog.error().kind == composition::detail::CatalogLoadError::Kind::PLUGIN) {
-                SPDLOG_ERROR("Failed to load driver plugin: {}", loaded_catalog.error().message);
-            } else {
-                SPDLOG_ERROR("{}", loaded_catalog.error().message);
-            }
-            return EXIT_FAILURE;
-        }
-        // Must outlive `loop` so loaded driver shared libraries remain mapped
-        // until every offload worker has joined and every session has retired.
-        const auto driver_catalog = std::move(*loaded_catalog);
-        if (startup_interrupted(signals)) {
-            return EXIT_SUCCESS;
-        }
-
-        const ipsource::SystemNetworkInterfaces interfaces;
-        if (const auto env = app::validate_environment(runtime_config, driver_catalog, interfaces); !env.has_value()) {
-            SPDLOG_ERROR("{}", composition::detail::format_config_errors(env.error()));
-            return EXIT_FAILURE;
-        }
-        if (startup_interrupted(signals)) {
-            return EXIT_SUCCESS;
-        }
-
-        auto tls_context = composition::detail::make_default_tls_context();
-        if (startup_interrupted(signals)) {
-            return EXIT_SUCCESS;
-        }
-
-        const auto http_options =
-            composition::detail::make_coro_http_options(runtime_config.resolver, std::move(tls_context));
-        auto created_dispatcher = composition::detail::make_dispatcher(runtime_config.resolver, http_options);
-        if (!created_dispatcher.has_value()) {
-            SPDLOG_ERROR("{}", created_dispatcher.error().message);
-            return EXIT_FAILURE;
-        }
-        const auto dispatcher = std::move(*created_dispatcher);
-        if (startup_interrupted(signals)) {
-            return EXIT_SUCCESS;
         }
 
         // --- Tier 2: port adapters and event loop (loop tears down first) -----
         // `loop` is declared last so it joins offload workers before any port
         // adapter, resolver, or driver shared library is destroyed.
-        ipsource::IpSourceAdapter ip_source{http_options};
+        ipsource::IpSourceAdapter ip_source{assets->http_options};
         CoroStopSignalAdapter stop_signal{signals};
         composition::detail::TracedLoop loop{logging};
 
         const auto outcome = composition::detail::run_with_driver_gateway(
-            loop.get(), driver_catalog, logging.logger(), http_options,
+            loop.get(), assets->catalog, logging.logger(), assets->http_options,
             [&](plugin::DriverGateway& gateway) -> coro::Task<app::MainLoopOutcome> {
                 const app::Services services{
-                    .resolver = *dispatcher,
+                    .resolver = *assets->dispatcher,
                     .ip_source = ip_source,
                     .gateway = gateway,
                     .logger = logging.logger(),
                     .policy = composition::detail::UPDATE_POLICY,
                 };
-                return app::main_loop(runtime_config, services, gateway, stop_signal);
+                return app::main_loop(assets->config, services, gateway, stop_signal);
             });
         return composition::daemon::detail::run_exit_code(outcome);
+    } catch (const StartupInterrupted&) {
+        SPDLOG_INFO("Received stop signal during startup, shutting down...");
+        return EXIT_SUCCESS;
     } catch (const std::exception& e) {
         SPDLOG_CRITICAL("Unhandled exception: {}", e.what());
         return EXIT_FAILURE;
