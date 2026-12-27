@@ -100,17 +100,15 @@ coro::Task<MainLoopOutcome> main_loop(const domain::RuntimeConfig& config, Servi
         session.scope().throw_if_cancelled();
 
         ran_updates = true;
-        co_await coro::with_nursery(
-            [&](coro::Nursery& work) -> coro::Task<void> {
-                YLOG_INFO(services.logger, "Starting update loops for {} record(s)", task_count);
-                for (const auto& domain : config.domains) {
-                    for (const auto& subdomain : domain.subdomains) {
-                        work.spawn_discard(subdomain_task(domain, subdomain, services));
-                    }
+        co_await coro::with_nursery([&](coro::Nursery& work) -> coro::Task<void> {
+            YLOG_INFO(services.logger, "Starting update loops for {} record(s)", task_count);
+            for (const auto& domain : config.domains) {
+                for (const auto& subdomain : domain.subdomains) {
+                    work.spawn_discard(subdomain_task(domain, subdomain, services));
                 }
-                co_return;
-            },
-            coro::NurseryPolicy::SUPERVISOR);
+            }
+            co_return;
+        });
         session.cancel();
     });
 

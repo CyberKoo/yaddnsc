@@ -34,9 +34,8 @@ using UpdateCycleOutcome = std::expected<UpdateCycleResult, domain::UpdateError>
 /// current records (unless forced), decide, and hand the change to the gateway.
 ///
 /// Cancellation propagates as `coro::Cancelled` from port checkpoints. Failure: expected failures are UpdateError
-/// values (logged in place with compatibility-stable wording); allocation failure propagates as a defect rather than
-/// being downgraded into UpdateError, leaving outer task supervision (such as `subdomain_task`) to decide its
-/// restart/isolation policy.
+/// values (logged in place with compatibility-stable wording); allocation failure (`std::bad_alloc`) propagates
+/// fail-fast to the outer run boundary rather than being downgraded into UpdateError or retried.
 [[nodiscard]] coro::Task<UpdateCycleOutcome> update_task(const domain::UpdateTask& task, const Services& services);
 
 }  // namespace app

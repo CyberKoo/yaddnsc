@@ -37,11 +37,12 @@ struct Services;
 /// state. A cancelled enclosing scope throws `coro::Cancelled` from the
 /// in-flight cycle, the pacing sleep or the retry wait, and the task exits
 /// instead of starting another cycle.
-/// Failure: a defect escaping an update cycle (e.g. an allocation failure) is
-/// logged and retried with exponential backoff anchored at the failure time
-/// (capped by the policy). The next cycle stays forced when force updates are
-/// enabled, preserving the former restart policy. If the clock cannot represent
-/// a future deadline, the task logs an error and returns.
+/// Failure: a non-allocation defect escaping an update cycle is logged and
+/// retried with exponential backoff anchored at the failure time (capped by the
+/// policy). The next cycle stays forced when force updates are enabled,
+/// preserving the former restart policy. `std::bad_alloc` propagates fail-fast
+/// to abort the enclosing run instead of retrying. If the clock cannot
+/// represent a future deadline, the task logs an error and returns.
 [[nodiscard]] coro::Task<void> subdomain_task(const domain::DomainConfig& domain,
                                               const domain::SubdomainConfig& subdomain, const Services& services);
 

@@ -25,11 +25,13 @@ enum class MainLoopOutcome {
     UPDATE_TASKS_ENDED,
 };
 
-/// Validate driver parameters, then run one supervised task per subdomain.
+/// Validate driver parameters, then run one task per subdomain.
 /// A stop request cancels the work scope; the process adapter handles repeated
 /// Ctrl-C throughout startup, execution and drain. Already-latched requests
-/// prevent work from starting. Stop-watcher defects cancel the run and
-/// propagate; subdomain defects remain isolated by the supervisor group.
+/// prevent work from starting. Ordinary per-subdomain cycle defects are
+/// isolated and retried inside `subdomain_task`; fatal faults that escape a
+/// subdomain task (such as `std::bad_alloc`) and stop-watcher defects cancel
+/// the run fail-fast and propagate.
 /// Caller-owned ports (including the driver gateway and its host nursery) must
 /// outlive this coroutine. Returns the named outcome; ancestor cancellation
 /// propagates.

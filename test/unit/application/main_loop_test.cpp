@@ -83,8 +83,10 @@ public:
 class FakeIpSource final : public app::IpSourcePort {
 public:
     std::vector<domain::InetAddress> addresses{address("192.0.2.1")};
-    /// Subdomain names for which resolve() throws std::bad_alloc (a defect).
-    std::vector<std::string> fatal_subdomains;
+    /// Subdomain names for which resolve() throws a non-allocation cycle defect.
+    std::vector<std::string> defect_subdomains;
+    /// Subdomain names for which resolve() throws std::bad_alloc (fail-fast).
+    std::vector<std::string> oom_subdomains;
     /// When positive, resolve() parks this long (a source that never answers).
     std::chrono::seconds hang{0};
     int calls = 0;
@@ -94,9 +96,14 @@ public:
     coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> resolve(
         const app::IpSourceQuery query) override {
         ++calls;
-        for (const auto& name : fatal_subdomains) {
+        for (const auto& name : oom_subdomains) {
             if (name == query.interface) {
                 throw std::bad_alloc{};
+            }
+        }
+        for (const auto& name : defect_subdomains) {
+            if (name == query.interface) {
+                throw std::runtime_error("unexpected source defect");
             }
         }
         if (hang.count() > 0) {
@@ -694,7 +701,7 @@ TEST(MainLoop, MainLoopSupervisesSubdomainsAndStopsOnSigint) {
     FakeResolver resolver;
     resolver.records = {"198.51.100.1"};
     FakeIpSource ip_source;
-    ip_source.fatal_subdomains.emplace_back("bad");
+    ip_source.defect_subdomains.emplace_back("bad");
     const auto gateway_state = std::make_shared<ProbeGateway::State>();
     // The second successful cycle asks the process to shut down, which proves
     // the healthy subdomain kept running after its sibling died.
@@ -728,7 +735,7 @@ TEST(MainLoop, SubdomainDefectRetriesTheCycleAfterTheInterval) {
     coro::Loop loop{clock};
     FakeResolver resolver;
     FakeIpSource ip_source;
-    ip_source.fatal_subdomains.emplace_back("only");
+    ip_source.defect_subdomains.emplace_back("only");
     const auto gateway_state = std::make_shared<ProbeGateway::State>();
     RecordingLogger logger;
 
@@ -768,7 +775,7 @@ TEST(MainLoop, SubdomainDefectIsReportedAndSiblingsSurvive) {
     coro::Loop loop;
     FakeResolver resolver;
     FakeIpSource ip_source;
-    ip_source.fatal_subdomains.emplace_back("bad");
+    ip_source.defect_subdomains.emplace_back("bad");
     const auto gateway_state = std::make_shared<ProbeGateway::State>();
     // The second successful cycle asks the process to shut down, which proves
     // the healthy subdomain kept running after its sibling died.
@@ -1230,7 +1237,7 @@ TEST(MainLoop, SubdomainTask_DefectAfterForcedPublish_PreservesTheRestartForcePo
     FakeIpSource ip_source;
     ip_source.on_resolved = [&] {
         if (ip_source.calls == 2) {
-            throw std::bad_alloc{};
+            throw std::runtime_error("unexpected cycle defect");
         }
     };
     FakeGateway gateway;
@@ -1245,6 +1252,47 @@ TEST(MainLoop, SubdomainTask_DefectAfterForcedPublish_PreservesTheRestartForcePo
     EXPECT_EQ(ip_source.calls, 4);
     EXPECT_EQ(gateway.calls, 2);
     EXPECT_EQ(resolver.calls, 1);
+}
+
+TEST(MainLoop, SubdomainTask_BadAllocFailsFastWithoutRetry) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    FakeResolver resolver;
+    FakeIpSource ip_source;
+    ip_source.oom_subdomains.emplace_back("www");
+    FakeGateway gateway;
+    NullLogger logger;
+    const app::Services services{resolver, ip_source, gateway, logger};
+    const auto config = make_config({make_subdomain("www", 10)}, 10, 0);
+
+    EXPECT_THROW(run_loop(loop,
+                          [&]() -> coro::Task<void> {
+                              co_await app::subdomain_task(config.domains[0], config.domains[0].subdomains[0],
+                                                           services);
+                          }),
+                 std::bad_alloc);
+    EXPECT_EQ(ip_source.calls, 1);
+    EXPECT_EQ(gateway.calls, 0);
+}
+
+TEST(MainLoop, MainLoop_BadAllocFromSubdomainFailsFastAndCancelsSiblings) {
+    const coro::StopSignals stop;
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    FakeResolver resolver;
+    FakeIpSource ip_source;
+    ip_source.oom_subdomains.emplace_back("oom");
+    ip_source.hang = 3600s;
+    const auto gateway_state = std::make_shared<ProbeGateway::State>();
+    NullLogger logger;
+
+    const auto config = make_config({make_subdomain("oom", 10), make_subdomain("sibling", 10)}, 10, 0);
+    ProbeGateway gateway{gateway_state};
+    TestStopSignal stop_signal{stop};
+    const app::Services services{resolver, ip_source, gateway, logger};
+
+    EXPECT_THROW(run_main_loop(loop, config, services, gateway, stop_signal), std::bad_alloc);
+    EXPECT_EQ(gateway_state->calls, 0);
 }
 
 TEST(MainLoop, SubdomainTask_FailedForcedPublish_RetriesBeforeNextForceInterval) {

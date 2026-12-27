@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <new>
 #include <random>
 #include <string_view>
 
@@ -86,6 +87,8 @@ namespace {
         };
     } catch (const coro::Cancelled&) {
         YLOG_DEBUG(services.logger, "Subdomain task for \"{}\" stopped", task.fqdn);
+        throw;
+    } catch (const std::bad_alloc&) {
         throw;
     } catch (const std::exception& error) {
         YLOG_ERROR(services.logger, "Update cycle for \"{}\" failed; retrying with backoff: {}", task.fqdn,
