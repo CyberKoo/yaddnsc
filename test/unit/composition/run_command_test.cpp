@@ -15,9 +15,11 @@
 #include <spdlog/spdlog.h>
 
 #include "application/ports/log_level.h"
+#include "application/requests.h"
 #include "application/services.h"
 #include "application/tasks/main_loop.h"
 #include "composition/daemon/run.h"
+#include "composition/daemon/startup.h"
 #include "composition/shared/gateway_host.hpp"
 #include "composition/shared/policy.h"
 #include "coro/loop.h"
@@ -202,4 +204,22 @@ TEST(DriverGatewayHost, PropagatesExceptionFromValueSession) {
             });
     };
     EXPECT_THROW(run_throwing(), std::runtime_error);
+}
+
+TEST(DaemonStartup, MissingConfigReturnsFormattedError) {
+    int checkpoints = 0;
+    const auto assets = composition::daemon::detail::assemble_startup_assets(
+        app::DaemonRequest{"/nonexistent/yaddnsc/config.json"}, [&checkpoints] { ++checkpoints; });
+
+    EXPECT_EQ(checkpoints, 1);
+    ASSERT_FALSE(assets.has_value());
+    EXPECT_FALSE(assets.error().empty());
+}
+
+TEST(DaemonStartup, CheckpointInterruptsBeforeConfigIo) {
+    struct Interrupted {};
+
+    EXPECT_THROW([[maybe_unused]] const auto assets = composition::daemon::detail::assemble_startup_assets(
+                     app::DaemonRequest{"/nonexistent/yaddnsc/config.json"}, [] { throw Interrupted{}; }),
+                 Interrupted);
 }

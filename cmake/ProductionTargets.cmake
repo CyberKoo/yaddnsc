@@ -356,7 +356,10 @@ target_link_libraries(yaddnsc_composition_shared
 )
 
 # Long-running process composition — owns signals, the update loop and its lifecycle.
-add_library(yaddnsc_composition_daemon STATIC src/composition/daemon/run.cpp)
+add_library(yaddnsc_composition_daemon STATIC
+    src/composition/daemon/run.cpp
+    src/composition/daemon/startup.cpp
+)
 yaddnsc_production_module(yaddnsc_composition_daemon)
 target_link_libraries(yaddnsc_composition_daemon
     PUBLIC yaddnsc_application

@@ -2,11 +2,7 @@
 
 #include <cstdlib>
 #include <exception>
-#include <expected>
-#include <memory>
 #include <optional>
-#include <string>
-#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -14,23 +10,16 @@
 #include "application/requests.h"
 #include "application/services.h"
 #include "application/tasks/main_loop.h"
+#include "composition/daemon/startup.h"
 #include "composition/shared/gateway_host.hpp"
-#include "composition/shared/network_assembly.h"
 #include "composition/shared/policy.h"
 #include "composition/shared/process_logging.h"
-#include "composition/shared/runtime_assembly.h"
 #include "composition/shared/traced_loop.h"
-#include "coro/loop.h"
 #include "coro/stop_signals.h"
 #include "coro/task.hpp"
-#include "domain/config/runtime_config.h"
 #include "infrastructure/dns/resolver/dispatcher.h"
-#include "infrastructure/http/types.h"
 #include "infrastructure/ip_source/adapter.h"
-#include "infrastructure/ip_source/system_network_interfaces.h"
-#include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
-#include "support/fmt.hpp"
 
 namespace composition::daemon::detail {
 
@@ -58,67 +47,21 @@ private:
 /// synchronous startup, deliberately not a std::exception.
 struct StartupInterrupted {};
 
-/// Tier 1 immutable startup assets. Must outlive the event loop so loaded
-/// driver shared libraries remain mapped until every offload worker has joined
-/// and every session has retired.
-struct StartupAssets {
-    domain::RuntimeConfig config;
-    plugin::DriverCatalog catalog;
-    http::Options http_options;
-    std::unique_ptr<dns::Dispatcher> dispatcher;
-};
-
 void checkpoint(const coro::StopSignals& signals) {
     if (signals.requested()) {
         throw StartupInterrupted{};
     }
 }
 
-[[nodiscard]] std::string format_runtime_assembly_error(const composition::detail::RuntimeAssemblyError& error) {
-    if (error.kind == composition::detail::RuntimeAssemblyError::Kind::PLUGIN) {
-        return error.messages.empty() ? std::string{"Failed to load driver plugin"}
-                                      : fmt::format("Failed to load driver plugin: {}", error.messages.front());
-    }
-    return fmt::format("{}", fmt::join(error.messages, "\n"));
-}
-
-[[nodiscard]] std::expected<StartupAssets, std::string> assemble_assets(const app::DaemonRequest& request,
-                                                                        const coro::StopSignals& signals) {
-    const ipsource::SystemNetworkInterfaces interfaces;
-    auto runtime = composition::detail::assemble_verified_runtime(request.config_path, interfaces,
-                                                                  [&signals] { checkpoint(signals); });
-    if (!runtime.has_value()) {
-        return std::unexpected(format_runtime_assembly_error(runtime.error()));
-    }
-
-    checkpoint(signals);
-    auto tls_context = composition::detail::make_default_tls_context();
-
-    checkpoint(signals);
-    auto network = composition::detail::make_shared_network_resources(runtime->config.resolver, std::move(tls_context));
-    auto http_options = composition::detail::make_coro_http_options(network);
-    auto dispatcher = composition::detail::make_dispatcher(runtime->config.resolver, network);
-    if (!dispatcher.has_value()) {
-        return std::unexpected(std::move(dispatcher.error().message));
-    }
-
-    checkpoint(signals);
-    return StartupAssets{
-        .config = std::move(runtime->config),
-        .catalog = std::move(runtime->catalog),
-        .http_options = std::move(http_options),
-        .dispatcher = std::move(*dispatcher),
-    };
-}
-
-/// Perform blocking startup assembly on the main thread, then run the daemon
-/// coroutine loop. Owns the post-bootstrap exception boundary so any unhandled
-/// defect is logged while ProcessLogging is still active to drain it.
+/// Bridge synchronous Tier 1 startup into the coroutine runtime. Owns the
+/// post-bootstrap exception boundary so any unhandled defect is logged while
+/// ProcessLogging is still active to drain it.
 [[nodiscard]] int run_daemon(const app::DaemonRequest& request, const coro::StopSignals& signals,
                              const composition::detail::ProcessLogging& logging) {
     try {
         // --- Tier 1: immutable startup assets (must outlive the event loop) ---
-        const auto assets = assemble_assets(request, signals);
+        const auto assets =
+            composition::daemon::detail::assemble_startup_assets(request, [&signals] { checkpoint(signals); });
         if (!assets.has_value()) {
             SPDLOG_ERROR("{}", assets.error());
             return EXIT_FAILURE;

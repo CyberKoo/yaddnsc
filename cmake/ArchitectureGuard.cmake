@@ -681,6 +681,12 @@ guard_check("the daemon mode must not include CLI or one-shot diagnostic composi
     ${PROJECT_SOURCE_DIR}/src/composition/daemon/*.hpp
     ${PROJECT_SOURCE_DIR}/src/composition/daemon/*.cpp)
 
+guard_check("daemon synchronous startup must not include coroutine runtime or loop-host headers"
+    "${INC_RE}[<\"](coro/|composition/shared/(traced_loop\\.h|gateway_host\\.hpp))"
+    ${PROJECT_SOURCE_DIR}/src/composition/daemon/startup.h
+    ${PROJECT_SOURCE_DIR}/src/composition/daemon/startup.hpp
+    ${PROJECT_SOURCE_DIR}/src/composition/daemon/startup.cpp)
+
 guard_check("shared composition must not include CLI, diagnostics or daemon"
     "${INC_RE}[<\"](cli/|composition/diagnostics/|composition/daemon/)"
     ${PROJECT_SOURCE_DIR}/src/composition/shared/*.h
