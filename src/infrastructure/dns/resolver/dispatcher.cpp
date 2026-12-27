@@ -9,12 +9,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <magic_enum/magic_enum.hpp>
@@ -53,9 +53,8 @@ struct Candidate {
 struct Attempt {
     Candidate candidate{};
     std::uint64_t id{0};
-    bool ok{false};
-    std::vector<std::string> records;
-    domain::DnsErrorInfo error{domain::DnsError::UNKNOWN, "unclassified DNS failure"};
+    std::expected<std::vector<std::string>, domain::DnsErrorInfo> result{
+        std::unexpect, domain::DnsErrorInfo{domain::DnsError::UNKNOWN, {}}};
 };
 
 /// Observed health signal for one backend slot during a round.
@@ -64,11 +63,23 @@ struct HealthUpdate {
     bool healthy{true};
 };
 
+struct RoundRetry {
+    std::vector<Candidate> candidates;
+};
+
+struct RoundWinner {
+    std::vector<std::string> records;
+};
+
+struct RoundStopError {
+    domain::DnsErrorInfo error;
+};
+
+using RoundState = std::variant<RoundRetry, RoundWinner, RoundStopError>;
+
 /// Result of executing one round over a candidate list.
 struct RoundOutcome {
-    std::optional<std::vector<std::string>> winner;
-    std::optional<domain::DnsErrorInfo> stop_error;
-    std::vector<Candidate> retry;
+    RoundState state{RoundRetry{}};
     std::vector<HealthUpdate> health_updates;
 };
 
@@ -89,30 +100,20 @@ struct RoundOutcome {
 }
 
 /// Query one backend, parse the answer, classify RCODE, and unwrap records.
-[[nodiscard]] coro::Task<Attempt> attempt_one(const Candidate candidate, std::string host,
+[[nodiscard]] coro::Task<Attempt> attempt_one(const Candidate candidate, const std::string_view host,
                                               const domain::RecordKind kind) {
-    Attempt attempt;
-    attempt.candidate = candidate;
-    attempt.id = candidate.backend->id();
+    const std::uint64_t id = candidate.backend->id();
     try {
-        auto raw = co_await candidate.backend->query(host, kind);
-        if (!raw) {
-            attempt.error = std::move(raw.error());
-            co_return attempt;
-        }
-        auto answers = extract_formatted_answers(*raw, host, kind);
-        if (!answers) {
-            attempt.error = std::move(answers.error());
-        } else {
-            attempt.ok = true;
-            attempt.records = std::move(*answers);
-        }
-        co_return attempt;
+        auto result =
+            (co_await candidate.backend->query(std::string{host}, kind)).and_then([host, kind](const auto& raw) {
+                return extract_formatted_answers(raw, host, kind);
+            });
+        co_return Attempt{.candidate = candidate, .id = id, .result = std::move(result)};
     } catch (const coro::Cancelled&) {
         // Race losers unwind here when the winner cancels the scope. Trace and
         // rethrow: cancellation is control flow, and this line is the only
         // record that the losing upstream was discarded, not stuck.
-        SPDLOG_TRACE(R"(Resolver #{} cancelled while querying "{}")", attempt.id, host);
+        SPDLOG_TRACE(R"(Resolver #{} cancelled while querying "{}")", id, host);
         throw;
     }
 }
@@ -129,36 +130,43 @@ struct RoundOutcome {
                                   const Policy& policy, ErrorAccumulator& errors, RoundOutcome& outcome) {
     [[maybe_unused]] const std::string_view trace_host = host;
     [[maybe_unused]] const std::string_view trace_label = label;
-    if (attempt.ok) {
-        outcome.health_updates.push_back(HealthUpdate{.slot = attempt.candidate.slot, .healthy = true});
-        if (attempt.records.size() > 1) {
+    const bool track_health = policy.failure_cooldown.count() > 0;
+    if (attempt.result.has_value()) {
+        if (track_health) {
+            outcome.health_updates.push_back(HealthUpdate{.slot = attempt.candidate.slot, .healthy = true});
+        }
+        auto& records = *attempt.result;
+        if (records.size() > 1) {
             SPDLOG_DEBUG(R"({} #{} resolved "{}" to {} addresses)", trace_label, attempt.id, trace_host,
-                         attempt.records.size());
+                         records.size());
         }
         if (logging::level_enabled(spdlog::level::trace)) {
-            SPDLOG_TRACE(R"({} #{} returned {} record(s) for "{}": {})", trace_label, attempt.id,
-                         attempt.records.size(), trace_host, fmt::join(attempt.records, ", "));
+            SPDLOG_TRACE(R"({} #{} returned {} record(s) for "{}": {})", trace_label, attempt.id, records.size(),
+                         trace_host, fmt::join(records, ", "));
         }
-        outcome.winner = std::move(attempt.records);
+        outcome.state.emplace<RoundWinner>(std::move(records));
         return true;
     }
 
-    const auto code = attempt.error.code;
-    outcome.health_updates.push_back(HealthUpdate{.slot = attempt.candidate.slot, .healthy = !is_retryable(code)});
+    auto& error = attempt.result.error();
+    const auto code = error.code;
+    if (track_health) {
+        outcome.health_updates.push_back(HealthUpdate{.slot = attempt.candidate.slot, .healthy = !is_retryable(code)});
+    }
     if (stops_search(code, policy)) {
         SPDLOG_TRACE(R"({} #{} ended lookup for "{}": {})", trace_label, attempt.id, trace_host,
                      domain::error_to_str(code));
-        errors.record(attempt.candidate.slot, attempt.error);
-        outcome.stop_error = std::move(attempt.error);
+        errors.record(attempt.candidate.slot, error);
+        outcome.state.emplace<RoundStopError>(std::move(error));
         return true;
     }
 
     SPDLOG_TRACE(R"({} #{} returned {} for "{}")", trace_label, attempt.id,
                  code == domain::DnsError::NX_DOMAIN ? std::string_view{"NXDOMAIN"} : domain::error_to_str(code),
                  trace_host);
-    errors.record(attempt.candidate.slot, std::move(attempt.error));
+    errors.record(attempt.candidate.slot, std::move(error));
     if (is_retryable(code)) {
-        outcome.retry.push_back(attempt.candidate);
+        std::get<RoundRetry>(outcome.state).candidates.push_back(attempt.candidate);
     }
     return false;
 }
@@ -170,9 +178,7 @@ struct RoundOutcome {
     RoundOutcome outcome;
     co_await coro::run_bounded_race<Attempt>(
         candidates.size(), policy.max_concurrent,
-        [candidates, host, kind](const std::size_t index) {
-            return attempt_one(candidates[index], std::string{host}, kind);
-        },
+        [candidates, host, kind](const std::size_t index) { return attempt_one(candidates[index], host, kind); },
         [&outcome, &errors, &policy, host](Attempt attempt) -> bool {
             return settle_attempt(std::move(attempt), host, "Resolver", policy, errors, outcome);
         });
@@ -186,7 +192,7 @@ struct RoundOutcome {
                                                             ErrorAccumulator& errors) {
     RoundOutcome outcome;
     for (const Candidate candidate : candidates) {
-        auto attempt = co_await attempt_one(candidate, std::string{host}, kind);
+        auto attempt = co_await attempt_one(candidate, host, kind);
         [[maybe_unused]] const auto id = attempt.id;
         if (settle_attempt(std::move(attempt), host, label, policy, errors, outcome)) {
             co_return outcome;
@@ -275,13 +281,14 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
             }
         }
 
-        if (outcome.winner.has_value()) {
-            co_return std::move(*outcome.winner);
+        if (auto* winner = std::get_if<RoundWinner>(&outcome.state)) {
+            co_return std::move(winner->records);
         }
-        if (outcome.stop_error.has_value()) {
-            co_return std::unexpected(std::move(*outcome.stop_error));
+        if (auto* stop_error = std::get_if<RoundStopError>(&outcome.state)) {
+            co_return std::unexpected(std::move(stop_error->error));
         }
-        if (outcome.retry.empty() || round >= max_retry_rounds) {
+        auto& retry = std::get<RoundRetry>(outcome.state).candidates;
+        if (retry.empty() || round >= max_retry_rounds) {
             auto diagnosis = errors.best(host, /*append_negative_summary=*/!single_backend);
             if (diagnosis.code == domain::DnsError::NODATA) {
                 SPDLOG_TRACE(R"(DNS lookup for "{}" returned no records)", host);
@@ -299,7 +306,7 @@ coro::Task<std::expected<std::vector<std::string>, domain::DnsErrorInfo>> Dispat
             SPDLOG_DEBUG(R"(Retrying DNS lookup for "{}" (attempt {}))", host, round + 1);
         }
         co_await coro::sleep_for(policy_.retry_backoff * (round + 1));
-        candidates = std::move(outcome.retry);
+        candidates = std::move(retry);
     }
 }
 
