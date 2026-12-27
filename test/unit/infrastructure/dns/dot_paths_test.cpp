@@ -67,7 +67,7 @@ public:
         const std::span<const std::uint8_t> query = bytes.subspan(2);
         const auto id = static_cast<std::uint16_t>((static_cast<std::uint16_t>(query[0]) << 8) | query[1]);
         auto answer =
-            dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
+            dns::QueryBuilder{id}.qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
         answer[7] = 1;  // ANCOUNT
         answer.insert(answer.end(), {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42});
         response_.push_back(static_cast<char>(static_cast<std::uint8_t>(answer.size() >> 8)));
@@ -153,7 +153,7 @@ public:
 
 TEST(DotResolver, ctor_EndpointWithoutAName_ThrowsBeforeAnyStreamIsRequested) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
 
     EXPECT_THROW({ dns::DotResolver resolver("", 853, std::move(options)); }, std::invalid_argument);
@@ -162,7 +162,7 @@ TEST(DotResolver, ctor_EndpointWithoutAName_ThrowsBeforeAnyStreamIsRequested) {
 
 TEST(DotResolver, ctor_EndpointWithEmbeddedNul_ThrowsBeforeAnyStreamIsRequested) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
 
     // A NUL would truncate the SNI identity and the bootstrap lookup alike, so
@@ -174,7 +174,7 @@ TEST(DotResolver, ctor_EndpointWithEmbeddedNul_ThrowsBeforeAnyStreamIsRequested)
 
 TEST(DotResolver, ctor_EndpointOnPortZero_ThrowsBeforeAnyStreamIsRequested) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
 
     EXPECT_THROW({ dns::DotResolver resolver("203.0.113.10", 0, std::move(options)); }, std::invalid_argument);
@@ -183,7 +183,7 @@ TEST(DotResolver, ctor_EndpointOnPortZero_ThrowsBeforeAnyStreamIsRequested) {
 
 TEST(DotResolver, ctor_NamedEndpoint_DefaultsTheSniIdentityToTheEndpointHost) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     options.resolve = fixed_address(endpoint_address());
     dns::DotResolver resolver{"dot.test", 853, std::move(options)};
@@ -198,7 +198,7 @@ TEST(DotResolver, ctor_NamedEndpoint_DefaultsTheSniIdentityToTheEndpointHost) {
 
 TEST(DotResolver, ctor_PreconfiguredSniIdentity_IsKeptInsteadOfTheEndpointHost) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     options.resolve = fixed_address(endpoint_address());
     // The assembly layer may pin the identity (a CNAME'd endpoint, or a
@@ -220,7 +220,7 @@ TEST(DotResolver, ctor_PreconfiguredSniIdentity_IsKeptInsteadOfTheEndpointHost) 
 
 TEST(DotResolver, close_IdleResolver_ReleasesNothingAndIsIdempotent) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     dns::DotResolver resolver{"203.0.113.10", 853, std::move(options)};
 
@@ -233,7 +233,7 @@ TEST(DotResolver, close_IdleResolver_ReleasesNothingAndIsIdempotent) {
 
 TEST(DotResolver, close_AfterKeptAliveAnswer_DropsTheConnectionAndTheNextQueryRedials) {
     auto factory = std::make_shared<EchoFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     dns::DotResolver resolver{"203.0.113.10", 853, std::move(options)};
     int answered_before_close = 0;

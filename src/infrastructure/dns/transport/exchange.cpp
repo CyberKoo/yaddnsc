@@ -61,7 +61,7 @@ namespace {
             continue;
         }
         const auto bytes = std::span(buffer).first(received->size);
-        auto matched = Validator::match_response(query, asked, bytes);
+        auto matched = validator::match_response(query, asked, bytes);
         if (!matched) {
             co_return std::unexpected(std::move(matched.error()));
         }
@@ -157,7 +157,7 @@ coro::Task<std::expected<UdpAnswer, domain::DnsErrorInfo>> query_udp(const domai
                                                                      const std::uint16_t port,
                                                                      const std::span<const std::uint8_t> query,
                                                                      const Policy policy) {
-    auto asked = Validator::parse_request(query);
+    auto asked = validator::parse_request(query);
     if (!asked) {
         co_return std::unexpected(std::move(asked.error()));
     }
@@ -189,7 +189,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query
             if (!tcp) {
                 co_return std::unexpected(std::move(tcp.error()));
             }
-            if (auto valid = Validator::validate_complete_response(query, *tcp, "DNS TCP server"); !valid) {
+            if (auto valid = validator::validate_complete_response(query, *tcp, "DNS TCP server"); !valid) {
                 co_return std::unexpected(std::move(valid.error()));
             }
             co_return std::move(*tcp);

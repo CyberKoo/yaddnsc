@@ -22,6 +22,7 @@
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/config/loader.h"
 #include "infrastructure/dns/resolver/dispatcher.h"
+#include "support/fmt.hpp"
 #include "support/uri/uri.h"
 
 namespace composition::detail {
@@ -53,8 +54,8 @@ int run_dns_resolve(const app::DnsResolveRequest& request, const detail::Process
         return cli::present_error(detail::format_config_errors(loaded_resolver.error()));
     }
     const auto resolver = std::move(*loaded_resolver);
-    const auto http_options = detail::make_coro_http_options(resolver, detail::make_default_tls_context());
-    auto created_dispatcher = detail::make_dispatcher(resolver, http_options);
+    const auto network = detail::make_shared_network_resources(resolver, detail::make_default_tls_context());
+    auto created_dispatcher = detail::make_dispatcher(resolver, network);
     if (!created_dispatcher.has_value()) {
         return cli::present_error(created_dispatcher.error().message);
     }
@@ -70,7 +71,7 @@ int run_dns_resolve(const app::DnsResolveRequest& request, const detail::Process
                   .type = request.type,
                   .lookup = std::unexpected(domain::DnsErrorInfo{
                       domain::DnsError::CONNECTION,
-                      "DNS lookup timed out after " + std::to_string(detail::DNS_DIAGNOSTIC_BUDGET.count()) + "s"}),
+                      fmt::format("DNS lookup timed out after {}s", detail::DNS_DIAGNOSTIC_BUDGET.count())}),
               }
             : std::move(*bounded);
     return cli::present_dns_resolve(outcome);

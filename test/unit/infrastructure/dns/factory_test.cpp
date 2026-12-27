@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -47,34 +48,46 @@ namespace {
 TEST(DnsFactoryTest, ParsedEndpointOwnsItsTransportAndEffectivePort) {
     const auto classic = dns::parse_resolver_endpoint({"[::1]", 5353});
     ASSERT_TRUE(classic.has_value());
-    EXPECT_EQ(classic->kind, dns::ResolverEndpoint::Kind::CLASSIC);
-    EXPECT_EQ(classic->port, 5353);
-    EXPECT_EQ(classic->uri.get_host(), "::1");
-    ASSERT_TRUE(classic->literal.has_value());
-    EXPECT_EQ(classic->literal->to_string(), "::1");
+    const auto* classic_ep = std::get_if<dns::ClassicEndpoint>(&*classic);
+    ASSERT_NE(classic_ep, nullptr);
+    EXPECT_EQ(classic_ep->port, 5353);
+    EXPECT_EQ(classic_ep->address.to_string(), "::1");
+    EXPECT_EQ(dns::endpoint_kind_label(*classic), "classic");
+    EXPECT_EQ(dns::format_endpoint_for_log(*classic), "::1");
 
     const auto dot = dns::parse_resolver_endpoint({"tls://dns.test", 53});
     ASSERT_TRUE(dot.has_value());
-    EXPECT_EQ(dot->kind, dns::ResolverEndpoint::Kind::DOT);
-    EXPECT_EQ(dot->port, 853);
+    const auto* dot_ep = std::get_if<dns::DotEndpoint>(&*dot);
+    ASSERT_NE(dot_ep, nullptr);
+    EXPECT_EQ(dot_ep->host, "dns.test");
+    EXPECT_EQ(dot_ep->port, 853);
+    EXPECT_EQ(dns::endpoint_kind_label(*dot), "DoT");
+    EXPECT_EQ(dns::format_endpoint_for_log(*dot), "tls://dns.test:853");
 
     const std::string url = "https://dns.test:8443/dns-query?mode=wire";
     const auto doh = dns::parse_resolver_endpoint({url, 53});
     ASSERT_TRUE(doh.has_value());
-    EXPECT_EQ(doh->kind, dns::ResolverEndpoint::Kind::DOH);
-    EXPECT_EQ(doh->port, 8443);
-    EXPECT_EQ(doh->uri.get_raw_uri(), url);
+    const auto* doh_ep = std::get_if<dns::DohEndpoint>(&*doh);
+    ASSERT_NE(doh_ep, nullptr);
+    EXPECT_EQ(doh_ep->uri.get_port(), 8443);
+    EXPECT_EQ(doh_ep->uri.get_raw_uri(), url);
+    EXPECT_EQ(dns::endpoint_kind_label(*doh), "DoH");
 
 #if YADDNSC_HAS_DOQ
     const auto doq = dns::parse_resolver_endpoint({"quic://dns.test", 53});
     ASSERT_TRUE(doq.has_value());
-    EXPECT_EQ(doq->kind, dns::ResolverEndpoint::Kind::DOQ);
-    EXPECT_EQ(doq->port, 853);
+    const auto* doq_ep = std::get_if<dns::DoqEndpoint>(&*doq);
+    ASSERT_NE(doq_ep, nullptr);
+    EXPECT_EQ(doq_ep->host, "dns.test");
+    EXPECT_EQ(doq_ep->port, 853);
+    EXPECT_EQ(dns::endpoint_kind_label(*doq), "DoQ");
+    EXPECT_EQ(dns::format_endpoint_for_log(*doq), "quic://dns.test:853");
 
     const auto doq_custom = dns::parse_resolver_endpoint({"quic://dns.test:8853", 53});
     ASSERT_TRUE(doq_custom.has_value());
-    EXPECT_EQ(doq_custom->kind, dns::ResolverEndpoint::Kind::DOQ);
-    EXPECT_EQ(doq_custom->port, 8853);
+    const auto* doq_custom_ep = std::get_if<dns::DoqEndpoint>(&*doq_custom);
+    ASSERT_NE(doq_custom_ep, nullptr);
+    EXPECT_EQ(doq_custom_ep->port, 8853);
 
     // RFC 9250 §4.1.1: DoQ MUST NOT use UDP port 53.
     const auto doq_port_53 = dns::parse_resolver_endpoint({"quic://dns.test:53", 53});
@@ -201,6 +214,20 @@ TEST(DnsFactoryTest, BackendPerConfiguredServer) {
     ASSERT_TRUE(dispatcher.has_value());
     ASSERT_NE(*dispatcher, nullptr);
     EXPECT_EQ((*dispatcher)->size(), 3U);
+    EXPECT_EQ((*dispatcher)->backend_id(0), 1U);
+    EXPECT_EQ((*dispatcher)->backend_id(2), 3U);
+}
+
+TEST(DnsFactoryTest, PreParsedEndpointsBuildDispatcherWithoutReparsing) {
+    const std::vector<domain::DnsServer> servers{{"1.1.1.1", 53}, {"tls://dns.test", 853}};
+    const auto endpoints = dns::parse_resolver_endpoints(servers);
+    ASSERT_TRUE(endpoints.has_value());
+    ASSERT_EQ(endpoints->size(), 2U);
+
+    const auto dispatcher = dns::make_dispatcher(*endpoints, domain::ResolverStrategy::FALLBACK, {});
+    ASSERT_TRUE(dispatcher.has_value());
+    EXPECT_EQ((*dispatcher)->size(), 2U);
+    EXPECT_EQ((*dispatcher)->strategy(), domain::ResolverStrategy::FALLBACK);
 }
 
 }  // namespace

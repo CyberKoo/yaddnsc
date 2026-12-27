@@ -104,18 +104,28 @@ target_link_libraries(yaddnsc_net
     PRIVATE OpenSSL::SSL OpenSSL::Crypto spdlog::spdlog yaddnsc_logging_level yaddnsc_fmt
 )
 
-# Low-level DNS exchange, bootstrap lookup and /etc/resolv.conf discovery.
+# Low-level DNS wire exchanges (classic UDP/TCP, framed stream exchange,
+# endpoint dial helpers) shared by bootstrap/ and resolver/.
+add_library(yaddnsc_dns_transport STATIC
+    src/infrastructure/dns/transport/exchange.cpp
+)
+yaddnsc_production_module(yaddnsc_dns_transport)
+target_link_libraries(yaddnsc_dns_transport
+    PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
+    PRIVATE yaddnsc_dns_codec yaddnsc_fmt
+)
+
+# Bootstrap hostname lookup and /etc/resolv.conf discovery.
 # Assembly binds this policy to the HTTP hostname resolver; HTTP itself has no
 # concrete DNS dependency.
 add_library(yaddnsc_dns_bootstrap STATIC
-    src/infrastructure/dns/bootstrap/exchange.cpp
     src/infrastructure/dns/bootstrap/bootstrap.cpp
     src/infrastructure/dns/bootstrap/resolv_conf.cpp
 )
 yaddnsc_production_module(yaddnsc_dns_bootstrap)
 target_link_libraries(yaddnsc_dns_bootstrap
     PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
-    PRIVATE yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog yaddnsc_logging_level magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_dns_transport yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog yaddnsc_logging_level magic_enum yaddnsc_fmt
 )
 
 # Coroutine HTTP client and protocol implementation.
@@ -156,7 +166,7 @@ endif ()
 yaddnsc_production_module(yaddnsc_dns)
 target_link_libraries(yaddnsc_dns
     PUBLIC yaddnsc_domain yaddnsc_dns_endpoint yaddnsc_net yaddnsc_coro yaddnsc_application
-    PRIVATE yaddnsc_http yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog yaddnsc_logging_level magic_enum yaddnsc_fmt
+    PRIVATE yaddnsc_http yaddnsc_dns_transport yaddnsc_dns_bootstrap yaddnsc_uri yaddnsc_dns_codec yaddnsc_crypto spdlog::spdlog yaddnsc_logging_level magic_enum yaddnsc_fmt
 )
 
 # Domain layer — pure rules and value types (no I/O, threading, or clock reads).

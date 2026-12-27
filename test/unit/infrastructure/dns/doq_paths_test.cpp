@@ -20,9 +20,11 @@
 
 #include <gtest/gtest.h>
 
+#include "coro/clock.h"
 #include "coro/loop.h"
 #include "coro/notification.hpp"
 #include "coro/run.hpp"
+#include "coro/sleep.hpp"
 #include "coro/task.hpp"
 #include "coro/with_nursery.hpp"
 #include "domain/dns/record_kind.h"
@@ -188,7 +190,7 @@ TEST(DoqResolverTest, SendsRfc9250ZeroIdPaddedFramedQueryAndReusesConnection) {
             return *framed_resp;
         });
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.resolve = static_resolver("127.0.0.1");
     options.factory = factory;
     dns::DoqResolver resolver("doq.example", 853, std::move(options));
@@ -207,7 +209,7 @@ TEST(DoqResolverTest, SendsRfc9250ZeroIdPaddedFramedQueryAndReusesConnection) {
     EXPECT_EQ(factory->last_app_errors.graceful_close, 0x00U);
     EXPECT_EQ(factory->last_app_errors.stream_cancel, 0x03U);
 
-    const auto parsed = dns::RecordParser::parse_strings(*first, "example.com", dns::RecordType::A);
+    const auto parsed = dns::parse_strings(*first, "example.com", dns::RecordType::A);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_EQ(parsed->records.size(), 1U);
     EXPECT_EQ(parsed->records[0], "203.0.113.42");
@@ -226,7 +228,7 @@ TEST(DoqResolverTest, RepairsLostReusedConnectionOnce) {
             return *dns::frame_message(response);
         });
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.resolve = static_resolver("127.0.0.1");
     options.factory = factory;
     dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -249,7 +251,7 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
                const std::size_t) -> std::expected<std::vector<std::uint8_t>, net::QuicStreamError> {
                 return std::vector<std::uint8_t>{0x00, 0x20, 0x01, 0x02};
             });
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -268,7 +270,7 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
                 const auto response = build_a_response(framed.subspan(2), {192, 0, 2, 1}, /*truncated=*/true);
                 return *dns::frame_message(response);
             });
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -292,7 +294,7 @@ TEST(DoqResolverTest, RejectsMalformedAndTruncatedResponsesAsParseErrors) {
                 const auto response = build_a_response(framed.subspan(2), {192, 0, 2, 2});
                 return *dns::frame_message(response);
             });
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -372,7 +374,7 @@ TEST(DoqResolverTest, MultiplexesConcurrentQueriesOverSingleConnection) {
 
     BarrierState state;
     auto factory = std::make_shared<BarrierQuicFactory>(state);
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.resolve = static_resolver("127.0.0.1");
     options.factory = factory;
     dns::DoqResolver resolver("doq.example", 853, std::move(options));
@@ -428,7 +430,7 @@ TEST(DoqResolverTest, IsolatesPeerStreamResetAndMapsRfc9250ErrorCodes) {
             return *dns::frame_message(response);
         });
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.resolve = static_resolver("127.0.0.1");
     options.factory = factory;
     dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -466,7 +468,7 @@ TEST(DoqResolverTest, MapsPeerConnectionCloseAppErrorsAndControlsRepair) {
                 const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 10});
                 return *dns::frame_message(response);
             });
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -492,7 +494,7 @@ TEST(DoqResolverTest, MapsPeerConnectionCloseAppErrorsAndControlsRepair) {
                 const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 11});
                 return *dns::frame_message(response);
             });
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -523,7 +525,7 @@ TEST(DoqResolverTest, MapsPeerConnectionCloseAppErrorsAndControlsRepair) {
                 const auto response = build_a_response(framed.subspan(2), {198, 51, 100, 12});
                 return *dns::frame_message(response);
             });
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("127.0.0.1", 853, std::move(options));
@@ -546,7 +548,7 @@ TEST(DoqResolverTest, DistinguishesTlsHandshakeFailureFromGenericConnectionFailu
 
     {
         auto factory = std::make_shared<FakeQuicFactory>(empty_handler, net::IoError::TLS_HANDSHAKE_FAILED);
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("doq.example", 853, std::move(options));
@@ -560,7 +562,7 @@ TEST(DoqResolverTest, DistinguishesTlsHandshakeFailureFromGenericConnectionFailu
 
     {
         auto factory = std::make_shared<FakeQuicFactory>(empty_handler, net::IoError::CONNECTION_FAILED);
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.resolve = static_resolver("127.0.0.1");
         options.factory = factory;
         dns::DoqResolver resolver("doq.example", 853, std::move(options));
@@ -640,7 +642,7 @@ TEST(DoqResolverTest, IsolatesConcurrentStreamResetWithoutInterruptingSiblingQue
 
     SharedState state;
     auto factory = std::make_shared<IsolationQuicFactory>(state);
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.resolve = static_resolver("127.0.0.1");
     options.factory = factory;
     dns::DoqResolver resolver("doq.example", 853, std::move(options));
@@ -670,6 +672,196 @@ TEST(DoqResolverTest, IsolatesConcurrentStreamResetWithoutInterruptingSiblingQue
     const auto followup = coro::run(loop, resolver.query("after.example", domain::RecordKind::A));
     ASSERT_TRUE(followup.has_value());
     EXPECT_EQ(state.created, 1);
+}
+
+TEST(DoqResolverTest, WaitingForInitialHandshakeRunsUnderAdmissionOutsideAttemptBudget) {
+    struct HandshakeState {
+        int created{0};
+    };
+
+    class SlowHandshakeConnection final : public net::QuicConnection {
+    public:
+        coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
+            co_await coro::sleep_for(std::chrono::milliseconds{800});
+            connected_ = true;
+            co_return {};
+        }
+
+        coro::Task<std::expected<std::vector<std::uint8_t>, net::QuicStreamError>> exchange_stream(
+            const std::span<const std::uint8_t> framed, const std::size_t) override {
+            co_await coro::sleep_for(std::chrono::milliseconds{400});
+            const auto response = build_a_response(framed.subspan(2), {203, 0, 113, 99});
+            co_return *dns::frame_message(response);
+        }
+
+        void close() noexcept override { connected_ = false; }
+
+        [[nodiscard]] bool connected() const noexcept override { return connected_; }
+
+    private:
+        bool connected_{false};
+    };
+
+    class SlowHandshakeFactory final : public net::QuicConnectionFactory {
+    public:
+        explicit SlowHandshakeFactory(HandshakeState& state) : state_(state) {}
+
+        std::unique_ptr<net::QuicConnection> create_quic(domain::InetAddress, std::uint16_t, const net::ConnectOptions&,
+                                                         const net::TlsOptions&,
+                                                         std::shared_ptr<const net::QuicContext>,
+                                                         net::QuicAppErrorCodes) override {
+            ++state_.created;
+            return std::make_unique<SlowHandshakeConnection>();
+        }
+
+    private:
+        HandshakeState& state_;
+    };
+
+    HandshakeState state;
+    auto factory = std::make_shared<SlowHandshakeFactory>(state);
+    dns::DoqOptions options;
+    options.policy.attempt_budget = std::chrono::milliseconds{1000};
+    options.policy.connect_budget = std::chrono::milliseconds{1000};
+    options.resolve = static_resolver("127.0.0.1");
+    options.factory = factory;
+    dns::DoqResolver resolver("doq.example", 853, std::move(options));
+
+    // Query 1 dials (800ms) + exchanges (400ms) = 1200ms -> times out its own 1000ms attempt budget.
+    // Query 2 waits 800ms on admission (outside its 1000ms attempt budget), then runs its 400ms exchange
+    // on the warm connection and succeeds!
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> first;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> second;
+    auto run_delayed = [](dns::DoqResolver& r, std::string h, std::chrono::milliseconds delay,
+                          std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out) -> coro::Task<void> {
+        if (delay.count() > 0) {
+            co_await coro::sleep_for(delay);
+        }
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+    };
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_delayed(resolver, "one.example", std::chrono::milliseconds{0}, first));
+            group.spawn(run_delayed(resolver, "two.example", std::chrono::milliseconds{10}, second));
+            co_return;
+        });
+    }());
+
+    EXPECT_EQ(state.created, 1);
+    ASSERT_FALSE(first.has_value());
+    EXPECT_EQ(first.error().code, domain::DnsError::RETRY);
+    ASSERT_TRUE(second.has_value());
+}
+
+TEST(DoqResolverTest, DeferredCloseCoversQueuedAdmissionWaiters) {
+    struct CloseState {
+        int created{0};
+        int closed{0};
+        int exchanges{0};
+    };
+
+    class TrackedHandshakeConnection final : public net::QuicConnection {
+    public:
+        explicit TrackedHandshakeConnection(CloseState& state) : state_(state) {}
+
+        coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
+            co_await coro::sleep_for(std::chrono::milliseconds{50});
+            connected_ = true;
+            co_return {};
+        }
+
+        coro::Task<std::expected<std::vector<std::uint8_t>, net::QuicStreamError>> exchange_stream(
+            const std::span<const std::uint8_t> framed, const std::size_t) override {
+            const int seq = ++state_.exchanges;
+            // Query 1 finishes quickly while Query 2 takes slightly longer on the shared connection.
+            co_await coro::sleep_for(std::chrono::milliseconds{seq == 1 ? 10 : 40});
+            const auto response = build_a_response(framed.subspan(2), {203, 0, 113, 77});
+            co_return *dns::frame_message(response);
+        }
+
+        void close() noexcept override {
+            if (connected_) {
+                connected_ = false;
+                ++state_.closed;
+            }
+        }
+
+        [[nodiscard]] bool connected() const noexcept override { return connected_; }
+
+    private:
+        CloseState& state_;
+        bool connected_{false};
+    };
+
+    class TrackedFactory final : public net::QuicConnectionFactory {
+    public:
+        explicit TrackedFactory(CloseState& state) : state_(state) {}
+
+        std::unique_ptr<net::QuicConnection> create_quic(domain::InetAddress, std::uint16_t, const net::ConnectOptions&,
+                                                         const net::TlsOptions&,
+                                                         std::shared_ptr<const net::QuicContext>,
+                                                         net::QuicAppErrorCodes) override {
+            ++state_.created;
+            return std::make_unique<TrackedHandshakeConnection>(state_);
+        }
+
+    private:
+        CloseState& state_;
+    };
+
+    CloseState state;
+    dns::DoqOptions options;
+    options.policy.attempt_budget = std::chrono::milliseconds{1000};
+    options.policy.connect_budget = std::chrono::milliseconds{1000};
+    options.resolve = static_resolver("127.0.0.1");
+    options.factory = std::make_shared<TrackedFactory>(state);
+    dns::DoqResolver resolver("doq.example", 853, std::move(options));
+
+    // Sequence under test:
+    //  1. Q1 starts dialing at t=0ms.
+    //  2. Q2 enters query() at t=10ms and queues on connect_mutex_.
+    //  3. close() is called at t=20ms while Q1 is still dialing and Q2 is queued in admission.
+    //  4. Q1 completes at t=60ms — close MUST stay deferred until Q2 also finishes (t=90ms),
+    //     so Q2 reuses Q1's connection without dialing a second connection after close().
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> first;
+    std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> second;
+    int closed_before_second_finished = -1;
+
+    auto run_query = [](dns::DoqResolver& r, std::string h, std::chrono::milliseconds delay,
+                        std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>& out, int* closed_probe,
+                        const CloseState* close_state) -> coro::Task<void> {
+        if (delay.count() > 0) {
+            co_await coro::sleep_for(delay);
+        }
+        out = co_await r.query(std::move(h), domain::RecordKind::A);
+        if (closed_probe != nullptr && close_state != nullptr) {
+            *closed_probe = close_state->closed;
+        }
+    };
+    auto trigger_close = [](dns::DoqResolver& r) -> coro::Task<void> {
+        co_await coro::sleep_for(std::chrono::milliseconds{20});
+        r.close();
+    };
+
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_query(resolver, "one.example", std::chrono::milliseconds{0}, first,
+                                  &closed_before_second_finished, &state));
+            group.spawn(run_query(resolver, "two.example", std::chrono::milliseconds{10}, second, nullptr, nullptr));
+            group.spawn(trigger_close(resolver));
+            co_return;
+        });
+    }());
+
+    ASSERT_TRUE(first.has_value());
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(state.created, 1);
+    EXPECT_EQ(closed_before_second_finished, 0);
+    EXPECT_EQ(state.closed, 1);
 }
 
 }  // namespace

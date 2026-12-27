@@ -3,10 +3,12 @@
 
 #include <expected>
 #include <memory>
+#include <string>
 
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
 #include "infrastructure/http/types.h"
+#include "infrastructure/network/address/host_resolver.h"
 #include "infrastructure/network/tls/context.h"
 
 namespace dns {
@@ -15,21 +17,36 @@ class Dispatcher;
 
 namespace composition::detail {
 
+/// Shared outbound transport dependencies assembled once in composition and
+/// injected independently into HTTP clients and DNS resolvers.
+struct SharedNetworkResources {
+    std::shared_ptr<const net::TlsContext> tls_context{};
+    net::HostResolver resolve{};
+    std::string user_agent{};
+};
+
 /// Build the shared default TLS trust context off the loop (CA bundle discovery
 /// and load perform blocking file I/O). Returns nullptr when no usable trust
 /// store exists so TLS connections fail closed at connect time.
 [[nodiscard]] std::shared_ptr<const net::TlsContext> make_default_tls_context();
 
-/// Shared coroutine HTTP policy (user agent, bootstrap DNS resolver, and TLS
-/// trust context) for the commands that perform coroutine HTTP requests.
+/// Assemble shared network resources (user agent, bootstrap resolver, and TLS
+/// trust context) once per command invocation.
+[[nodiscard]] SharedNetworkResources make_shared_network_resources(const domain::ResolverSettings& resolver,
+                                                                   std::shared_ptr<const net::TlsContext> tls_context);
+
+/// Coroutine HTTP policy derived from shared network resources.
+[[nodiscard]] http::Options make_coro_http_options(const SharedNetworkResources& resources);
+
+/// Convenience overload for callers that only need coroutine HTTP options.
 [[nodiscard]] http::Options make_coro_http_options(const domain::ResolverSettings& resolver,
                                                    std::shared_ptr<const net::TlsContext> tls_context);
 
-/// The single dispatcher recipe: DNS_POLICY, the shared trust context (and QUIC
-/// context when DoQ targets are configured), with factory rejections returned as
-/// a ConfigError.
+/// The single dispatcher recipe: parse endpoints once, assemble DNS_POLICY,
+/// shared trust context (and QUIC context when DoQ endpoints are present), and
+/// return factory rejections as a ConfigError.
 [[nodiscard]] std::expected<std::unique_ptr<dns::Dispatcher>, domain::ConfigError> make_dispatcher(
-    const domain::ResolverSettings& resolver, const http::Options& http_options);
+    const domain::ResolverSettings& resolver, const SharedNetworkResources& resources);
 
 }  // namespace composition::detail
 

@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "domain/network/inet_address.h"
+#include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
@@ -24,11 +25,16 @@ namespace dns {
 class ClassicResolver final : public Resolver {
 public:
     /// Throws std::invalid_argument for port zero.
-    ClassicResolver(domain::InetAddress server, std::uint16_t port, Policy policy = {})
-        : server_(server), port_(port), policy_(policy) {
-        if (port == 0)
+    explicit ClassicResolver(ClassicEndpoint endpoint, Policy policy = {})
+        : server_(endpoint.address), port_(endpoint.port), policy_(policy) {
+        if (port_ == 0) {
             throw std::invalid_argument("Classic DNS port must not be zero");
+        }
     }
+
+    /// Convenience overload from raw address and port.
+    ClassicResolver(domain::InetAddress server, std::uint16_t port, Policy policy = {})
+        : ClassicResolver(ClassicEndpoint{.address = server, .port = port}, policy) {}
 
     [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query(
         std::string host, domain::RecordKind kind) override;

@@ -9,15 +9,15 @@ The numbered implementation and error-handling rules are authoritative. This doc
 
 ## Include-guard Naming Example
 
-For `src/infrastructure/dns/bootstrap/exchange.h`, the project prefix is `YADDNSC_`, producing `YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H`:
+For `src/infrastructure/dns/transport/exchange.h`, the project prefix is `YADDNSC_`, producing `YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H`:
 
 ```cpp
-#ifndef YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H
-#define YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H
+#ifndef YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H
+#define YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H
 
 // declarations
 
-#endif  // YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H
+#endif  // YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H
 ```
 
 This illustrates the project-specific form of the general rule; test headers use their test-specific convention.

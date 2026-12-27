@@ -4,12 +4,10 @@
 
 #include "bootstrap.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
-#include <span>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,11 +23,11 @@
 #include "domain/dns/record_kind.h"
 #include "domain/error/dns_error.h"
 #include "domain/network/address_family.h"
-#include "infrastructure/dns/bootstrap/exchange.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/query_util.hpp"
-#include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
+#include "infrastructure/dns/endpoint/error_policy.h"
+#include "infrastructure/dns/transport/exchange.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "support/fmt.hpp"
 #include "support/redact.hpp"
@@ -56,39 +54,6 @@ struct KindResult {
         : kind(record_kind),
           error{domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no records)", host)} {}
 };
-
-/// Pull the addresses of `type` out of a validated response.
-///
-/// RCODE describes this server's view; negative answers still allow failover.
-[[nodiscard]] std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> extract_addresses(
-    const std::span<const std::uint8_t> response, const std::string_view host, const domain::RecordKind kind) {
-    const auto expected_type = static_cast<std::uint16_t>(dns::Util::type_to_record_type(kind));
-    auto parsed = dns::RecordParser::parse_response(response, host, dns::Util::type_to_record_type(kind));
-    if (!parsed) {
-        return std::unexpected(std::move(parsed.error()));
-    }
-
-    if (auto error = Util::rcode_error(parsed->rcode, host)) {
-        return std::unexpected(std::move(*error));
-    }
-
-    std::vector<domain::InetAddress> addresses;
-    addresses.reserve(parsed->answers.size());
-    for (const auto& record : parsed->answers) {
-        if (record.type != expected_type) {
-            continue;
-        }
-        const auto expected_length = kind == domain::RecordKind::A ? 4U : 16U;
-        if (record.rdata.size() != expected_length) {
-            return std::unexpected(
-                domain::DnsErrorInfo{domain::DnsError::PARSE, "DNS address RDATA length does not match its type"});
-        }
-        if (auto address = domain::InetAddress::from_bytes(record.rdata)) {
-            addresses.push_back(*address);
-        }
-    }
-    return addresses;
-}
 
 /// One server attempt is the translation boundary; the scheduler handles errors.
 ///
@@ -119,7 +84,7 @@ struct ServerResult {
                                domain::DnsErrorInfo{domain::DnsError::CONFIG,
                                                     fmt::format(R"(Bootstrap DNS server "{}" {})", redacted, defect)}};
     }
-    auto query = build_query(host, Util::type_to_record_type(kind));
+    auto query = build_query(host, to_record_type(kind));
     if (!query) {
         co_return ServerResult{index, {}, std::move(query.error())};
     }
@@ -127,33 +92,27 @@ struct ServerResult {
     if (!response) {
         co_return ServerResult{index, {}, std::move(response.error())};
     }
-    auto addresses = extract_addresses(*response, host, kind);
+    auto addresses = extract_address_answers(*response, host, kind);
     if (!addresses) {
         co_return ServerResult{index, {}, std::move(addresses.error())};
-    }
-    if (addresses->empty()) {
-        co_return ServerResult{
-            index,
-            {},
-            domain::DnsErrorInfo{domain::DnsError::NODATA,
-                                 fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)}};
     }
     co_return ServerResult{index, std::move(*addresses), {}};
 }
 
 /// Race a bounded set of servers, replacing each failed candidate immediately.
 /// Unlike Dispatcher, bootstrap returns typed addresses and never retries a
-/// server within this lookup. Both paths reuse the classic wire exchange.
+/// server within this lookup. Both paths reuse the classic wire exchange and
+/// the shared ErrorAccumulator precedence rules.
 [[nodiscard]] coro::Task<KindResult> resolve_kind(std::string host, const domain::RecordKind kind,
                                                   std::vector<domain::DnsServer> servers, Policy policy) {
     KindResult result{host, kind};
-    bool has_failure = false;
+    ErrorAccumulator errors{servers.size()};
     co_await coro::run_bounded_race<ServerResult>(
         servers.size(), policy.max_concurrent,
         [&host, kind, &servers, policy](const std::size_t index) {
             return query_server(host, kind, servers[index], index, policy);
         },
-        [&result, &has_failure, &servers, &host](ServerResult attempt) -> bool {
+        [&result, &errors, &servers, &host](ServerResult attempt) -> bool {
             if (!attempt.addresses.empty()) {
                 result.addresses = std::move(attempt.addresses);
                 return true;
@@ -164,15 +123,13 @@ struct ServerResult {
                 SPDLOG_DEBUG(R"(Bootstrap DNS lookup for "{}" via {}:{} failed: {})", host,
                              support::redacted_uri_credentials(server.address), server.port, error.message);
             }
-            const bool definitive = error.code == domain::DnsError::INVALID_QUERY;
-            if (!has_failure) {
-                result.error = std::move(error);
-                has_failure = true;
-            } else if (dns::error_priority(error.code) > dns::error_priority(result.error.code)) {
-                result.error = std::move(error);
-            }
+            const bool definitive = is_definitive(error.code);
+            errors.record(attempt.index, std::move(error));
             return definitive;
         });
+    if (result.addresses.empty() && !errors.empty()) {
+        result.error = errors.best(host, /*append_negative_summary=*/false);
+    }
     co_return result;
 }
 
@@ -202,8 +159,9 @@ struct ServerResult {
 coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>> bootstrap_resolve(
     std::string host, const std::optional<domain::AddressFamily> family, std::vector<domain::DnsServer> servers,
     Policy policy) {
-    if (policy.max_concurrent == 0)
+    if (policy.max_concurrent == 0) {
         co_return std::unexpected(domain::DnsErrorInfo{domain::DnsError::CONFIG, "DNS concurrency must be positive"});
+    }
     if (const auto literal = domain::InetAddress::parse(host)) {
         if (family && literal->get_family() != *family) {
             // The literal contradicts the family the caller asked for: a local
@@ -220,8 +178,9 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
                                  fmt::format(R"(Cannot resolve "{}": no bootstrap DNS servers are configured)", host)});
     }
 
-    if (host.empty())
+    if (host.empty()) {
         host = ".";
+    }
     if (family.has_value()) {
         const auto kind = *family == domain::AddressFamily::IPV4 ? domain::RecordKind::A : domain::RecordKind::AAAA;
         auto result = co_await resolve_kind(host, kind, std::move(servers), policy);
@@ -245,12 +204,14 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
             return usable;
         };
         auto first = co_await group.next<KindResult>();
-        if (!first)
+        if (!first) {
             co_return;
+        }
         const bool usable = collect(std::move(first->value()));
         if (!usable) {
-            if (auto second = co_await group.next<KindResult>())
+            if (auto second = co_await group.next<KindResult>()) {
                 collect(std::move(second->value()));
+            }
             co_return;
         }
         [[maybe_unused]] auto window =

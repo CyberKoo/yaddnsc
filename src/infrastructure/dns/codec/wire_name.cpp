@@ -4,6 +4,7 @@
 
 #include "wire_name.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -87,11 +88,10 @@ std::expected<std::string, domain::DnsErrorInfo> decompress_name(const std::span
                     fmt::format("DNS name decompression: too many indirections ({})", MAX_POINTER_DEPTH));
             }
 
-            for (std::size_t i = 0; i < visited_count; ++i) {
-                if (visited[i] == ptr_offset) {
-                    return parse_error(
-                        fmt::format("DNS name decompression: repeated pointer to offset {} (cycle)", ptr_offset));
-                }
+            const auto seen = std::span{visited}.first(visited_count);
+            if (std::ranges::find(seen, ptr_offset) != seen.end()) {
+                return parse_error(
+                    fmt::format("DNS name decompression: repeated pointer to offset {} (cycle)", ptr_offset));
             }
             visited[visited_count++] = ptr_offset;
 

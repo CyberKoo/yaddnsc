@@ -11,16 +11,20 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_DOQ_H
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_DOQ_H
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
+#include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/dns/resolver/endpoint_options.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
@@ -38,8 +42,8 @@ enum class RecordKind;
 
 namespace dns {
 
-/// Transport settings for a QUIC-based resolver endpoint.
-struct DoqEndpointOptions : TransportEndpointOptions {
+/// Transport settings for a DNS-over-QUIC endpoint.
+struct DoqOptions : TransportEndpointOptions {
     /// Pre-built QUIC trust context (QuicContext::create_from). Null fails the
     /// QUIC connection closed.
     std::shared_ptr<const net::QuicContext> quic_context{};
@@ -54,8 +58,10 @@ struct DoqEndpointOptions : TransportEndpointOptions {
 ///
 /// Ownership: owns one persistent QUIC connection (rebuilt on loss) shared by
 /// concurrent in-flight streams, and a mutex that serializes connection setup.
-/// Failure: expected<raw response, DnsErrorInfo>. Each attempt bounds bootstrap
-/// and I/O via the injected policy. Cancelling one query resets only its stream
+/// Failure: expected<raw response, DnsErrorInfo>. Waiting on an in-progress
+/// connection setup happens under caller admission, outside the attempt budget
+/// (consistent with DoT and DoH). Each admitted attempt bounds bootstrap and
+/// I/O via the injected policy. Cancelling one query resets only its stream
 /// and propagates without dropping sibling queries; peer stream resets and
 /// stream-limit refusals are isolated to the failing query without dropping the
 /// shared connection, and RFC 9250 §4.3 error codes are mapped by category
@@ -68,10 +74,12 @@ struct DoqEndpointOptions : TransportEndpointOptions {
 /// on the same connection.
 class DoqResolver final : public Resolver {
 public:
-    /// @param host     Endpoint host (IP literal or a name resolved via bootstrap).
-    /// @param port     Endpoint UDP port (853 by convention).
-    /// @param options  Transport/TLS policy for the endpoint.
-    DoqResolver(std::string host, std::uint16_t port, DoqEndpointOptions options);
+    /// Construct from a validated DoqEndpoint and transport options.
+    explicit DoqResolver(DoqEndpoint endpoint, DoqOptions options = {});
+
+    /// Convenience overload from host, port, and options.
+    DoqResolver(std::string host, std::uint16_t port, DoqOptions options = {})
+        : DoqResolver(DoqEndpoint{.host = std::move(host), .port = port}, std::move(options)) {}
 
     ~DoqResolver() noexcept override;
 
@@ -99,14 +107,15 @@ private:
     };
 
     [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
-        std::string host, domain::RecordKind kind);
+        std::string host, domain::RecordKind kind, std::optional<coro::AsyncMutex::Guard>& connect_guard);
     void drop_connection() noexcept;
 
-    [[nodiscard]] coro::Task<std::expected<AcquiredConnection, domain::DnsErrorInfo>> ensure_connection();
+    [[nodiscard]] coro::Task<std::expected<AcquiredConnection, domain::DnsErrorInfo>> ensure_connection(
+        std::optional<coro::AsyncMutex::Guard>& initial_guard);
 
     std::string host_;
     std::uint16_t port_{853};
-    DoqEndpointOptions options_;
+    DoqOptions options_;
     coro::AsyncMutex connect_mutex_;
     std::shared_ptr<net::QuicConnection> connection_;
     std::uint64_t connection_epoch_{0};

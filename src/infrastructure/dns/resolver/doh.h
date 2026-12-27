@@ -18,6 +18,7 @@
 
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
+#include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
@@ -53,18 +54,10 @@ namespace dns {
 /// mutex protects HTTP connection ownership and deferred close.
 class DohResolver final : public Resolver {
 public:
-    /// @param endpoint The DoH endpoint, already parsed and already accepted by
-    ///                 dns::parse_resolver_endpoint — e.g.
-    ///                 "https://dns.example/dns-query". That module owns the
-    ///                 https/nonempty-host/nonzero-port grammar, so it is not
-    ///                 interpreted or re-checked here.
-    /// @param options  HTTP policy; its injected resolver resolves the endpoint
-    ///                 host, and its TLS options are the endpoint's.
-    ///                 ALPN is forced to HTTP/1.1.
-    /// @param policy   Local budgets for admitted queries.
-    /// @pre `endpoint` satisfies the endpoint module's contract. It is a
-    ///      precondition, not a runtime check: a violation is a programming
-    ///      defect, reported by the HTTP client as std::invalid_argument.
+    /// Construct from a validated DohEndpoint.
+    DohResolver(const DohEndpoint& endpoint, http::Options options, Policy policy = {});
+
+    /// Convenience overload from an already-parsed URI.
     DohResolver(const support::Uri& endpoint, http::Options options, Policy policy = {});
 
     ~DohResolver() override;

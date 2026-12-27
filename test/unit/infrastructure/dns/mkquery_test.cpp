@@ -211,7 +211,8 @@ TEST(BuildQueryTest, ReturnsNonEmpty) {
 // ===========================================================================
 
 TEST(QueryBuilderTest, WithoutEdns_HasNoAdditionalSection) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).build().value();
+    auto packet =
+        dns::QueryBuilder::with_random_id().value().add_question("example.com", dns::RecordType::A).build().value();
 
     ASSERT_GE(packet.size(), 12U);
     EXPECT_EQ(packet[2], 0x01);  // standard query, RD=1
@@ -230,7 +231,12 @@ TEST(QueryBuilderTest, WithoutEdns_HasNoAdditionalSection) {
 }
 
 TEST(QueryBuilderTest, WithEdns_HasAdditionalSection) {
-    auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(4096).build().value();
+    auto packet = dns::QueryBuilder::with_random_id()
+                      .value()
+                      .add_question("example.com", dns::RecordType::A)
+                      .add_edns(4096)
+                      .build()
+                      .value();
 
     expect_standard_query_header(packet);  // ARCOUNT = 1 implies EDNS0
     EXPECT_EQ(packet.size(), 40U);

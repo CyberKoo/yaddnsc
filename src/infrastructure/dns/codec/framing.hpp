@@ -1,10 +1,10 @@
 //
 // Classic DNS length framing (RFC 1035 section 4.2.2).
 //
-// A DNS message sent over TCP carries a two-byte big-endian length prefix
-// ahead of the payload. Both classic TCP paths — the resolver fallback and
-// the bootstrap exchange — frame and unframe through here, so the wire limit
-// and the prefix encoding have one definition.
+// A DNS message sent over stream transports (classic TCP, DoT, DoQ) carries a
+// two-byte big-endian length prefix ahead of the payload. Every framed path
+// encodes and decodes through here, so the wire limit and prefix encoding have
+// one definition.
 //
 // This header is pure byte manipulation: it performs no I/O and attaches no
 // resolver identity or error context. Callers translate FrameError into their
@@ -31,8 +31,8 @@ namespace dns {
 /// size for one datagram.
 inline constexpr std::size_t MAX_MESSAGE_SIZE = 4096;
 
-/// Largest DNS message accepted from any server, on every TCP-based transport
-/// (classic TCP, DoT and — as the HTTP body cap — DoH). The 16-bit prefix
+/// Largest DNS message accepted from any server, on every framed/HTTP transport
+/// (classic TCP, DoT, DoQ and — as the HTTP body cap — DoH). The 16-bit prefix
 /// allows 65535 octets (RFC 1035 §4.2.2) and RFC 8484 imposes no tighter bound,
 /// but a DDNS A/AAAA answer is a few hundred octets even with RFC 8467
 /// padding, so 16 KiB turns away a broken or hostile server long before the
@@ -40,10 +40,12 @@ inline constexpr std::size_t MAX_MESSAGE_SIZE = 4096;
 /// body limit — without rejecting a legitimate answer.
 inline constexpr std::size_t MAX_RESPONSE_SIZE = 16 * 1024;
 
-/// Why a message length could not be framed or read.
+/// Why a framed message length could not be encoded or decoded.
 enum class FrameError {
     MESSAGE_TOO_LARGE,  ///< payload past the 16-bit prefix's range, or an announced length past MAX_RESPONSE_SIZE
     INVALID_LENGTH,     ///< announced length is 0
+    TRUNCATED,          ///< framed buffer has fewer than the 2 prefix octets
+    LENGTH_MISMATCH,    ///< payload byte count does not match the announced length
 };
 
 /// Prepend the two-byte big-endian length prefix to @p message.
@@ -77,6 +79,22 @@ enum class FrameError {
         return std::unexpected(FrameError::MESSAGE_TOO_LARGE);
     }
     return length;
+}
+
+/// Validate a complete length-prefixed DNS message in place and return a
+/// zero-copy view of its unframed payload.
+[[nodiscard]] inline std::expected<std::span<const std::uint8_t>, FrameError> unframe_message(
+    const std::span<const std::uint8_t> framed) {
+    if (framed.size() < 2) {
+        return std::unexpected(FrameError::TRUNCATED);
+    }
+    return read_length(framed.first<2>())
+        .and_then([framed](const std::size_t length) -> std::expected<std::span<const std::uint8_t>, FrameError> {
+            if (framed.size() != length + 2) {
+                return std::unexpected(FrameError::LENGTH_MISMATCH);
+            }
+            return framed.subspan(2);
+        });
 }
 
 namespace detail {

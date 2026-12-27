@@ -1,9 +1,9 @@
 //
 // dns — resolver backends for the coroutine DNS subsystem.
 //
-// A resolver answers one query. Classic, DoT and DoH implement this interface;
-// the dispatcher composes several of them with a strategy, and the bootstrap
-// resolver uses the classic wire exchange directly.
+// A resolver answers one query. Classic, DoT, DoH and DoQ implement this
+// interface; the dispatcher composes several of them with a strategy, and the
+// bootstrap resolver uses the classic wire exchange directly.
 //
 
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_RESOLVER_H
@@ -24,9 +24,12 @@ namespace dns {
 /// One DNS backend.
 ///
 /// Failure: recoverable errors use expected<raw response, DnsErrorInfo>.
-/// Cancellation throws `coro::Cancelled`. Only INVALID_QUERY ends a group
-/// search; PARSE, CONFIG and negative answers describe this backend. RETRY,
-/// CONNECTION may be retried against the same backend. UNKNOWN does not justify retrying the same backend.
+/// Cancellation throws `coro::Cancelled`. INVALID_QUERY always ends a group
+/// search. Negative answers (NX_DOMAIN / NODATA) also end a group search when
+/// Policy::failover_on_negative is false, or describe only this backend when
+/// true. PARSE and CONFIG describe this backend. RETRY and CONNECTION may be
+/// retried against the same backend. UNKNOWN does not justify retrying the
+/// same backend.
 /// Thread safety: a resolver may hold mutable session state (a persistent
 /// connection), so query() is not const; it is not thread-safe and is used from
 /// the loop thread only.
@@ -58,21 +61,6 @@ private:
 
     std::uint64_t id_ = 0;
 };
-
-namespace detail {
-
-/// True only for INVALID_QUERY, the single error that stops the search for
-/// this name: every other code describes this backend and allows searching other backends.
-[[nodiscard]] constexpr bool is_definitive(const domain::DnsError code) noexcept {
-    return code == domain::DnsError::INVALID_QUERY;
-}
-
-/// True when a retry of the same query could succeed.
-[[nodiscard]] constexpr bool is_retryable(const domain::DnsError code) noexcept {
-    return code == domain::DnsError::RETRY || code == domain::DnsError::CONNECTION;
-}
-
-}  // namespace detail
 
 }  // namespace dns
 

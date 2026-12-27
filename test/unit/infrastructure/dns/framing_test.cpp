@@ -105,4 +105,51 @@ TEST(DnsFraming, read_length_RejectsTheProtocolCeiling) {
     EXPECT_EQ(length.error(), dns::FrameError::MESSAGE_TOO_LARGE);
 }
 
+// ===========================================================================
+//  unframe_message
+// ===========================================================================
+
+TEST(DnsFraming, unframe_message_ReturnsZeroCopyPayloadView) {
+    const std::vector<std::uint8_t> payload{0xAB, 0xCD, 0xEF};
+    const auto framed = dns::frame_message(payload).value();
+
+    const auto unframed = dns::unframe_message(framed);
+
+    ASSERT_TRUE(unframed.has_value());
+    ASSERT_EQ(unframed->size(), payload.size());
+    EXPECT_EQ(unframed->data(), framed.data() + 2);
+    EXPECT_EQ((*unframed)[0], 0xAB);
+    EXPECT_EQ((*unframed)[2], 0xEF);
+}
+
+TEST(DnsFraming, unframe_message_RejectsTruncatedPrefix) {
+    const std::array<std::uint8_t, 1> tiny{0x00};
+
+    const auto unframed = dns::unframe_message(tiny);
+
+    ASSERT_FALSE(unframed.has_value());
+    EXPECT_EQ(unframed.error(), dns::FrameError::TRUNCATED);
+}
+
+TEST(DnsFraming, unframe_message_RejectsZeroAndOversizedLengths) {
+    const std::array<std::uint8_t, 2> zero_prefix{0x00, 0x00};
+    const auto zero_res = dns::unframe_message(zero_prefix);
+    ASSERT_FALSE(zero_res.has_value());
+    EXPECT_EQ(zero_res.error(), dns::FrameError::INVALID_LENGTH);
+
+    const std::array<std::uint8_t, 2> huge_prefix{0xFF, 0xFF};
+    const auto huge_res = dns::unframe_message(huge_prefix);
+    ASSERT_FALSE(huge_res.has_value());
+    EXPECT_EQ(huge_res.error(), dns::FrameError::MESSAGE_TOO_LARGE);
+}
+
+TEST(DnsFraming, unframe_message_RejectsLengthMismatch) {
+    const std::array<std::uint8_t, 4> mismatch{0x00, 0x05, 0x11, 0x22};
+
+    const auto unframed = dns::unframe_message(mismatch);
+
+    ASSERT_FALSE(unframed.has_value());
+    EXPECT_EQ(unframed.error(), dns::FrameError::LENGTH_MISMATCH);
+}
+
 }  // namespace

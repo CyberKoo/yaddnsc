@@ -1,13 +1,12 @@
 //
-// dns — shared wire exchanges and response-completeness checks over the
-// coroutine transport.
+// dns — shared wire exchanges over the coroutine transport.
 //
-// Bootstrap, Classic, DoT, DoH and DoQ share framing/completeness helpers here
-// so lower sub-layers stay strictly ordered below resolver/.
+// Sits below both bootstrap/ and resolver/ so classic UDP/TCP and framed
+// stream exchanges are shared without reverse or cross-semantic dependencies.
 //
 
-#ifndef YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H
-#define YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H
+#ifndef YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H
+#define YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H
 
 #include <cstdint>
 #include <expected>
@@ -51,4 +50,4 @@ struct UdpAnswer {
 
 }  // namespace dns::detail
 
-#endif  // YADDNSC_INFRASTRUCTURE_DNS_BOOTSTRAP_EXCHANGE_H
+#endif  // YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_EXCHANGE_H

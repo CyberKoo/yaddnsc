@@ -29,6 +29,7 @@
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/util.hpp"
+#include "infrastructure/dns/endpoint/error_policy.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/dispatcher.h"
 #include "infrastructure/dns/resolver/query_budget.hpp"
@@ -264,13 +265,13 @@ private:
 // ---------------------------------------------------------------------------
 
 TEST(DnsUtil, RcodeClassificationAndFailurePriority) {
-    EXPECT_FALSE(dns::Util::rcode_error(dns::Rcode::NOERROR, "x.test"));
+    EXPECT_FALSE(dns::classify_rcode(dns::Rcode::NOERROR, "x.test"));
     for (const auto& [rcode, code] : std::vector<std::pair<dns::Rcode, domain::DnsError>>{
              {dns::Rcode::NXDOMAIN, domain::DnsError::NX_DOMAIN},
              {dns::Rcode::SERVFAIL, domain::DnsError::RETRY},
              {dns::Rcode::REFUSED, domain::DnsError::SERVER_REFUSED},
              {static_cast<dns::Rcode>(256), domain::DnsError::UNKNOWN}}) {
-        const auto error = dns::Util::rcode_error(rcode, "x.test");
+        const auto error = dns::classify_rcode(rcode, "x.test");
         ASSERT_TRUE(error);
         EXPECT_EQ(error->code, code);
         EXPECT_NE(error->message.find("x.test"), std::string::npos);
@@ -804,4 +805,75 @@ TEST(DnsDispatcher, Resolve_InjectedRetryPolicy_IsUsedByPortEntryPoint) {
     const auto result = coro::run(dispatcher.resolve("yaddnsc.test", domain::RecordKind::A));
     ASSERT_FALSE(result);
     EXPECT_EQ(backend.calls(), 1);
+}
+
+TEST(DnsDispatcher, FailoverOnNegativeDisabled_ShortCircuitsFallbackOnNxdomain) {
+    Fakes fakes;
+    auto& first = fakes.add("negative", {response_step(nxdomain_response("yaddnsc.test"))});
+    auto& second = fakes.add("positive", {response_step(a_response("yaddnsc.test", 77))});
+    dns::Policy policy;
+    policy.failover_on_negative = false;
+    dns::Dispatcher dispatcher{fakes.take(), Strategy::FALLBACK, policy};
+
+    const auto result = run_query(dispatcher);
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, domain::DnsError::NX_DOMAIN);
+    EXPECT_EQ(first.calls(), 1);
+    EXPECT_EQ(second.calls(), 0);
+}
+
+TEST(DnsDispatcher, MaxRecoveryRounds_ControlsMultiBackendRetryCapExplicitly) {
+    Fakes fakes;
+    auto& flaky = fakes.add(
+        "flaky", {error_step(domain::DnsError::CONNECTION, "rst1"), error_step(domain::DnsError::CONNECTION, "rst2"),
+                  response_step(a_response("yaddnsc.test", 88))});
+    auto& negative = fakes.add("negative", {response_step(nxdomain_response("yaddnsc.test"))});
+    dns::Policy policy;
+    policy.max_retries = 3;
+    policy.max_recovery_rounds = 2;
+    policy.retry_backoff = 0ms;
+    dns::Dispatcher dispatcher{fakes.take(), Strategy::FALLBACK, policy};
+
+    const auto result = run_query(dispatcher);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, (std::vector<std::string>{"198.51.100.88"}));
+    EXPECT_EQ(flaky.calls(), 3);
+    EXPECT_EQ(negative.calls(), 1);
+}
+
+TEST(DnsDispatcher, FailureCooldown_DemotesFailingBackendUntilCooldownExpires) {
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+    Fakes fakes;
+    auto& primary = fakes.add(
+        "primary", {error_step(domain::DnsError::CONNECTION, "down"), response_step(a_response("yaddnsc.test", 11))});
+    auto& backup = fakes.add("backup", {response_step(a_response("yaddnsc.test", 22))});
+    dns::Policy policy;
+    policy.max_retries = 0;
+    policy.failure_cooldown = 10s;
+    dns::Dispatcher dispatcher{fakes.take(), Strategy::FALLBACK, policy};
+
+    // First query: primary fails, backup succeeds; primary enters 10s cooldown.
+    const auto first = coro::run(loop, dispatcher.resolve("yaddnsc.test", domain::RecordKind::A));
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(*first, (std::vector<std::string>{"198.51.100.22"}));
+    EXPECT_EQ(primary.calls(), 1);
+    EXPECT_EQ(backup.calls(), 1);
+
+    // Second query during cooldown: backup is tried first and answers without touching primary.
+    const auto second = coro::run(loop, dispatcher.resolve("yaddnsc.test", domain::RecordKind::A));
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(*second, (std::vector<std::string>{"198.51.100.22"}));
+    EXPECT_EQ(primary.calls(), 1);
+    EXPECT_EQ(backup.calls(), 2);
+
+    // After cooldown expires: primary is tried first again and succeeds.
+    coro::run(loop, []() -> coro::Task<void> { co_await coro::sleep_for(11s); }());
+    const auto third = coro::run(loop, dispatcher.resolve("yaddnsc.test", domain::RecordKind::A));
+    ASSERT_TRUE(third.has_value());
+    EXPECT_EQ(*third, (std::vector<std::string>{"198.51.100.11"}));
+    EXPECT_EQ(primary.calls(), 2);
+    EXPECT_EQ(backup.calls(), 2);
 }

@@ -1,6 +1,7 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_CODEC_BUILDER_H
 #define YADDNSC_INFRASTRUCTURE_DNS_CODEC_BUILDER_H
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -19,7 +20,7 @@ struct QueryNameError {
     std::string reason;
 };
 
-/// Check one question against the wire grammar without building a packet.
+/// Check one domain name against the wire grammar without building a packet.
 ///
 /// Applies exactly the name rules QueryBuilder::build() applies (RFC 1035
 /// §4.1.2: no embedded NUL, labels of 1..63 octets, at most 255 encoded
@@ -27,51 +28,28 @@ struct QueryNameError {
 /// packet or acquiring entropy for a transaction ID.
 ///
 /// @param host  Question name; "" and "." both denote the root.
-/// @param type  Record type of the question. QTYPE is an unconstrained 16-bit
-///              field, so it is encoded rather than checked — completing the
-///              question is what proves it could be built.
-/// @return The rejection reason, or nothing when the question is encodable.
+/// @return The rejection reason, or nothing when the name is encodable.
 ///         Allocation failure may propagate.
-[[nodiscard]] std::expected<void, QueryNameError> validate_query_name(std::string_view host, RecordType type);
+[[nodiscard]] std::expected<void, QueryNameError> validate_query_name(std::string_view host);
 
 /// Fluent DNS packet builder (wire format, RFC 1035).
 ///
 /// Constructs arbitrary DNS query/update packets with full control over
-/// header flags, multiple questions, and optional EDNS0 (RFC 6891).
+/// header flags, multiple questions, optional EDNS0 (RFC 6891), and optional
+/// RFC 7830 / RFC 8467 block padding computed directly from serialized bytes.
 ///
-/// Default state produces a standard recursive query with a random
-/// transaction ID:
-///
-/// @code
-///   auto packet = QueryBuilder{}
-///       .add_question("example.com", RecordType::A)
-///       .build();
-/// @endcode
-///
-/// For full control:
-/// @code
-///   auto packet = QueryBuilder{0x1234}
-///       .rd(true)
-///       .add_question("example.com", RecordType::AAAA)
-///       .add_question("example.com", RecordType::A)
-///       .add_edns(4096, 0, true)
-///       .build();
-/// @endcode
+/// Prefer `with_random_id()` for ordinary unicast queries so cryptographic
+/// entropy failures return an explicit error value instead of throwing.
+/// Use `QueryBuilder{id}` when the protocol prescribes an explicit ID (e.g.
+/// 0 for DoH, DoQ, or mDNS).
 class QueryBuilder {
 public:
-    /// Default-construct with sensible query defaults:
-    ///   - ID: random (cryptographically secure, from OpenSSL RAND_bytes)
-    ///   - QR: 0 (query)
-    ///   - OPCODE: 0 (standard query)
-    ///   - RD: true (recursion desired)
-    ///   - All other flags: false
-    /// @throws crypto::EntropyError if the cryptographic source fails;
-    ///         construction aborts rather than using a predictable ID.
-    QueryBuilder();
+    /// Construct with a cryptographically random transaction ID (OpenSSL RAND_bytes).
+    /// Returns CONNECTION on entropy source failure instead of throwing or
+    /// falling back to a predictable ID.
+    [[nodiscard]] static std::expected<QueryBuilder, domain::DnsErrorInfo> with_random_id();
 
-    /// Construct with an explicit ID without acquiring entropy. Used for mDNS,
-    /// responses, input preflight and wire-size calculations, not transmitted
-    /// ordinary unicast queries.
+    /// Construct with an explicit ID without acquiring entropy.
     explicit QueryBuilder(std::uint16_t id) noexcept;
 
     // ── Header flags ──────────────────────────────────────────────
@@ -103,49 +81,39 @@ public:
     // ── Question section ──────────────────────────────────────────
 
     /// Append a question to the question section with a typed RecordClass.
-    ///
-    /// @param qname   The domain name (e.g. "example.com").
-    /// @param qtype   The record type to query.
-    /// @param qclass  The class (default: IN).
     QueryBuilder& add_question(std::string_view qname, RecordType qtype, RecordClass qclass = RecordClass::IN);
 
-    /// Append a question with a raw 16-bit QCLASS value.
-    ///
-    /// Useful for protocols that encode extra flags in the QCLASS field,
-    /// such as the mDNS QU (unicast-response) bit (RFC 6762 §18.3).
-    /// Prefer add_question() with RecordClass for standard usage.
+    /// Append a question with a raw 16-bit QCLASS value (e.g. mDNS QU bit).
     QueryBuilder& add_question_raw_qclass(std::string_view qname, RecordType qtype, std::uint16_t raw_qclass);
 
-    // ── EDNS0 (RFC 6891) ─────────────────────────────────────────
+    // ── EDNS0 (RFC 6891) & Padding (RFC 7830 / RFC 8467) ─────────
 
     /// Attach an EDNS0 OPT pseudo-record to the additional section.
-    ///
-    /// Calling this method increments ARCOUNT by 1 and writes the OPT
-    /// record after all regular sections.
-    ///
-    /// @param udp_payload_size  Sender's UDP payload size (e.g. 1232, 4096).
-    /// @param version           EDNS version (must be 0 for RFC compliance).
-    /// @param dnssec_ok         Set the DNSSEC OK (DO) bit.
-    /// @param options           Optional EDNS options (ECS, padding, etc.).
     QueryBuilder& add_edns(std::uint16_t udp_payload_size, std::uint8_t version = 0, bool dnssec_ok = false,
                            std::span<const EdnsOption> options = {});
+
+    /// Pad the serialized message to a multiple of @p block_size octets using
+    /// the EDNS(0) Padding option (option code 12, RFC 7830 / RFC 8467 §4.1).
+    /// If EDNS0 has not been attached yet, build() attaches a default OPT
+    /// record (512-octet payload size, version 0, DO=false).
+    /// Setting @p block_size to 0 disables padding.
+    QueryBuilder& pad_to_block(std::size_t block_size) noexcept;
 
     // ── Build ─────────────────────────────────────────────────────
 
     /// Produce the wire-format DNS packet.
     ///
-    /// The returned buffer contains the complete DNS message ready for
-    /// transmission over UDP or TCP. Returns INVALID_QUERY if any input
-    /// violates DNS protocol constraints (empty question section, label > 63
-    /// octets, name > 255 octets, EDNS version != 0, UDP payload size < 512).
+    /// Returns INVALID_QUERY if any input violates DNS protocol constraints
+    /// (empty question section, label > 63 octets, name > 255 octets,
+    /// EDNS version != 0, UDP payload size < 512, or oversized EDNS options).
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo> build() const;
 
 private:
     struct EdnsConfig {
-        std::uint16_t udp_payload_size;
-        std::uint8_t version;
-        bool dnssec_ok;
-        std::vector<EdnsOption> options;
+        std::uint16_t udp_payload_size{512};
+        std::uint8_t version{0};
+        bool dnssec_ok{false};
+        std::vector<EdnsOption> options{};
     };
 
     struct PendingQuestion {
@@ -165,6 +133,7 @@ private:
 
     std::vector<PendingQuestion> questions_;
     std::optional<EdnsConfig> edns_;
+    std::size_t pad_block_size_{0};
 };
 }  // namespace dns
 

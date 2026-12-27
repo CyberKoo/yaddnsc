@@ -33,10 +33,10 @@
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/dns/bootstrap/exchange.h"
 #include "infrastructure/dns/codec/builder.h"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/resolver/doh.h"
+#include "infrastructure/dns/transport/exchange.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/stream.h"
@@ -63,7 +63,7 @@ public:
         const std::span<const std::uint8_t> query = bytes.subspan(head.find("\r\n\r\n") + 4);
         const auto id = static_cast<std::uint16_t>((static_cast<std::uint16_t>(query[0]) << 8) | query[1]);
         auto answer =
-            dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
+            dns::QueryBuilder{id}.qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
         answer[7] = 1;  // ANCOUNT
         answer.insert(answer.end(), {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42});
         response_ = "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: " +

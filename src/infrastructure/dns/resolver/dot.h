@@ -18,11 +18,13 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
+#include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/dns/resolver/endpoint_options.h"
 #include "infrastructure/dns/resolver/resolver.h"
 
@@ -38,8 +40,8 @@ enum class RecordKind;
 
 namespace dns {
 
-/// Transport settings for a TLS-based resolver endpoint.
-struct EndpointOptions : TransportEndpointOptions {
+/// Transport settings for a DNS-over-TLS endpoint.
+struct DotOptions : TransportEndpointOptions {
     /// Pre-built TLS trust context (off-loop, TlsContext::create). Null fails the
     /// TLS connection closed.
     std::shared_ptr<const net::TlsContext> tls_context{};
@@ -60,10 +62,12 @@ struct EndpointOptions : TransportEndpointOptions {
 /// queries are serialized by the session mutex; the resolver itself is used from the loop thread only.
 class DotResolver final : public Resolver {
 public:
-    /// @param host  Endpoint host (IP literal or a name resolved via bootstrap).
-    /// @param port  Endpoint port (853 by convention).
-    /// @param options  Transport/TLS policy for the endpoint.
-    DotResolver(std::string host, std::uint16_t port, EndpointOptions options);
+    /// Construct from a validated DotEndpoint and transport options.
+    explicit DotResolver(DotEndpoint endpoint, DotOptions options = {});
+
+    /// Convenience overload from host, port, and options.
+    DotResolver(std::string host, std::uint16_t port, DotOptions options = {})
+        : DotResolver(DotEndpoint{.host = std::move(host), .port = port}, std::move(options)) {}
 
     ~DotResolver() override;
 
@@ -82,15 +86,22 @@ public:
     void close() noexcept;
 
 private:
+    struct SessionGuard;
+
+    struct AcquiredStream {
+        net::Stream* stream{nullptr};
+        bool reused{false};
+    };
+
     [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
         std::string host, domain::RecordKind kind);
     void drop_stream() noexcept;
 
-    [[nodiscard]] coro::Task<std::expected<void, domain::DnsErrorInfo>> ensure_stream();
+    [[nodiscard]] coro::Task<std::expected<AcquiredStream, domain::DnsErrorInfo>> ensure_stream();
 
     std::string host_;
     std::uint16_t port_{853};
-    EndpointOptions options_;
+    DotOptions options_;
     coro::AsyncMutex mutex_;
     std::unique_ptr<net::Stream> stream_;
     bool close_requested_{false};

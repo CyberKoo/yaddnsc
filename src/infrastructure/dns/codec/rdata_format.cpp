@@ -54,7 +54,9 @@ using FormatResult = std::expected<std::string, domain::DnsErrorInfo>;
         if (!result.empty()) {
             result += ' ';
         }
-        result.append(reinterpret_cast<const char*>(rdata.data() + pos + 1), seg_len);
+        for (const auto byte : rdata.subspan(pos + 1, seg_len)) {
+            result.push_back(static_cast<char>(byte));
+        }
         pos += 1 + seg_len;
     }
     return result;
@@ -148,27 +150,27 @@ std::expected<std::string, domain::DnsErrorInfo> format_rdata(const ResourceReco
     const std::size_t rdlen = rr.rdata_length;
     const auto rdata = wire.subspan(rr.rdata_offset, rdlen);
 
-    switch (rr.type) {
-        case static_cast<std::uint16_t>(RecordType::A):
+    switch (static_cast<RecordType>(rr.type)) {
+        case RecordType::A:
             return format_inet(rdata, domain::Inet4Address::ADDR_LEN, "A");
-        case static_cast<std::uint16_t>(RecordType::AAAA):
+        case RecordType::AAAA:
             return format_inet(rdata, domain::Inet6Address::ADDR_LEN, "AAAA");
-        case static_cast<std::uint16_t>(RecordType::TXT):
+        case RecordType::TXT:
             return format_txt(rdata);
-        case static_cast<std::uint16_t>(RecordType::CNAME):
-        case static_cast<std::uint16_t>(RecordType::NS):
-        case static_cast<std::uint16_t>(RecordType::PTR):
+        case RecordType::CNAME:
+        case RecordType::NS:
+        case RecordType::PTR:
             return format_domain_name(wire, rr.rdata_offset, rdlen);
-        case static_cast<std::uint16_t>(RecordType::MX):
+        case RecordType::MX:
             return format_mx(wire, rr.rdata_offset, rdlen);
-        case static_cast<std::uint16_t>(RecordType::SOA):
+        case RecordType::SOA:
             return format_soa(wire, rr.rdata_offset, rdlen);
-        case static_cast<std::uint16_t>(RecordType::SRV):
+        case RecordType::SRV:
             return format_srv(wire, rr.rdata_offset, rdlen);
         default: {
             const auto type_name = magic_enum::enum_name(static_cast<RecordType>(rr.type));
             return parse_error(fmt::format("DNS parsing: record type {} with code {} is not supported yet",
-                                           type_name.empty() ? "?" : type_name, static_cast<std::uint16_t>(rr.type)));
+                                           type_name.empty() ? "?" : type_name, rr.type));
         }
     }
 }

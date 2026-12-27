@@ -441,8 +441,9 @@ endforeach ()
 
 # ------------------------------------------------------------------------------
 # 8. DNS sub-layers stay strictly ordered:
-#    - endpoint/ and codec/ sit below network/HTTP/coro;
-#    - endpoint/, codec/ and bootstrap/ must not depend on resolver/;
+#    - endpoint/ and codec/ sit below network/HTTP/coro/transport/bootstrap;
+#    - transport/ sits below bootstrap/ and resolver/;
+#    - endpoint/, codec/, transport/ and bootstrap/ must not depend on resolver/;
 #    - nothing in dns/ pulls in plugin/ or direct openssl/ headers.
 # ------------------------------------------------------------------------------
 guard_check("shared DNS sub-layers must not depend on resolver facades"
@@ -453,12 +454,21 @@ guard_check("shared DNS sub-layers must not depend on resolver facades"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/codec/*.cpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/transport/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/transport/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/transport/*.cpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/bootstrap/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/bootstrap/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/bootstrap/*.cpp)
 
-guard_check("DNS endpoint and codec sub-layers must not depend on network/HTTP/coro"
-    "${INC_RE}[<\"](infrastructure/network/|infrastructure/http/|coro/)"
+guard_check("DNS transport sub-layer must not depend on bootstrap"
+    "${INC_RE}[<\"]infrastructure/dns/bootstrap/"
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/transport/*.h
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/transport/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/transport/*.cpp)
+
+guard_check("DNS endpoint and codec sub-layers must not depend on network/HTTP/coro/transport/bootstrap"
+    "${INC_RE}[<\"](infrastructure/network/|infrastructure/http/|infrastructure/dns/transport/|infrastructure/dns/bootstrap/|coro/)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/dns/endpoint/*.cpp

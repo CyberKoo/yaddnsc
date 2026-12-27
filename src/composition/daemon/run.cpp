@@ -106,8 +106,9 @@ void checkpoint(const coro::StopSignals& signals) {
     auto tls_context = composition::detail::make_default_tls_context();
 
     checkpoint(signals);
-    auto http_options = composition::detail::make_coro_http_options(config->resolver, std::move(tls_context));
-    auto dispatcher = composition::detail::make_dispatcher(config->resolver, http_options);
+    auto network = composition::detail::make_shared_network_resources(config->resolver, std::move(tls_context));
+    auto http_options = composition::detail::make_coro_http_options(network);
+    auto dispatcher = composition::detail::make_dispatcher(config->resolver, network);
     if (!dispatcher.has_value()) {
         return std::unexpected(std::move(dispatcher.error().message));
     }

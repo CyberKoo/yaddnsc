@@ -45,6 +45,7 @@
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/codec/builder.h"
 #include "infrastructure/dns/codec/types.h"
+#include "infrastructure/dns/endpoint/error_policy.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/dns/resolver/classic.h"
 #include "infrastructure/dns/resolver/dispatcher.h"
@@ -195,7 +196,7 @@ TEST(DotResolver, connectBudgetExpiresAsRetryWhenTheStreamNeverConnects) {
     coro::ManualClock clock;
     coro::Loop loop{clock};
     auto factory = std::make_shared<HangingFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     // An IP-literal endpoint skips bootstrap resolution, so the budget can only
     // be spent on the connect itself.
@@ -232,7 +233,7 @@ TEST(DotResolver, multiAddressFallbackGivesEachAddressItsOwnConnectBudget) {
     const auto black_holed = *domain::InetAddress::parse("203.0.113.10");
     const auto reachable = *domain::InetAddress::parse("203.0.113.11");
     auto factory = std::make_shared<FallbackFactory>(black_holed);
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     options.resolve = [black_holed, reachable](std::string,
                                                std::optional<domain::AddressFamily>) -> coro::Task<ResolveResult> {
@@ -265,7 +266,7 @@ TEST(DotResolver, nameResolutionConsumesTheWholeAttemptBudget) {
     coro::ManualClock clock;
     coro::Loop loop{clock};
     auto factory = std::make_shared<HangingFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     options.resolve = [](std::string, std::optional<domain::AddressFamily>) -> coro::Task<ResolveResult> {
         co_await coro::sleep_for(1h);  // outlives the budget; cancellation unwinds it
@@ -282,7 +283,7 @@ TEST(DotResolver, nameResolutionConsumesTheWholeAttemptBudget) {
 
     ASSERT_TRUE(result.has_value());
     ASSERT_FALSE(result->has_value());
-    EXPECT_EQ(result->error().code, domain::DnsError::CONNECTION);
+    EXPECT_EQ(result->error().code, domain::DnsError::RETRY);
     EXPECT_NE(result->error().message.find("attempt timed out"), std::string::npos);
     EXPECT_EQ(factory->tls_calls, 0);
     EXPECT_EQ(clock.now() - start, 3000ms);
@@ -290,7 +291,7 @@ TEST(DotResolver, nameResolutionConsumesTheWholeAttemptBudget) {
 
 TEST(DotResolver, Query_FactoryDefect_PropagatesToOperationBoundary) {
     auto factory = std::make_shared<ThrowingFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     dns::DotResolver resolver{"203.0.113.10", 853, options};
 
@@ -354,7 +355,7 @@ TEST(DotResolver, endpointNxdomainFallsBackAsConnection) {
     // NXDOMAIN for the endpoint host says nothing about the queried name, so
     // it must surface as a retryable connection failure instead of the
     // dispatcher's negative answer about the caller's name.
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = std::make_shared<ThrowingFactory>();  // never reached: resolution fails first
     options.resolve = failing_resolve(domain::DnsError::NX_DOMAIN, "injected NXDOMAIN");
     dns::DotResolver resolver{"dot.test", 853, std::move(options)};
@@ -363,13 +364,13 @@ TEST(DotResolver, endpointNxdomainFallsBackAsConnection) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::CONNECTION);
-    EXPECT_TRUE(dns::detail::is_retryable(result.error().code));
+    EXPECT_TRUE(dns::is_retryable(result.error().code));
     EXPECT_NE(result.error().message.find(R"(DoT endpoint "dot.test" resolution failed: injected NXDOMAIN)"),
               std::string::npos);
 }
 
 TEST(DotResolver, endpointNodataFallsBackAsConnection) {
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = std::make_shared<ThrowingFactory>();  // never reached: resolution fails first
     options.resolve = failing_resolve(domain::DnsError::NODATA, "injected NODATA");
     dns::DotResolver resolver{"dot.test", 853, std::move(options)};
@@ -378,11 +379,11 @@ TEST(DotResolver, endpointNodataFallsBackAsConnection) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::CONNECTION);
-    EXPECT_TRUE(dns::detail::is_retryable(result.error().code));
+    EXPECT_TRUE(dns::is_retryable(result.error().code));
 }
 
 TEST(DotResolver, endpointConfigFailureIsScopedToTheEndpoint) {
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = std::make_shared<ThrowingFactory>();  // never reached: resolution fails first
     options.resolve = failing_resolve(domain::DnsError::CONFIG, "no bootstrap DNS servers are configured");
     dns::DotResolver resolver{"dot.test", 853, std::move(options)};
@@ -391,7 +392,7 @@ TEST(DotResolver, endpointConfigFailureIsScopedToTheEndpoint) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::CONNECTION);
-    EXPECT_FALSE(dns::detail::is_definitive(result.error().code));
+    EXPECT_FALSE(dns::is_definitive(result.error().code));
     EXPECT_NE(result.error().message.find("no bootstrap DNS servers are configured"), std::string::npos);
 }
 
@@ -480,7 +481,7 @@ TEST(DohResolver, oversizedResponseAllowsFailoverWithoutSameBackendRetry) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
-    EXPECT_FALSE(dns::detail::is_definitive(result.error().code));
+    EXPECT_FALSE(dns::is_definitive(result.error().code));
 }
 
 // ---------------------------------------------------------------------------
@@ -500,13 +501,13 @@ TEST(DohResolver, oversizedBodyAllowsFailoverWithoutSameBackendRetry) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
-    EXPECT_FALSE(dns::detail::is_definitive(result.error().code));
+    EXPECT_FALSE(dns::is_definitive(result.error().code));
 }
 
 TEST(DotResolver, oversizedAnnouncedLengthAllowsFailover) {
     // 0xFFFF announces 65535 octets — past MAX_RESPONSE_SIZE, so the resolver
     // rejects the endpoint right after the prefix without buffering the body.
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = std::make_shared<ScriptFactory>("\xff\xff");
     dns::DotResolver resolver{"203.0.113.10", 853, options};
 
@@ -514,7 +515,7 @@ TEST(DotResolver, oversizedAnnouncedLengthAllowsFailover) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
-    EXPECT_FALSE(dns::detail::is_definitive(result.error().code));
+    EXPECT_FALSE(dns::is_definitive(result.error().code));
 }
 
 TEST(DohResolver, protocolUpgradeAnswerAllowsFailover) {
@@ -527,7 +528,7 @@ TEST(DohResolver, protocolUpgradeAnswerAllowsFailover) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
-    EXPECT_FALSE(dns::detail::is_definitive(result.error().code));
+    EXPECT_FALSE(dns::is_definitive(result.error().code));
 }
 
 TEST(DohResolver, unusableRemoteResponsesAllowFailover) {
@@ -548,7 +549,7 @@ TEST(DohResolver, unusableRemoteResponsesAllowFailover) {
 
         ASSERT_FALSE(result.has_value());
         EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
-        EXPECT_FALSE(dns::detail::is_definitive(result.error().code));
+        EXPECT_FALSE(dns::is_definitive(result.error().code));
     }
 }
 
@@ -564,13 +565,13 @@ TEST(DohResolver, unusableRemoteResponsesAllowFailover) {
 }
 
 TEST(DotResolver, packetConstructionFailureIsInvalidQuery) {
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = std::make_shared<ThrowingFactory>();
     dns::DotResolver resolver{"203.0.113.10", 853, options};
     const auto result = coro::run(resolver.query(overlong_label_host(), domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
-    EXPECT_TRUE(dns::detail::is_definitive(result.error().code));
+    EXPECT_TRUE(dns::is_definitive(result.error().code));
 }
 
 TEST(DohResolver, packetConstructionFailureIsInvalidQuery) {
@@ -580,7 +581,7 @@ TEST(DohResolver, packetConstructionFailureIsInvalidQuery) {
     const auto result = coro::run(resolver.query(overlong_label_host(), domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
-    EXPECT_TRUE(dns::detail::is_definitive(result.error().code));
+    EXPECT_TRUE(dns::is_definitive(result.error().code));
 }
 
 TEST(ClassicResolver, packetConstructionFailureIsInvalidQuery) {
@@ -588,7 +589,7 @@ TEST(ClassicResolver, packetConstructionFailureIsInvalidQuery) {
     const auto result = coro::run(resolver.query(overlong_label_host(), domain::RecordKind::A));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
-    EXPECT_TRUE(dns::detail::is_definitive(result.error().code));
+    EXPECT_TRUE(dns::is_definitive(result.error().code));
 }
 
 // ---------------------------------------------------------------------------
@@ -620,7 +621,7 @@ TEST(BootstrapResolve, packetConstructionFailureIsInvalidQuery) {
     const auto result = coro::run(dns::bootstrap_resolve(overlong_label_host(), std::nullopt, {{"192.0.2.1", 53}}));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
-    EXPECT_TRUE(dns::detail::is_definitive(result.error().code));
+    EXPECT_TRUE(dns::is_definitive(result.error().code));
 }
 
 TEST(BootstrapResolve, definitiveErrorSurvivesALaterTransientFailure) {
@@ -768,7 +769,7 @@ public:
         }
         const auto id = static_cast<std::uint16_t>((static_cast<std::uint16_t>(query[0]) << 8) | query[1]);
         auto answer =
-            dns::QueryBuilder{}.id(id).qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
+            dns::QueryBuilder{id}.qr(true).ra(true).add_question("x.test", dns::RecordType::A).build().value();
         answer[7] = 1;
         answer.insert(answer.end(), {0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42});
         if (dot_) {
@@ -843,7 +844,7 @@ TEST(EncryptedResolvers, lostReusedConnectionIsRepairedWithinTheSameAttempt) {
         auto factory = std::make_shared<StaleEchoFactory>(dot);
         std::unique_ptr<dns::Resolver> resolver;
         if (dot) {
-            dns::EndpointOptions options;
+            dns::DotOptions options;
             options.factory = factory;
             resolver = std::make_unique<dns::DotResolver>("203.0.113.10", 853, options);
         } else {
@@ -863,7 +864,7 @@ TEST(EncryptedResolvers, lostReusedConnectionIsRepairedWithinTheSameAttempt) {
 
 TEST(DotResolver, closeWhileAnActiveQueryOwnsTheStreamIsDeferred) {
     auto factory = std::make_shared<StalledReadFactory>();
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = factory;
     dns::DotResolver resolver{"203.0.113.10", 853, options};
     coro::ManualClock clock;
@@ -893,7 +894,7 @@ TEST(EncryptedResolvers, wholeQueryRetriesFitInsideTheApplicationBudget) {
             std::vector<std::unique_ptr<dns::Resolver>> backends;
             for (int i = 0; i < count; ++i) {
                 if (dot) {
-                    dns::EndpointOptions options;
+                    dns::DotOptions options;
                     options.factory = factory;
                     backends.push_back(std::make_unique<dns::DotResolver>("203.0.113.10", 853, options));
                 } else {
@@ -930,7 +931,7 @@ TEST(EncryptedResolvers, Query_CancelledSessionWait_LeavesActiveConnectionUntouc
         auto factory = std::make_shared<StalledReadFactory>();
         std::unique_ptr<dns::Resolver> resolver;
         if (dot) {
-            dns::EndpointOptions options;
+            dns::DotOptions options;
             options.factory = factory;
             resolver = std::make_unique<dns::DotResolver>("203.0.113.10", 853, options);
         } else {
@@ -1022,7 +1023,7 @@ TEST(EncryptedResolvers, Query_ConcurrentHealthyRequests_WaitWithoutBackendRetry
         auto factory = std::make_shared<DelayedEchoFactory>(dot);
         std::unique_ptr<dns::Resolver> resolver;
         if (dot) {
-            dns::EndpointOptions options;
+            dns::DotOptions options;
             options.factory = factory;
             resolver = std::make_unique<dns::DotResolver>("203.0.113.10", 853, options);
         } else {
@@ -1057,7 +1058,7 @@ TEST(EncryptedResolvers, Query_ConcurrentHealthyRequests_WaitWithoutBackendRetry
 TEST(DotResolver, Query_InjectedPolicy_UsesConfiguredConnectBudget) {
     coro::ManualClock clock;
     coro::Loop loop{clock};
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.factory = std::make_shared<HangingFactory>();
     options.policy.connect_budget = 25ms;
     options.policy.attempt_budget = 100ms;

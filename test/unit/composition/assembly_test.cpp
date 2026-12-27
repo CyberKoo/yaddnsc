@@ -31,6 +31,7 @@
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
 #include "infrastructure/dns/endpoint/policy.h"
+#include "infrastructure/dns/resolver/dispatcher.h"
 #include "infrastructure/http/types.h"
 
 #include "version.h"
@@ -173,5 +174,25 @@ TEST(CompositionAssembly, DnsPolicyIsTheLibraryDefault) {
     EXPECT_EQ(composition::detail::DNS_POLICY.family_collection_window, defaults.family_collection_window);
     EXPECT_EQ(composition::detail::DNS_POLICY.retry_backoff, defaults.retry_backoff);
     EXPECT_EQ(composition::detail::DNS_POLICY.max_retries, defaults.max_retries);
+    EXPECT_EQ(composition::detail::DNS_POLICY.max_recovery_rounds, defaults.max_recovery_rounds);
     EXPECT_EQ(composition::detail::DNS_POLICY.max_concurrent, defaults.max_concurrent);
+    EXPECT_EQ(composition::detail::DNS_POLICY.failover_on_negative, defaults.failover_on_negative);
+    EXPECT_EQ(composition::detail::DNS_POLICY.failure_cooldown, defaults.failure_cooldown);
+}
+
+TEST(CompositionAssembly, SharedNetworkResources_FeedsHttpAndDispatcherIndependently) {
+    domain::ResolverSettings resolver;
+    resolver.servers = {domain::DnsServer{.address = "1.1.1.1", .port = 53},
+                        domain::DnsServer{.address = "tls://dns.example", .port = 853}};
+    resolver.bootstrap_servers = {domain::DnsServer{.address = "192.0.2.53", .port = 53}};
+    resolver.strategy = domain::ResolverStrategy::FALLBACK;
+
+    const auto resources = composition::detail::make_shared_network_resources(resolver, nullptr);
+    const auto http_options = composition::detail::make_coro_http_options(resources);
+    const auto dispatcher = composition::detail::make_dispatcher(resolver, resources);
+
+    EXPECT_EQ(http_options.user_agent, resources.user_agent);
+    EXPECT_TRUE(static_cast<bool>(http_options.resolve));
+    ASSERT_TRUE(dispatcher.has_value());
+    ASSERT_NE(*dispatcher, nullptr);
 }

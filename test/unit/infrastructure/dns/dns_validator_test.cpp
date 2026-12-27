@@ -96,13 +96,13 @@ std::vector<std::uint8_t> make_valid_response(std::uint16_t txid = 0x1234) {
 
 /// Helper: assert that validate_response succeeds.
 void expect_valid(std::span<const std::uint8_t> query, std::span<const std::uint8_t> response) {
-    auto result = dns::Validator::validate_response(query, response);
+    auto result = dns::validator::validate_response(query, response);
     EXPECT_TRUE(result.has_value()) << "expected valid, got: " << (result.has_value() ? "" : result.error().message);
 }
 
 /// Helper: assert that validate_response fails with PARSE error.
 void expect_parse_error(std::span<const std::uint8_t> query, std::span<const std::uint8_t> response) {
-    auto result = dns::Validator::validate_response(query, response);
+    auto result = dns::validator::validate_response(query, response);
     EXPECT_FALSE(result.has_value());
     if (!result.has_value()) {
         EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
@@ -113,7 +113,7 @@ void expect_parse_error(std::span<const std::uint8_t> query, std::span<const std
 /// and error message contains the given substring.
 void expect_parse_error_msg(std::span<const std::uint8_t> query, std::span<const std::uint8_t> response,
                             std::string_view expected_substr) {
-    auto result = dns::Validator::validate_response(query, response);
+    auto result = dns::validator::validate_response(query, response);
     EXPECT_FALSE(result.has_value());
     if (!result.has_value()) {
         EXPECT_EQ(result.error().code, domain::DnsError::PARSE);
@@ -270,7 +270,7 @@ TEST(DnsValidatorTest, ShortQuery_ReturnsInvalidQuery) {
     std::vector<std::uint8_t> short_query{0x12, 0x34, 0x00};  // 3 bytes, TXID matches response
     auto response = make_valid_response();
 
-    const auto result = dns::Validator::validate_response(short_query, response);
+    const auto result = dns::validator::validate_response(short_query, response);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
 }
@@ -285,7 +285,7 @@ TEST(DnsValidatorTest, ShortRequest_ReturnsInvalidQuery) {
     std::vector<std::uint8_t> short_request{0x12, 0x34};
     auto response = make_valid_response();
 
-    const auto result = dns::Validator::validate_response(short_request, response);
+    const auto result = dns::validator::validate_response(short_request, response);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
 }
@@ -302,7 +302,7 @@ TEST(DnsValidatorTest, RequestQdcountZero_ReturnsInvalidQuery) {
 
     auto response = make_valid_response();
 
-    const auto result = dns::Validator::validate_response(query, response);
+    const auto result = dns::validator::validate_response(query, response);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::INVALID_QUERY);
 }
@@ -418,17 +418,17 @@ TEST(DnsValidatorTest, MatchingSeparatesUnrelatedPacketsFromMalformedAnswers) {
     const auto request = make_query_example();
     auto unrelated = make_valid_response();
     unrelated[1] ^= 1;
-    const auto ignored = dns::Validator::match_response(request, unrelated);
+    const auto ignored = dns::validator::match_response(request, unrelated);
     ASSERT_TRUE(ignored);
     EXPECT_FALSE(*ignored);
     auto malformed = make_valid_response();
     malformed.resize(5);
-    const auto failed = dns::Validator::match_response(request, malformed);
+    const auto failed = dns::validator::match_response(request, malformed);
     ASSERT_FALSE(failed);
     EXPECT_EQ(failed.error().code, domain::DnsError::PARSE);
     auto invalid = request;
     invalid.resize(13);
-    const auto local = dns::Validator::match_response(invalid, unrelated);
+    const auto local = dns::validator::match_response(invalid, unrelated);
     ASSERT_FALSE(local);
     EXPECT_EQ(local.error().code, domain::DnsError::INVALID_QUERY);
 }
@@ -447,39 +447,39 @@ TEST(DnsValidatorTest, PreparsedRequestIsNotReadAgainForItsQuestion) {
     // from `asked`, and a request whose question bytes no longer parse still
     // matches a well-formed answer.
     const auto request = make_query_example();
-    const auto asked = dns::RecordParser::parse_question(request).value();
+    const auto asked = dns::parse_question(request).value();
     const auto response = make_valid_response();
 
     auto damaged = request;
     damaged[12] = 100;  // a label length the parser rejects
-    const auto rejected = dns::Validator::validate_query(damaged);
+    const auto rejected = dns::validator::validate_query(damaged);
     ASSERT_FALSE(rejected);
     EXPECT_EQ(rejected.error().code, domain::DnsError::INVALID_QUERY);
 
-    const auto matched = dns::Validator::match_response(damaged, asked, response);
+    const auto matched = dns::validator::match_response(damaged, asked, response);
     ASSERT_TRUE(matched);
     EXPECT_TRUE(*matched);
 }
 
 TEST(DnsValidatorTest, PreparsedOverloadKeepsTheUnrelatedAndMalformedSplit) {
     const auto request = make_query_example();
-    const auto asked = dns::RecordParser::parse_question(request).value();
+    const auto asked = dns::parse_question(request).value();
 
     auto unrelated = make_valid_response();
     unrelated[1] ^= 1;
-    const auto ignored = dns::Validator::match_response(request, asked, unrelated);
+    const auto ignored = dns::validator::match_response(request, asked, unrelated);
     ASSERT_TRUE(ignored);
     EXPECT_FALSE(*ignored);
 
     auto malformed = make_valid_response();
     malformed.resize(5);
-    const auto failed = dns::Validator::match_response(request, asked, malformed);
+    const auto failed = dns::validator::match_response(request, asked, malformed);
     ASSERT_FALSE(failed);
     EXPECT_EQ(failed.error().code, domain::DnsError::PARSE);
 
     auto echo_mismatch = make_valid_response();
     echo_mismatch[13] = 'f';
-    EXPECT_FALSE(*dns::Validator::match_response(request, asked, echo_mismatch));
+    EXPECT_FALSE(*dns::validator::match_response(request, asked, echo_mismatch));
 }
 
 TEST(DnsValidatorTest, QuestionTypeAndClassMustMatch) {

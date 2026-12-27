@@ -1,4 +1,4 @@
-// Self-contained DNS wire-format parser implementation.
+// Self-contained stateless DNS wire-format parser implementation.
 // See parser.h for details.
 //
 #include "parser.h"
@@ -10,17 +10,18 @@
 #include <utility>
 #include <vector>
 
-#include <magic_enum/magic_enum.hpp>
 #include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
 
 #include "domain/error/dns_error.h"
 #include "infrastructure/dns/codec/rdata_format.h"
+#include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/dns/codec/validator.h"
 #include "infrastructure/dns/codec/wire_name.h"
 #include "support/bytes.hpp"
 #include "support/fmt.hpp"
 
+namespace dns {
 namespace {
 constexpr size_t QUESTION_FIXED_SIZE = 4;  // QTYPE(2) + QCLASS(2)
 constexpr size_t RR_FIXED_SIZE = 10;       // TYPE(2) + CLASS(2) + TTL(4) + RDLENGTH(2)
@@ -40,24 +41,9 @@ constexpr uint16_t EDNS_MIN_UDP_PAYLOAD = 512;  // RFC 6891 §6.2.3
 [[nodiscard]] std::unexpected<domain::DnsErrorInfo> parse_error(std::string message) {
     return std::unexpected(domain::DnsErrorInfo{domain::DnsError::PARSE, std::move(message)});
 }
-}  // namespace
 
-dns::RecordParser::RecordParser(const std::span<const std::uint8_t> data, ParsedMessage message) noexcept
-    : wire_(data), message_(std::move(message)) {}
-
-std::expected<dns::RecordParser, domain::DnsErrorInfo> dns::RecordParser::create(
-    const std::span<const std::uint8_t> data) {
-    auto message = parse_message(data);
-    if (!message) {
-        return std::unexpected(std::move(message.error()));
-    }
-    SPDLOG_TRACE(R"(DNS message parser initialised (message size: {}, answer count: {}))", data.size(),
-                 message->ancount);
-    return RecordParser{data, std::move(*message)};
-}
-
-std::expected<dns::EdnsInfo, domain::DnsErrorInfo> dns::RecordParser::parse_edns(
-    const ResourceRecord& rr, const std::span<const std::uint8_t> wire) {
+[[nodiscard]] std::expected<EdnsInfo, domain::DnsErrorInfo> parse_edns(const ResourceRecord& rr,
+                                                                       const std::span<const std::uint8_t> wire) {
     EdnsInfo info{};
     info.udp_payload_size = std::max(rr.qclass, EDNS_MIN_UDP_PAYLOAD);
     info.extended_rcode = static_cast<uint8_t>((rr.ttl & EDNS_TTL_RCODE_MASK) >> 24);
@@ -71,15 +57,15 @@ std::expected<dns::EdnsInfo, domain::DnsErrorInfo> dns::RecordParser::parse_edns
             return parse_error(fmt::format("EDNS0 option header truncated at RDATA offset {}", pos));
         }
         EdnsOption opt{};
-        opt.code = support::bytes::read_u16_be(rdata.subspan(pos));
-        const auto opt_len = static_cast<size_t>(support::bytes::read_u16_be(rdata.subspan(pos + 2)));
+        opt.code = support::bytes::read_u16_be(rdata, pos);
+        const auto opt_len = static_cast<size_t>(support::bytes::read_u16_be(rdata, pos + 2));
         pos += 4;
         if (pos + opt_len > rdata.size()) [[unlikely]] {
             return parse_error(
                 fmt::format("EDNS0 option {} data truncated at offset {} (declared {})", opt.code, pos, opt_len));
         }
-        opt.data.assign(rdata.begin() + static_cast<std::ptrdiff_t>(pos),
-                        rdata.begin() + static_cast<std::ptrdiff_t>(pos + opt_len));
+        const auto opt_slice = rdata.subspan(pos, opt_len);
+        opt.data.assign(opt_slice.begin(), opt_slice.end());
         pos += opt_len;
         info.options.push_back(std::move(opt));
     }
@@ -87,8 +73,8 @@ std::expected<dns::EdnsInfo, domain::DnsErrorInfo> dns::RecordParser::parse_edns
     return info;
 }
 
-std::expected<dns::ResourceRecord, domain::DnsErrorInfo> dns::RecordParser::parse_rr(
-    const std::span<const std::uint8_t> data, size_t& offset, const bool copy_rdata) {
+[[nodiscard]] std::expected<ResourceRecord, domain::DnsErrorInfo> parse_rr(const std::span<const std::uint8_t> data,
+                                                                           size_t& offset, const bool copy_rdata) {
     ResourceRecord rr{};
     auto name = decompress_name(data, offset);
     if (!name) {
@@ -98,10 +84,10 @@ std::expected<dns::ResourceRecord, domain::DnsErrorInfo> dns::RecordParser::pars
     if (offset + RR_FIXED_SIZE > data.size()) [[unlikely]] {
         return parse_error(fmt::format("DNS RR header truncated at offset {}", offset));
     }
-    rr.type = support::bytes::read_u16_be(data.subspan(offset));
-    rr.qclass = support::bytes::read_u16_be(data.subspan(offset + 2));
-    rr.ttl = support::bytes::read_u32_be(data.subspan(offset + 4));
-    const auto rd_length = static_cast<size_t>(support::bytes::read_u16_be(data.subspan(offset + 8)));
+    rr.type = support::bytes::read_u16_be(data, offset);
+    rr.qclass = support::bytes::read_u16_be(data, offset + 2);
+    rr.ttl = support::bytes::read_u32_be(data, offset + 4);
+    const auto rd_length = static_cast<size_t>(support::bytes::read_u16_be(data, offset + 8));
     offset += RR_FIXED_SIZE;
     if (offset + rd_length > data.size()) [[unlikely]] {
         return parse_error(fmt::format("DNS RDATA truncated at offset {} (declared {})", offset, rd_length));
@@ -109,15 +95,20 @@ std::expected<dns::ResourceRecord, domain::DnsErrorInfo> dns::RecordParser::pars
     rr.rdata_offset = offset;
     rr.rdata_length = rd_length;
     if (copy_rdata) [[likely]] {
-        rr.rdata.assign(data.begin() + static_cast<std::ptrdiff_t>(offset),
-                        data.begin() + static_cast<std::ptrdiff_t>(offset + rd_length));
+        const auto rd_slice = data.subspan(offset, rd_length);
+        rr.rdata.assign(rd_slice.begin(), rd_slice.end());
     }
     offset += rd_length;
     return rr;
 }
+}  // namespace
 
-std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse_message(
-    const std::span<const std::uint8_t> data, const bool copy_rdata) {
+std::expected<Question, domain::DnsErrorInfo> parse_question(const std::span<const std::uint8_t> data) {
+    return decode_first_question(data);
+}
+
+std::expected<ParsedMessage, domain::DnsErrorInfo> parse_message(const std::span<const std::uint8_t> data,
+                                                                 const bool copy_rdata) {
     if (data.size() < HEADER_SIZE) [[unlikely]] {
         return parse_error(fmt::format("DNS packet too short: {} bytes (minimum {} bytes)", data.size(), HEADER_SIZE));
     }
@@ -134,10 +125,10 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
     m.ra = (flags3 & FLAGS3_RA) != 0;
     m.rcode = static_cast<Rcode>(flags3 & FLAGS3_RCODE);
 
-    m.qdcount = support::bytes::read_u16_be(data.subspan(4));
-    m.ancount = support::bytes::read_u16_be(data.subspan(6));
-    m.nscount = support::bytes::read_u16_be(data.subspan(8));
-    m.arcount = support::bytes::read_u16_be(data.subspan(10));
+    m.qdcount = support::bytes::read_u16_be(data, 4);
+    m.ancount = support::bytes::read_u16_be(data, 6);
+    m.nscount = support::bytes::read_u16_be(data, 8);
+    m.arcount = support::bytes::read_u16_be(data, 10);
 
     const auto minimum_size = HEADER_SIZE + size_t{m.qdcount} * QUESTION_FIXED_SIZE + size_t{m.qdcount} +
                               (size_t{m.ancount} + m.nscount + m.arcount) * (RR_FIXED_SIZE + 1);
@@ -157,8 +148,8 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
         }
         Question q{};
         q.qname = std::move(*qname);
-        q.qtype = support::bytes::read_u16_be(data.subspan(offset));
-        q.qclass = support::bytes::read_u16_be(data.subspan(offset + 2));
+        q.qtype = support::bytes::read_u16_be(data, offset);
+        q.qclass = support::bytes::read_u16_be(data, offset + 2);
         offset += QUESTION_FIXED_SIZE;
         m.questions.push_back(std::move(q));
     }
@@ -187,7 +178,7 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
         if (!rr) {
             return std::unexpected(std::move(rr.error()));
         }
-        if (rr->type == static_cast<std::uint16_t>(RecordType::OPT)) [[unlikely]] {
+        if (rr->type == std::to_underlying(RecordType::OPT)) [[unlikely]] {
             if (!rr->name.empty()) {
                 return parse_error("Invalid OPT owner name");
             }
@@ -204,39 +195,15 @@ std::expected<dns::ParsedMessage, domain::DnsErrorInfo> dns::RecordParser::parse
     }
 
     if (m.edns.has_value()) [[unlikely]] {
-        m.rcode = static_cast<Rcode>(static_cast<std::uint16_t>(m.rcode) | (m.edns->extended_rcode << 4));
+        m.rcode = static_cast<Rcode>(std::to_underlying(m.rcode) | (m.edns->extended_rcode << 4));
     }
 
     return m;
 }
 
-std::expected<dns::Question, domain::DnsErrorInfo> dns::RecordParser::parse_question(
-    const std::span<const std::uint8_t> data) {
-    return decode_first_question(data);
-}
-
-size_t dns::RecordParser::record_count() const noexcept {
-    return static_cast<size_t>(message_.ancount);
-}
-
-std::expected<std::string, domain::DnsErrorInfo> dns::RecordParser::parse_record(size_t index) const {
-    const auto& msg = message_;
-    if (index >= static_cast<size_t>(msg.ancount)) {
-        return parse_error(
-            fmt::format("DNS parse_record: index {} out of bounds (answer count: {})", index, msg.ancount));
-    }
-
-    const auto& rr = msg.answers[index];
-    [[maybe_unused]] const auto type_name = magic_enum::enum_name(static_cast<RecordType>(rr.type));
-    SPDLOG_TRACE(R"(Parsing DNS record #{}: type={} with code {}, name="{}")", index,
-                 type_name.empty() ? "?" : type_name, rr.type, rr.name);
-
-    return format_rdata(rr, wire_);
-}
-
-std::expected<dns::ParsedResponse, domain::DnsErrorInfo> dns::RecordParser::parse_response(
-    const std::span<const std::uint8_t> data, const std::string_view host,
-    const std::optional<RecordType> type_filter) {
+std::expected<ParsedResponse, domain::DnsErrorInfo> parse_response(const std::span<const std::uint8_t> data,
+                                                                   const std::string_view host,
+                                                                   const std::optional<RecordType> type_filter) {
     auto message = parse_message(data);
     if (!message) {
         return std::unexpected(std::move(message.error()));
@@ -245,13 +212,12 @@ std::expected<dns::ParsedResponse, domain::DnsErrorInfo> dns::RecordParser::pars
     response.rcode = message->rcode;
 
     if (response.rcode == Rcode::NOERROR) {
-        if (auto selected = Validator::select_answers(*message, data, host, type_filter); !selected) {
+        if (auto selected = validator::select_answers(*message, data, host, type_filter); !selected) {
             return std::unexpected(std::move(selected.error()));
         }
         if (type_filter) {
-            std::erase_if(message->answers, [type_filter](const auto& rr) {
-                return rr.type != static_cast<std::uint16_t>(*type_filter);
-            });
+            std::erase_if(message->answers,
+                          [type_filter](const auto& rr) { return rr.type != std::to_underlying(*type_filter); });
         }
         response.answers = std::move(message->answers);
     }
@@ -259,9 +225,9 @@ std::expected<dns::ParsedResponse, domain::DnsErrorInfo> dns::RecordParser::pars
     return response;
 }
 
-std::expected<dns::FormattedResponse, domain::DnsErrorInfo> dns::RecordParser::parse_strings(
-    const std::span<const std::uint8_t> data, const std::string_view host,
-    const std::optional<RecordType> type_filter) {
+std::expected<FormattedResponse, domain::DnsErrorInfo> parse_strings(const std::span<const std::uint8_t> data,
+                                                                     const std::string_view host,
+                                                                     const std::optional<RecordType> type_filter) {
     auto msg = parse_message(data, false);
     if (!msg) {
         return std::unexpected(std::move(msg.error()));
@@ -270,12 +236,12 @@ std::expected<dns::FormattedResponse, domain::DnsErrorInfo> dns::RecordParser::p
     response.rcode = msg->rcode;
 
     if (response.rcode == Rcode::NOERROR) [[likely]] {
-        if (auto selected = Validator::select_answers(*msg, data, host, type_filter); !selected) {
+        if (auto selected = validator::select_answers(*msg, data, host, type_filter); !selected) {
             return std::unexpected(std::move(selected.error()));
         }
         response.records.reserve(msg->answers.size());
         for (const auto& answer : msg->answers) {
-            if (type_filter.has_value() && answer.type != static_cast<std::uint16_t>(*type_filter)) {
+            if (type_filter.has_value() && answer.type != std::to_underlying(*type_filter)) {
                 continue;
             }
             auto record = format_rdata(answer, data);
@@ -289,3 +255,55 @@ std::expected<dns::FormattedResponse, domain::DnsErrorInfo> dns::RecordParser::p
 
     return response;
 }
+
+std::expected<std::vector<std::string>, domain::DnsErrorInfo> extract_formatted_answers(
+    const std::span<const std::uint8_t> response, const std::string_view host, const domain::RecordKind kind) {
+    auto parsed = parse_strings(response, host, to_record_type(kind));
+    if (!parsed) {
+        return std::unexpected(std::move(parsed.error()));
+    }
+    if (auto error = classify_rcode(parsed->rcode, host)) {
+        return std::unexpected(std::move(*error));
+    }
+    if (parsed->records.empty()) {
+        return std::unexpected(domain::DnsErrorInfo{
+            domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)});
+    }
+    return std::move(parsed->records);
+}
+
+std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> extract_address_answers(
+    const std::span<const std::uint8_t> response, const std::string_view host, const domain::RecordKind kind) {
+    const auto record_type = to_record_type(kind);
+    const auto expected_type = std::to_underlying(record_type);
+    auto parsed = parse_response(response, host, record_type);
+    if (!parsed) {
+        return std::unexpected(std::move(parsed.error()));
+    }
+    if (auto error = classify_rcode(parsed->rcode, host)) {
+        return std::unexpected(std::move(*error));
+    }
+    std::vector<domain::InetAddress> addresses;
+    addresses.reserve(parsed->answers.size());
+    const std::size_t expected_length =
+        kind == domain::RecordKind::A ? domain::Inet4Address::ADDR_LEN : domain::Inet6Address::ADDR_LEN;
+    for (const auto& record : parsed->answers) {
+        if (record.type != expected_type) {
+            continue;
+        }
+        if (record.rdata.size() != expected_length) {
+            return std::unexpected(
+                domain::DnsErrorInfo{domain::DnsError::PARSE, "DNS address RDATA length does not match its type"});
+        }
+        if (auto address = domain::InetAddress::from_bytes(record.rdata)) {
+            addresses.push_back(*address);
+        }
+    }
+    if (addresses.empty()) {
+        return std::unexpected(domain::DnsErrorInfo{
+            domain::DnsError::NODATA, fmt::format(R"(DNS lookup for "{}" returned no usable records)", host)});
+    }
+    return addresses;
+}
+
+}  // namespace dns

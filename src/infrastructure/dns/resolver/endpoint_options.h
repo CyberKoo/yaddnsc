@@ -5,8 +5,15 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_ENDPOINT_OPTIONS_H
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_ENDPOINT_OPTIONS_H
 
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "domain/config/dns_config.h"
+#include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/network/address/host_resolver.h"
+#include "infrastructure/network/transport/dial.hpp"
 #include "infrastructure/network/transport/options.h"
 
 namespace dns {
@@ -25,6 +32,21 @@ struct TransportEndpointOptions {
     /// construction (IP literals succeed, hostnames fail fast).
     net::HostResolver resolve{};
 };
+
+namespace detail {
+
+/// Apply common encrypted-endpoint defaults in one place: protocol ALPN,
+/// RFC 6066 §3 SNI resolution, and fallback empty bootstrap resolver.
+inline void normalize_transport_options(TransportEndpointOptions& options, const std::string_view endpoint_host,
+                                        const std::span<const unsigned char> alpn) {
+    options.tls.alpn_proto.assign(alpn.begin(), alpn.end());
+    options.tls = net::resolve_sni(std::move(options.tls), endpoint_host);
+    if (!options.resolve) {
+        options.resolve = make_bootstrap_resolver({}, options.policy);
+    }
+}
+
+}  // namespace detail
 
 }  // namespace dns
 

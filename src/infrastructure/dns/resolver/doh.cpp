@@ -54,7 +54,7 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
     http::PersistentClient::Lease& lease, const std::string& target, [[maybe_unused]] const std::uint64_t resolver_id,
     std::string host, const domain::RecordKind kind) {
     // RFC 8484 §4.1: Message ID SHOULD be 0 to maximize HTTP cacheability.
-    auto query_bytes = dns::build_padded_query(host, Util::type_to_record_type(kind), std::uint16_t{0});
+    auto query_bytes = dns::build_padded_query(host, to_record_type(kind), std::uint16_t{0});
     if (!query_bytes) {
         co_return std::unexpected(std::move(query_bytes.error()));
     }
@@ -83,7 +83,7 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
                                                  content_type.empty() ? "<missing>" : content_type)});
     }
     const auto octets = response->bytes();
-    if (auto valid = Validator::validate_complete_response(*query_bytes, octets, "DoH endpoint"); !valid) {
+    if (auto valid = validator::validate_complete_response(*query_bytes, octets, "DoH endpoint"); !valid) {
         co_return std::unexpected(std::move(valid.error()));
     }
     std::vector<std::uint8_t> body(octets.begin(), octets.end());
@@ -91,6 +91,9 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
     co_return body;
 }
 }  // namespace
+
+DohResolver::DohResolver(const DohEndpoint& endpoint, http::Options options, Policy policy)
+    : DohResolver(endpoint.uri, std::move(options), policy) {}
 
 DohResolver::DohResolver(const support::Uri& endpoint, http::Options options, Policy policy)
     : target_(endpoint.target()), policy_(policy) {

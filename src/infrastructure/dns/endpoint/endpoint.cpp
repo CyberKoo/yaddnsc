@@ -7,6 +7,7 @@
 
 #include "domain/config/dns_config.h"
 #include "support/fmt.hpp"
+#include "support/redact.hpp"
 
 #include "config_cmake.h"
 
@@ -30,7 +31,45 @@ void validate_authority(const std::string_view address, const support::Uri& uri,
     }
 }
 
+[[nodiscard]] std::string format_authority_host(const std::string_view host) {
+    return host.contains(':') ? fmt::format("[{}]", host) : std::string(host);
+}
+
+struct EndpointKindLabel {
+    [[nodiscard]] static std::string_view operator()(const ClassicEndpoint&) noexcept { return "classic"; }
+
+    [[nodiscard]] static std::string_view operator()(const DotEndpoint&) noexcept { return "DoT"; }
+
+    [[nodiscard]] static std::string_view operator()(const DoqEndpoint&) noexcept { return "DoQ"; }
+
+    [[nodiscard]] static std::string_view operator()(const DohEndpoint&) noexcept { return "DoH"; }
+};
+
+struct EndpointLogFormatter {
+    [[nodiscard]] static std::string operator()(const ClassicEndpoint& ep) { return ep.address.to_string(); }
+
+    [[nodiscard]] static std::string operator()(const DotEndpoint& ep) {
+        return support::redacted_uri_credentials(fmt::format("tls://{}:{}", format_authority_host(ep.host), ep.port));
+    }
+
+    [[nodiscard]] static std::string operator()(const DoqEndpoint& ep) {
+        return support::redacted_uri_credentials(fmt::format("quic://{}:{}", format_authority_host(ep.host), ep.port));
+    }
+
+    [[nodiscard]] static std::string operator()(const DohEndpoint& ep) {
+        return support::redacted_uri_credentials(ep.uri.get_origin());
+    }
+};
+
 }  // namespace
+
+std::string_view endpoint_kind_label(const ResolverEndpoint& endpoint) noexcept {
+    return std::visit(EndpointKindLabel{}, endpoint);
+}
+
+std::string format_endpoint_for_log(const ResolverEndpoint& endpoint) {
+    return std::visit(EndpointLogFormatter{}, endpoint);
+}
 
 std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoint(const domain::DnsServer& server) {
     const auto& address = server.address;
@@ -47,9 +86,11 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
         if (!errors.empty()) {
             return std::unexpected(std::move(errors));
         }
-        const auto kind = is_tls ? ResolverEndpoint::Kind::DOT : ResolverEndpoint::Kind::DOH;
-        const auto port = static_cast<std::uint16_t>(uri->get_port());
-        return ResolverEndpoint{kind, std::move(*uri), port, std::nullopt};
+        if (is_tls) {
+            return ResolverEndpoint{
+                DotEndpoint{.host = std::string(uri->get_host()), .port = static_cast<std::uint16_t>(uri->get_port())}};
+        }
+        return ResolverEndpoint{DohEndpoint{.uri = std::move(*uri)}};
     }
     if (scheme == "quic") {
 #if !YADDNSC_HAS_DOQ
@@ -65,8 +106,8 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
         if (!errors.empty()) {
             return std::unexpected(std::move(errors));
         }
-        const auto port = static_cast<std::uint16_t>(uri->get_port());
-        return ResolverEndpoint{ResolverEndpoint::Kind::DOQ, std::move(*uri), port, std::nullopt};
+        return ResolverEndpoint{
+            DoqEndpoint{.host = std::string(uri->get_host()), .port = static_cast<std::uint16_t>(uri->get_port())}};
 #endif
     }
     if (!scheme.empty()) {
@@ -77,7 +118,7 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
                                      R"(use "https", "tls" or a bare IP literal)",
 #endif
                                      address, scheme));
-    } else if (!uri->get_path().empty() || uri->has_query() || address.find('#') != std::string::npos) {
+    } else if (!uri->get_path().empty() || uri->has_query() || address.contains('#')) {
         errors.push_back(fmt::format(R"(Resolver address "{}" carries a path or query; a classic resolver )"
                                      R"(dials host:port only)",
                                      address));
@@ -89,9 +130,26 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
     } else if (server.port == 0) {
         errors.emplace_back("Classic DNS port must not be zero");
     } else {
-        return ResolverEndpoint{ResolverEndpoint::Kind::CLASSIC, std::move(*uri), server.port, literal};
+        return ResolverEndpoint{ClassicEndpoint{.address = *literal, .port = server.port}};
     }
     return std::unexpected(std::move(errors));
+}
+
+std::expected<std::vector<ResolverEndpoint>, std::string> parse_resolver_endpoints(
+    const std::span<const domain::DnsServer> servers) {
+    if (servers.empty()) {
+        return std::unexpected(std::string("ResolverSettings.servers must not be empty"));
+    }
+    std::vector<ResolverEndpoint> endpoints;
+    endpoints.reserve(servers.size());
+    for (const auto& server : servers) {
+        auto parsed = parse_resolver_endpoint(server);
+        if (!parsed) {
+            return std::unexpected(std::move(parsed.error().front()));
+        }
+        endpoints.push_back(std::move(*parsed));
+    }
+    return endpoints;
 }
 
 }  // namespace dns

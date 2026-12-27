@@ -525,7 +525,7 @@ TEST(DoqComponentTest, ResolvesOverLoopbackQuicWithVerifiedCertAndReusesConnecti
     auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
     ASSERT_TRUE(quic_ctx.has_value());
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.quic_context = *quic_ctx;
     options.resolve = loopback_resolver();
     dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -533,14 +533,14 @@ TEST(DoqComponentTest, ResolvesOverLoopbackQuicWithVerifiedCertAndReusesConnecti
     coro::Loop loop;
     const auto first = coro::run(loop, resolver.query("a.example.com", domain::RecordKind::A));
     ASSERT_TRUE(first.has_value()) << first.error().message;
-    const auto parsed1 = dns::RecordParser::parse_strings(*first, "a.example.com", dns::RecordType::A);
+    const auto parsed1 = dns::parse_strings(*first, "a.example.com", dns::RecordType::A);
     ASSERT_TRUE(parsed1.has_value());
     ASSERT_EQ(parsed1->records.size(), 1U);
     EXPECT_EQ(parsed1->records[0], "203.0.113.99");
 
     const auto second = coro::run(loop, resolver.query("b.example.com", domain::RecordKind::A));
     ASSERT_TRUE(second.has_value()) << second.error().message;
-    const auto parsed2 = dns::RecordParser::parse_strings(*second, "b.example.com", dns::RecordType::A);
+    const auto parsed2 = dns::parse_strings(*second, "b.example.com", dns::RecordType::A);
     ASSERT_TRUE(parsed2.has_value());
     ASSERT_EQ(parsed2->records.size(), 1U);
     EXPECT_EQ(parsed2->records[0], "203.0.113.99");
@@ -559,7 +559,7 @@ TEST(DoqComponentTest, FailsClosedWhenHostnameDoesNotMatchCertificate) {
     auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
     ASSERT_TRUE(quic_ctx.has_value());
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.quic_context = *quic_ctx;
     options.resolve = loopback_resolver();
     dns::DoqResolver resolver("wrong.example", server.port(), std::move(options));
@@ -587,7 +587,7 @@ TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
     ASSERT_TRUE(quic_ctx.has_value());
 
     const auto connect_budget = std::chrono::milliseconds{100};
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.policy.connect_budget = connect_budget;
     options.policy.attempt_budget = std::chrono::milliseconds{300};
     options.quic_context = *quic_ctx;
@@ -612,7 +612,7 @@ TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {
     auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
     ASSERT_TRUE(quic_ctx.has_value());
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.quic_context = *quic_ctx;
     options.resolve = loopback_resolver();
     dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -634,8 +634,8 @@ TEST(DoqComponentTest, MultiplexesConcurrentQueriesOverLoopbackQuic) {
 
     ASSERT_TRUE(first.has_value()) << first.error().message;
     ASSERT_TRUE(second.has_value()) << second.error().message;
-    const auto parsed1 = dns::RecordParser::parse_strings(*first, "mux1.example.com", dns::RecordType::A);
-    const auto parsed2 = dns::RecordParser::parse_strings(*second, "mux2.example.com", dns::RecordType::A);
+    const auto parsed1 = dns::parse_strings(*first, "mux1.example.com", dns::RecordType::A);
+    const auto parsed2 = dns::parse_strings(*second, "mux2.example.com", dns::RecordType::A);
     ASSERT_TRUE(parsed1.has_value());
     ASSERT_TRUE(parsed2.has_value());
     ASSERT_EQ(parsed1->records.size(), 1U);
@@ -671,7 +671,7 @@ TEST(DoqComponentTest, IsolatesPeerStreamResetWithoutDroppingConcurrentQueryOrCo
     auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
     ASSERT_TRUE(quic_ctx.has_value());
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.quic_context = *quic_ctx;
     options.resolve = loopback_resolver();
     dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -700,7 +700,7 @@ TEST(DoqComponentTest, IsolatesPeerStreamResetWithoutDroppingConcurrentQueryOrCo
     EXPECT_NE(reset_proto.error().message.find("DOQ_PROTOCOL_ERROR"), std::string::npos) << reset_proto.error().message;
 
     ASSERT_TRUE(kept.has_value()) << kept.error().message;
-    const auto parsed_kept = dns::RecordParser::parse_strings(*kept, "keep.example.com", dns::RecordType::A);
+    const auto parsed_kept = dns::parse_strings(*kept, "keep.example.com", dns::RecordType::A);
     ASSERT_TRUE(parsed_kept.has_value());
     ASSERT_EQ(parsed_kept->records.size(), 1U);
     EXPECT_EQ(parsed_kept->records[0], "203.0.113.66");
@@ -714,7 +714,7 @@ TEST(DoqComponentTest, IsolatesPeerStreamResetWithoutDroppingConcurrentQueryOrCo
     // Subsequent query must still reuse the exact same QUIC connection.
     const auto after = coro::run(loop, resolver.query("after.example.com", domain::RecordKind::A));
     ASSERT_TRUE(after.has_value()) << after.error().message;
-    const auto parsed_after = dns::RecordParser::parse_strings(*after, "after.example.com", dns::RecordType::A);
+    const auto parsed_after = dns::parse_strings(*after, "after.example.com", dns::RecordType::A);
     ASSERT_TRUE(parsed_after.has_value());
     ASSERT_EQ(parsed_after->records.size(), 1U);
     EXPECT_EQ(parsed_after->records[0], "203.0.113.66");
@@ -741,7 +741,7 @@ TEST(DoqComponentTest, DistinguishesPeerConnectionCloseFromStreamResetOverLoopba
         auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
         ASSERT_TRUE(quic_ctx.has_value());
 
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.quic_context = *quic_ctx;
         options.resolve = loopback_resolver();
         dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -770,7 +770,7 @@ TEST(DoqComponentTest, DistinguishesPeerConnectionCloseFromStreamResetOverLoopba
         auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
         ASSERT_TRUE(quic_ctx.has_value());
 
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.quic_context = *quic_ctx;
         options.resolve = loopback_resolver();
         dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -812,7 +812,7 @@ TEST(DoqComponentTest, OversizedAndCancelledStreamsDoNotPoisonSiblingStreams) {
     auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
     ASSERT_TRUE(quic_ctx.has_value());
 
-    dns::DoqEndpointOptions options;
+    dns::DoqOptions options;
     options.quic_context = *quic_ctx;
     options.resolve = loopback_resolver();
     dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -919,7 +919,7 @@ TEST(DoqComponentTest, ConnectionFailureAndCloseWakeSiblingParkedInIoPump) {
 
     // 1. Peer CONNECTION_CLOSE wakes both the failing stream and a silent sibling parked in pump_io().
     {
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.quic_context = *quic_ctx;
         options.resolve = loopback_resolver();
         dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
@@ -968,7 +968,7 @@ TEST(DoqComponentTest, ConnectionFailureAndCloseWakeSiblingParkedInIoPump) {
         };
 
         auto factory = std::make_shared<ObservingQuicFactory>();
-        dns::DoqEndpointOptions options;
+        dns::DoqOptions options;
         options.quic_context = *quic_ctx;
         options.resolve = loopback_resolver();
         options.factory = factory;

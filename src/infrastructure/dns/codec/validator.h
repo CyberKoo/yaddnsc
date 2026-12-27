@@ -22,7 +22,7 @@
 /// be matched before transport fallback.
 /// @return Success, INVALID_QUERY for an invalid local header/count, or PARSE
 ///         for an unusable remote response. Allocation failure may propagate.
-namespace dns::Validator {
+namespace dns::validator {
 
 /// Validate a local request header/count and return its decoded question in
 /// one pass.
@@ -61,6 +61,6 @@ namespace dns::Validator {
                                                                        std::string_view host,
                                                                        std::optional<RecordType> type_filter);
 
-}  // namespace dns::Validator
+}  // namespace dns::validator
 
 #endif  // YADDNSC_INFRASTRUCTURE_DNS_CODEC_VALIDATOR_H

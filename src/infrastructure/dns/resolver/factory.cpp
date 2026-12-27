@@ -1,18 +1,21 @@
 #include "factory.h"
 
+#include <algorithm>
+#include <cctype>
 #include <expected>
 #include <memory>
-#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include <magic_enum/magic_enum.hpp>
 #include <spdlog/spdlog.h>
 
 #include "domain/config/dns_config.h"
 #include "domain/config/runtime_config.h"
-#include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/endpoint/endpoint.h"
 #include "infrastructure/dns/resolver/classic.h"
@@ -22,122 +25,110 @@
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/logging/level_enabled.h"
-#include "support/redact.hpp"
-#include "support/uri/uri.h"
 
 #include "config_cmake.h"
 
 namespace dns {
 namespace {
 
-[[nodiscard]] std::expected<std::unique_ptr<Resolver>, std::string> make_backend(
-    const ResolverEndpoint& endpoint, const DispatcherDependencies& deps, const net::HostResolver& shared_resolve,
-    Policy policy) {
-    switch (endpoint.kind) {
-        case ResolverEndpoint::Kind::CLASSIC:
-            return std::make_unique<ClassicResolver>(*endpoint.literal, endpoint.port, policy);
-        case ResolverEndpoint::Kind::DOT: {
-            EndpointOptions options;
-            options.policy = policy;
-            options.resolve = shared_resolve;
-            options.tls_context = deps.tls_context;
-            return std::make_unique<DotResolver>(std::string(endpoint.uri.get_host()), endpoint.port,
-                                                 std::move(options));
-        }
-        case ResolverEndpoint::Kind::DOH: {
-            http::Options options;
-            options.user_agent = deps.user_agent;
-            options.resolve = shared_resolve;
-            options.tls_context = deps.tls_context;
-            return std::make_unique<DohResolver>(endpoint.uri, std::move(options), policy);
-        }
-        case ResolverEndpoint::Kind::DOQ: {
-#if YADDNSC_HAS_DOQ
-            DoqEndpointOptions options;
-            options.policy = policy;
-            options.resolve = shared_resolve;
-            options.quic_context = deps.quic_context;
-            return std::make_unique<DoqResolver>(std::string(endpoint.uri.get_host()), endpoint.port,
-                                                 std::move(options));
-#else
-            return std::unexpected("DoQ resolver is not supported by this build (requires OpenSSL >= 3.2 with QUIC)");
-#endif
-        }
-    }
-    std::unreachable();
-}
+using BackendResult = std::expected<std::unique_ptr<Resolver>, std::string>;
 
-[[nodiscard]] std::string_view endpoint_kind_label(const ResolverEndpoint::Kind kind) noexcept {
-    switch (kind) {
-        case ResolverEndpoint::Kind::CLASSIC:
-            return "classic";
-        case ResolverEndpoint::Kind::DOT:
-            return "DoT";
-        case ResolverEndpoint::Kind::DOH:
-            return "DoH";
-        case ResolverEndpoint::Kind::DOQ:
-            return "DoQ";
+struct BackendBuilder {
+    const DispatcherDependencies& deps;
+    Policy policy;
+
+    [[nodiscard]] BackendResult operator()(const ClassicEndpoint& ep) const {
+        return std::make_unique<ClassicResolver>(ep, policy);
     }
-    std::unreachable();
+
+    [[nodiscard]] BackendResult operator()(const DotEndpoint& ep) const {
+        DotOptions options;
+        options.policy = policy;
+        options.resolve = deps.resolve;
+        options.tls_context = deps.tls_context;
+        return std::make_unique<DotResolver>(ep, std::move(options));
+    }
+
+    [[nodiscard]] BackendResult operator()(const DohEndpoint& ep) const {
+        http::Options options;
+        options.user_agent = deps.user_agent;
+        options.resolve = deps.resolve;
+        options.tls_context = deps.tls_context;
+        return std::make_unique<DohResolver>(ep, std::move(options), policy);
+    }
+
+    [[nodiscard]] BackendResult operator()([[maybe_unused]] const DoqEndpoint& ep) const {
+#if YADDNSC_HAS_DOQ
+        DoqOptions options;
+        options.policy = policy;
+        options.resolve = deps.resolve;
+        options.quic_context = deps.quic_context;
+        return std::make_unique<DoqResolver>(ep, std::move(options));
+#else
+        return std::unexpected("DoQ resolver is not supported by this build (requires OpenSSL >= 3.2 with QUIC)");
+#endif
+    }
+};
+
+[[nodiscard]] std::string format_strategy_name(const domain::ResolverStrategy strategy) {
+    const std::string_view raw = magic_enum::enum_name(strategy);
+    std::string lower;
+    lower.reserve(raw.size());
+    for (const char ch : raw) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    return lower;
 }
 
 }  // namespace
 
-std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const domain::ResolverSettings& settings,
-                                                                        const DispatcherDependencies& deps,
-                                                                        Policy policy) {
-    if (settings.servers.empty()) {
+std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
+    const std::span<const ResolverEndpoint> endpoints, const domain::ResolverStrategy strategy,
+    const DispatcherDependencies& deps, const Policy policy) {
+    if (endpoints.empty()) {
         return std::unexpected("ResolverSettings.servers must not be empty");
     }
-    net::HostResolver fallback_resolve;
-    const auto resolve_for_backend = [&]() -> const net::HostResolver& {
-        if (deps.resolve) {
-            return deps.resolve;
-        }
-        if (!fallback_resolve) {
-            fallback_resolve = make_bootstrap_resolver(settings.bootstrap_servers, policy);
-        }
-        return fallback_resolve;
-    };
+
+    const BackendBuilder builder{.deps = deps, .policy = policy};
     std::vector<std::unique_ptr<Resolver>> backends;
-    backends.reserve(settings.servers.size());
-    for (const auto& server : settings.servers) {
-        auto endpoint = parse_resolver_endpoint(server);
-        if (!endpoint) {
-            return std::unexpected(std::move(endpoint.error().front()));
-        }
-        auto backend = make_backend(
-            *endpoint, deps, endpoint->kind == ResolverEndpoint::Kind::CLASSIC ? deps.resolve : resolve_for_backend(),
-            policy);
+    backends.reserve(endpoints.size());
+    for (const auto& endpoint : endpoints) {
+        auto backend = std::visit(builder, endpoint);
         if (!backend) {
             return std::unexpected(std::move(backend.error()));
         }
         backends.push_back(std::move(*backend));
-        if (logging::level_enabled(spdlog::level::debug)) {
-            const auto& uri = endpoint->uri;
-            const auto type = endpoint_kind_label(endpoint->kind);
-            SPDLOG_DEBUG("DNS resolver #{}: \"{}\" ({})", backends.size(),
-                         support::redacted_uri_credentials(
-                             uri.get_schema().empty() ? std::string(uri.get_host_literal()) : uri.get_origin()),
-                         type);
+    }
+
+    auto dispatcher = std::make_unique<Dispatcher>(std::move(backends), strategy, policy);
+    if (logging::level_enabled(spdlog::level::debug)) {
+        for (std::size_t i = 0; i < endpoints.size(); ++i) {
+            SPDLOG_DEBUG("DNS resolver #{}: \"{}\" ({})", dispatcher->backend_id(i),
+                         format_endpoint_for_log(endpoints[i]), endpoint_kind_label(endpoints[i]));
         }
     }
-    if (settings.servers.size() > 1) {
-        const auto strategy_name = [](domain::ResolverStrategy strategy) {
-            switch (strategy) {
-                case domain::ResolverStrategy::FALLBACK:
-                    return "fallback";
-                case domain::ResolverStrategy::SHUFFLE:
-                    return "shuffle";
-                case domain::ResolverStrategy::CONCURRENT:
-                    return "concurrent";
-            }
-            std::unreachable();
-        };
-        SPDLOG_INFO("Configured {} custom resolver(s) in {} mode", settings.servers.size(),
-                    strategy_name(settings.strategy));
+    if (endpoints.size() > 1) {
+        SPDLOG_INFO("Configured {} custom resolver(s) in {} mode", endpoints.size(), format_strategy_name(strategy));
     }
-    return std::make_unique<Dispatcher>(std::move(backends), settings.strategy, policy);
+    return dispatcher;
+}
+
+std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(const domain::ResolverSettings& settings,
+                                                                        const DispatcherDependencies& deps,
+                                                                        Policy policy) {
+    auto endpoints = parse_resolver_endpoints(settings.servers);
+    if (!endpoints) {
+        return std::unexpected(std::move(endpoints.error()));
+    }
+    if (deps.resolve) {
+        return make_dispatcher(*endpoints, settings.strategy, deps, policy);
+    }
+    DispatcherDependencies effective_deps = deps;
+    if (std::ranges::any_of(*endpoints,
+                            [](const ResolverEndpoint& ep) { return !std::holds_alternative<ClassicEndpoint>(ep); })) {
+        effective_deps.resolve = make_bootstrap_resolver(settings.bootstrap_servers, policy);
+    }
+    return make_dispatcher(*endpoints, settings.strategy, effective_deps, policy);
 }
 
 std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(

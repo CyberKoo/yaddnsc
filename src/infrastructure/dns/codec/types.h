@@ -121,7 +121,7 @@ struct ParsedMessage {
     Rcode rcode{Rcode::NOERROR};
 };
 
-/// Structured result from RecordParser::parse_response, preserving RCODE
+/// Structured result from parse_response(), preserving RCODE
 /// and the original ResourceRecord answers.
 ///
 /// Dispatcher uses rcode for semantic decisions; callers that need the
@@ -131,7 +131,7 @@ struct ParsedResponse {
     std::vector<ResourceRecord> answers;
 };
 
-/// Convenience result from RecordParser::parse_strings, with
+/// Convenience result from parse_strings(), with
 /// pre-formatted string values (IPs, hostnames, text, etc.).
 struct FormattedResponse {
     Rcode rcode{Rcode::NOERROR};

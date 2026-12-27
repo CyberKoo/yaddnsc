@@ -18,7 +18,7 @@
 #include "support/bytes.hpp"
 #include "support/fmt.hpp"
 
-namespace dns::Validator {
+namespace dns::validator {
 namespace {
 
 /// The in-answer CNAME chain (RFC 1034 §3.6.2) walked from the queried owner
@@ -32,8 +32,8 @@ public:
         for (;;) {
             std::optional<std::string> target;
             for (const auto& rr : message.answers) {
-                if (rr.qclass != static_cast<std::uint16_t>(RecordClass::IN) ||
-                    rr.type != static_cast<std::uint16_t>(RecordType::CNAME) || !name_matches(rr.name, chain_.back())) {
+                if (rr.qclass != std::to_underlying(RecordClass::IN) ||
+                    rr.type != std::to_underlying(RecordType::CNAME) || !name_matches(rr.name, chain_.back())) {
                     continue;
                 }
                 size_t end = rr.rdata_offset;
@@ -76,29 +76,19 @@ std::expected<Question, domain::DnsErrorInfo> parse_request(const std::span<cons
         return std::unexpected(domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY,
                                                     "DNS request has an invalid header or question count"});
     }
-    auto question = decode_first_question(request);
-    if (!question) {
-        return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, std::move(question.error().message)});
-    }
-    return question;
+    return decode_first_question(request).transform_error([](domain::DnsErrorInfo err) {
+        return domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, std::move(err.message)};
+    });
 }
 
 std::expected<void, domain::DnsErrorInfo> validate_query(const std::span<const std::uint8_t> request) {
-    auto asked = parse_request(request);
-    if (!asked) {
-        return std::unexpected(std::move(asked.error()));
-    }
-    return {};
+    return parse_request(request).transform([](const Question&) {});
 }
 
 std::expected<bool, domain::DnsErrorInfo> match_response(const std::span<const std::uint8_t> request,
                                                          const std::span<const std::uint8_t> response) {
-    auto asked = parse_request(request);
-    if (!asked) {
-        return std::unexpected(std::move(asked.error()));
-    }
-    return match_response(request, *asked, response);
+    return parse_request(request).and_then(
+        [request, response](const Question& asked) { return match_response(request, asked, response); });
 }
 
 std::expected<bool, domain::DnsErrorInfo> match_response(const std::span<const std::uint8_t> request,
@@ -135,29 +125,28 @@ std::expected<bool, domain::DnsErrorInfo> match_response(const std::span<const s
 
 std::expected<void, domain::DnsErrorInfo> validate_response(const std::span<const std::uint8_t> request,
                                                             const std::span<const std::uint8_t> response) {
-    auto matched = match_response(request, response);
-    if (!matched) {
-        return std::unexpected(std::move(matched.error()));
-    }
-    if (!*matched) {
-        return std::unexpected(
-            domain::DnsErrorInfo{domain::DnsError::PARSE,
-                                 "DNS response transaction ID, opcode or question section does not match the query"});
-    }
-    return {};
+    return match_response(request, response)
+        .and_then([](const bool matched) -> std::expected<void, domain::DnsErrorInfo> {
+            if (!matched) {
+                return std::unexpected(domain::DnsErrorInfo{
+                    domain::DnsError::PARSE,
+                    "DNS response transaction ID, opcode or question section does not match the query"});
+            }
+            return {};
+        });
 }
 
 std::expected<void, domain::DnsErrorInfo> validate_complete_response(const std::span<const std::uint8_t> query,
                                                                      const std::span<const std::uint8_t> response,
                                                                      const std::string_view transport) {
-    if (auto valid = validate_response(query, response); !valid) {
-        return std::unexpected(std::move(valid.error()));
-    }
-    if (dns::detail::is_truncated(response)) {
-        return std::unexpected(domain::DnsErrorInfo{domain::DnsError::PARSE,
-                                                    fmt::format("{} returned a truncated (TC) answer", transport)});
-    }
-    return {};
+    return validate_response(query, response)
+        .and_then([response, transport]() -> std::expected<void, domain::DnsErrorInfo> {
+            if (dns::detail::is_truncated(response)) {
+                return std::unexpected(domain::DnsErrorInfo{
+                    domain::DnsError::PARSE, fmt::format("{} returned a truncated (TC) answer", transport)});
+            }
+            return {};
+        });
 }
 
 std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
@@ -173,13 +162,12 @@ std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
     }
     const auto& chain = cname.chain();
     if (type_filter && std::ranges::none_of(message.answers, [&chain, type_filter](const auto& rr) {
-            return rr.qclass == static_cast<std::uint16_t>(RecordClass::IN) &&
-                   rr.type == static_cast<std::uint16_t>(*type_filter) && name_matches(rr.name, chain.back());
+            return rr.qclass == std::to_underlying(RecordClass::IN) && rr.type == std::to_underlying(*type_filter) &&
+                   name_matches(rr.name, chain.back());
         })) {
         const auto has_authority = [&message](RecordType type) {
             return std::ranges::any_of(message.authorities, [type](const auto& rr) {
-                return rr.qclass == static_cast<std::uint16_t>(RecordClass::IN) &&
-                       rr.type == static_cast<std::uint16_t>(type);
+                return rr.qclass == std::to_underlying(RecordClass::IN) && rr.type == std::to_underlying(type);
             });
         };
         if ((chain.size() > 1 || has_authority(RecordType::NS)) && !has_authority(RecordType::SOA)) {
@@ -188,10 +176,10 @@ std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
         }
     }
     std::erase_if(message.answers, [&chain](const auto& rr) {
-        if (rr.qclass != static_cast<std::uint16_t>(RecordClass::IN)) {
+        if (rr.qclass != std::to_underlying(RecordClass::IN)) {
             return true;
         }
-        if (rr.type == static_cast<std::uint16_t>(RecordType::CNAME)) {
+        if (rr.type == std::to_underlying(RecordType::CNAME)) {
             return !std::ranges::any_of(chain, [&rr](const auto& name) { return name_matches(rr.name, name); });
         }
         return !name_matches(rr.name, chain.back());
@@ -199,4 +187,4 @@ std::expected<void, domain::DnsErrorInfo> select_answers(ParsedMessage& message,
     return {};
 }
 
-}  // namespace dns::Validator
+}  // namespace dns::validator

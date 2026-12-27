@@ -15,7 +15,8 @@
 
 static void BM_QueryBuilderSingle(benchmark::State& state) {
     for (auto _ : state) {
-        auto packet = dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).build();
+        auto packet =
+            dns::QueryBuilder::with_random_id().value().add_question("example.com", dns::RecordType::A).build();
         benchmark::DoNotOptimize(packet);
     }
 }
@@ -28,7 +29,8 @@ BENCHMARK(BM_QueryBuilderSingle);
 
 static void BM_QueryBuilderMultiQuestion(benchmark::State& state) {
     for (auto _ : state) {
-        auto packet = dns::QueryBuilder{}
+        auto packet = dns::QueryBuilder::with_random_id()
+                          .value()
                           .add_question("example.com", dns::RecordType::A)
                           .add_question("example.com", dns::RecordType::AAAA)
                           .build();
@@ -44,8 +46,11 @@ BENCHMARK(BM_QueryBuilderMultiQuestion);
 
 static void BM_QueryBuilderWithEdns(benchmark::State& state) {
     for (auto _ : state) {
-        auto packet =
-            dns::QueryBuilder{}.add_question("example.com", dns::RecordType::A).add_edns(1232, 0, true).build();
+        auto packet = dns::QueryBuilder::with_random_id()
+                          .value()
+                          .add_question("example.com", dns::RecordType::A)
+                          .add_edns(1232, 0, true)
+                          .build();
         benchmark::DoNotOptimize(packet);
     }
 }
@@ -61,7 +66,7 @@ static void BM_QueryBuilderLongName(benchmark::State& state) {
         "a-very-long-subdomain-name.that-exceeds-the-typical-length."
         "example-with-many-labels.example.com";
     for (auto _ : state) {
-        auto packet = dns::QueryBuilder{}.add_question(long_name, dns::RecordType::TXT).build();
+        auto packet = dns::QueryBuilder::with_random_id().value().add_question(long_name, dns::RecordType::TXT).build();
         benchmark::DoNotOptimize(packet);
     }
 }
@@ -74,7 +79,8 @@ BENCHMARK(BM_QueryBuilderLongName);
 
 static void BM_QueryBuilderFullConfig(benchmark::State& state) {
     for (auto _ : state) {
-        auto packet = dns::QueryBuilder{}
+        auto packet = dns::QueryBuilder::with_random_id()
+                          .value()
                           .id(0x1234)
                           .rd(true)
                           .add_question("www.example.com", dns::RecordType::A)

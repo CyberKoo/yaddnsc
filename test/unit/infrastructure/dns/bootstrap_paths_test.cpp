@@ -40,10 +40,10 @@
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/bootstrap/exchange.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/endpoint/policy.h"
+#include "infrastructure/dns/transport/exchange.h"
 
 namespace {
 
@@ -225,7 +225,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query
     domain::InetAddress server, std::uint16_t port, std::span<const std::uint8_t> query, Policy policy) {
     (void) port;
     (void) policy;
-    const auto asked = static_cast<std::uint16_t>(RecordParser::parse_question(query).value().qtype);
+    const auto asked = static_cast<std::uint16_t>(dns::parse_question(query).value().qtype);
     calls().push_back(ExchangeCall{server.to_string(), asked});
 
     const auto& installed = script();

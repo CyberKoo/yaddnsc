@@ -20,7 +20,6 @@
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
 
-using dns::RecordParser;
 using dns::RecordType;
 
 namespace {
@@ -56,13 +55,13 @@ void append_name(std::vector<std::uint8_t>& buf, std::initializer_list<const cha
 }
 
 void expect_parse_strings_error(const std::vector<std::uint8_t>& buf) {
-    const auto parsed = RecordParser::parse_strings(buf);
+    const auto parsed = dns::parse_strings(buf);
     ASSERT_FALSE(parsed.has_value());
     EXPECT_EQ(parsed.error().code, domain::DnsError::PARSE);
 }
 
 void expect_parse_message_error(const std::vector<std::uint8_t>& buf) {
-    const auto parsed = RecordParser::create(buf);
+    const auto parsed = dns::parse_message(buf);
     ASSERT_FALSE(parsed.has_value());
     EXPECT_EQ(parsed.error().code, domain::DnsError::PARSE);
 }
@@ -145,13 +144,13 @@ TEST(RecordParser, ParseStrings_MxNameExtendsPastRdata_ReturnsParseError) {
     // the name position advances the cursor to rdata_offset+4.
     const std::vector<std::uint8_t> rdata{0x00, 0x0A, 0xC0, 0x0C};
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::MX), rdata, 3);
-    const auto failed = RecordParser::parse_strings(buf);
+    const auto failed = dns::parse_strings(buf);
     ASSERT_FALSE(failed.has_value());
     EXPECT_EQ(failed.error().code, domain::DnsError::PARSE);
     EXPECT_EQ(failed.error().message, "Invalid MX record: name extends past RDATA");
 
     const auto valid = make_response(static_cast<std::uint16_t>(RecordType::MX), rdata, 4);
-    const auto parsed = RecordParser::parse_strings(valid);
+    const auto parsed = dns::parse_strings(valid);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_EQ(parsed->records.size(), 1u);
     EXPECT_EQ(parsed->records.front(), "10 example.com");
@@ -164,13 +163,13 @@ TEST(RecordParser, ParseStrings_SoaNamesExtendPastRdata_ReturnsParseError) {
     append_name(rdata, {"b"});
     rdata.resize(45, 0);  // Five 32-bit fields follow the two names.
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 22);
-    const auto failed = RecordParser::parse_strings(buf);
+    const auto failed = dns::parse_strings(buf);
     ASSERT_FALSE(failed.has_value());
     EXPECT_EQ(failed.error().code, domain::DnsError::PARSE);
     EXPECT_EQ(failed.error().message, "Invalid SOA record: names extend past RDATA");
 
     const auto valid = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 45);
-    const auto parsed = RecordParser::parse_strings(valid);
+    const auto parsed = dns::parse_strings(valid);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_EQ(parsed->records.size(), 1u);
     EXPECT_EQ(parsed->records.front(), "abcdefghijklmnopqrst b 0 0 0 0 0");
@@ -261,7 +260,7 @@ TEST(RecordParser, ParseMessage_TruncatedRrBody_ReturnsParseError) {
 TEST(RecordParser, ParseStrings_ValidMx_IsFormatted) {
     // preference 10 + a root-terminated name
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::MX), {0x00, 0x0A, 0x00}, 3);
-    const auto parsed = RecordParser::parse_strings(buf);
+    const auto parsed = dns::parse_strings(buf);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_EQ(parsed->records.size(), 1u);
     EXPECT_EQ(parsed->records.front(), "10 ");
@@ -271,7 +270,7 @@ TEST(RecordParser, ParseStrings_ValidSrv_IsFormatted) {
     // priority 1, weight 2, port 3, target "t."
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SRV),
                                    {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x01, 't', 0x00}, 9);
-    const auto parsed = RecordParser::parse_strings(buf);
+    const auto parsed = dns::parse_strings(buf);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_EQ(parsed->records.size(), 1u);
     EXPECT_EQ(parsed->records.front(), "1 2 3 t");
@@ -289,7 +288,7 @@ TEST(RecordParser, ParseStrings_ValidSoa_IsFormatted) {
     std::vector<std::uint8_t> rdata{1, 'a', 0, 1, 'b', 0};
     rdata.resize(26, 0);
     const auto buf = make_response(static_cast<std::uint16_t>(RecordType::SOA), rdata, 26);
-    const auto parsed = RecordParser::parse_strings(buf);
+    const auto parsed = dns::parse_strings(buf);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_EQ(parsed->records.size(), 1u);
     EXPECT_EQ(parsed->records.front(), "a b 0 0 0 0 0");
