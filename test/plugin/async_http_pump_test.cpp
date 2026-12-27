@@ -1,6 +1,6 @@
-// Direct regression tests for the async HTTP actor's stopping boundary. The
-// ready queue detaches each batch, so spawning apply before finish makes the
-// command queue versus finish-latch ordering deterministic without test hooks.
+// Direct regression tests for the async HTTP pump's stopping boundary on a
+// manual clock, covering zero-allocation finish, in-flight cancellation drain,
+// global cancellation, and stopping/finished admission rules.
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -151,8 +151,6 @@ private:
 };
 
 TEST(AsyncHttpPump, FinishWithoutCommandsDoesNotAllocate) {
-    // This measures the stopping commit itself, not deque capacity: the removed
-    // FINISH push could reuse an already-existing block on some implementations.
     coro::ManualClock clock;
     coro::Loop loop{clock};
     std::exception_ptr finish_error;
@@ -161,11 +159,8 @@ TEST(AsyncHttpPump, FinishWithoutCommandsDoesNotAllocate) {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
                 plugin::AsyncHttpPump pump{http::Options{}, 30s};
-                group.spawn_discard(pump.run());
-                // A single checkpoint can resume this task before the actor's
-                // nursery body has initialized. An empty apply round-trip proves
-                // that the actor has entered command processing and parked again.
-                const auto applied = co_await pump.apply({}, false);
+                const auto binding = pump.bind(group);
+                const auto applied = pump.apply({}, false);
                 EXPECT_TRUE(applied.idle);
                 EXPECT_TRUE(applied.discarded.empty());
                 auto finish = pump.finish();
@@ -203,8 +198,8 @@ TEST(AsyncHttpPump, FinishCancelsAndJoinsInFlightHttp) {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
                 plugin::AsyncHttpPump pump{std::move(options), 30s};
-                group.spawn_discard(pump.run());
-                const auto applied = co_await pump.apply(start_commands(1), false);
+                const auto binding = pump.bind(group);
+                const auto applied = pump.apply(start_commands(1), false);
                 EXPECT_FALSE(applied.idle);
                 co_await observation->reading.wait();
                 co_await pump.finish();
@@ -235,37 +230,27 @@ TEST(AsyncHttpPump, FinishCancelsAndJoinsInFlightHttp) {
     EXPECT_EQ(clock.now(), started_at);
 }
 
-TEST(AsyncHttpPump, QueuedApplyBeforeFinishIsAcknowledgedWithoutStartingHttp) {
+TEST(AsyncHttpPump, FinishRejectsLateApplyWithoutStartingHttp) {
     auto observation = std::make_shared<StreamObservation>();
     auto factory = std::make_shared<HoldingFactory>(observation);
     http::Options options;
     options.factory = factory;
     coro::ManualClock clock;
     coro::Loop loop{clock};
-    plugin::AsyncHttpPump::ApplyResult applied;
     bool has_completion = true;
     bool late_apply_rejected = false;
     auto root = [&]() -> coro::Task<void> {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
                 plugin::AsyncHttpPump pump{std::move(options), 30s};
-                group.spawn_discard(pump.run());
-                co_await coro::checkpoint();
-                auto commands = start_commands(1);
-                auto apply = [&]() -> coro::Task<void> { applied = co_await pump.apply(std::move(commands), false); };
-                auto finish = [&]() -> coro::Task<void> { co_await pump.finish(); };
-                auto apply_handle = group.spawn(apply());
-                auto finish_handle = group.spawn(finish());
-                co_await apply_handle;
-                co_await finish_handle;
-                EXPECT_TRUE(applied.idle);
-                EXPECT_EQ(applied.discarded, std::vector<std::uint64_t>{1});
+                const auto binding = pump.bind(group);
+                co_await pump.finish();
                 EXPECT_EQ(factory->tcp_calls, 0);
                 EXPECT_EQ(factory->tls_calls, 0);
                 has_completion = (co_await pump.next_completion()).has_value();
                 EXPECT_FALSE(has_completion);
                 try {
-                    co_await pump.apply(start_commands(2), false);
+                    [[maybe_unused]] const auto rejected = pump.apply(start_commands(2), false);
                 } catch (const std::logic_error&) {
                     late_apply_rejected = true;
                 } catch (...) {
@@ -282,7 +267,7 @@ TEST(AsyncHttpPump, QueuedApplyBeforeFinishIsAcknowledgedWithoutStartingHttp) {
     EXPECT_EQ(clock.now(), coro::TimePoint{});
 }
 
-TEST(AsyncHttpPump, GlobalCancelBeforeQueuedApplyDoesNotStartHttp) {
+TEST(AsyncHttpPump, GlobalCancelBeforeApplyDoesNotStartHttp) {
     auto observation = std::make_shared<StreamObservation>();
     auto factory = std::make_shared<HoldingFactory>(observation);
     http::Options options;
@@ -295,18 +280,9 @@ TEST(AsyncHttpPump, GlobalCancelBeforeQueuedApplyDoesNotStartHttp) {
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
                 plugin::AsyncHttpPump pump{std::move(options), 30s};
-                group.spawn_discard(pump.run());
-                co_await coro::checkpoint();
-                auto commands = start_commands(1);
-                auto apply = [&]() -> coro::Task<void> { applied = co_await pump.apply(std::move(commands), false); };
-                auto cancel = [&]() -> coro::Task<void> {
-                    pump.cancel();
-                    co_return;
-                };
-                auto apply_handle = group.spawn(apply());
-                auto cancel_handle = group.spawn(cancel());
-                co_await apply_handle;
-                co_await cancel_handle;
+                const auto binding = pump.bind(group);
+                pump.cancel();
+                applied = pump.apply(start_commands(1), false);
                 EXPECT_TRUE(applied.idle);
                 EXPECT_EQ(applied.discarded, std::vector<std::uint64_t>{1});
                 EXPECT_EQ(factory->tcp_calls, 0);
@@ -337,11 +313,11 @@ TEST(AsyncHttpPump, TerminalApplyKeepsStoppingBatchAdmissionWithoutStartingHttp)
         co_await coro::with_nursery(
             [&](coro::Nursery& group) -> coro::Task<void> {
                 plugin::AsyncHttpPump pump{std::move(options), 30s};
-                group.spawn_discard(pump.run());
-                terminal_applied = co_await pump.apply(start_commands(1), true);
+                const auto binding = pump.bind(group);
+                terminal_applied = pump.apply(start_commands(1), true);
                 EXPECT_TRUE(terminal_applied.idle);
                 EXPECT_EQ(terminal_applied.discarded, std::vector<std::uint64_t>{1});
-                stopping_applied = co_await pump.apply(start_commands(2), false);
+                stopping_applied = pump.apply(start_commands(2), false);
                 EXPECT_TRUE(stopping_applied.idle);
                 EXPECT_EQ(stopping_applied.discarded, std::vector<std::uint64_t>{2});
                 EXPECT_EQ(factory->tcp_calls, 0);

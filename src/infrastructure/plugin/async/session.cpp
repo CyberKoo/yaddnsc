@@ -79,13 +79,13 @@ bool AsyncDriverSession::finish_step(const detail::AsyncStepOutcome& outcome, co
     return false;
 }
 
-coro::Task<bool> AsyncDriverSession::apply_commands(const bool terminal) {
+bool AsyncDriverSession::apply_commands(const bool terminal) {
     auto commands = std::exchange(commands_, {});
-    auto applied = co_await pump_->apply(std::move(commands), terminal);
+    auto applied = pump_->apply(std::move(commands), terminal);
     for (const std::uint64_t op_id : applied.discarded) {
         services_.mark_delivered(op_id);
     }
-    co_return applied.idle;
+    return applied.idle;
 }
 
 detail::AsyncStepOutcome AsyncDriverSession::create_step() {
@@ -133,7 +133,7 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::deliver_cancel(const std::s
     auto cancel_event = make_cancel_event();
     const auto cancelled = co_await detail::run_async_step(
         [this, cancel_event = std::move(cancel_event)] { return resume_step(*cancel_event); });
-    co_await apply_commands(true);
+    [[maybe_unused]] const bool idle = apply_commands(true);
     if (cancelled.status == YADDNSC_STATUS_PENDING) {
         result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async cancel"));
     } else {
@@ -141,6 +141,30 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::deliver_cancel(const std::s
             finish_step(cancelled, "async cancel", result, plugin_cancelled, fqdn);
     }
     co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
+}
+
+coro::Task<DriverSessionOutcome> AsyncDriverSession::cancel_update(const std::string_view fqdn) {
+    [[maybe_unused]] const bool idle = apply_commands(true);
+    co_return co_await deliver_cancel(fqdn);
+}
+
+coro::Task<std::optional<DriverSessionOutcome>> AsyncDriverSession::settle_pending_step(
+    const detail::AsyncStepOutcome& step, const std::string_view entry, const std::string_view fqdn) {
+    if (step.status != YADDNSC_STATUS_PENDING) {
+        DriverSessionResult result;
+        bool plugin_cancelled = false;
+        [[maybe_unused]] const bool idle = apply_commands(true);
+        [[maybe_unused]] const bool finished = finish_step(step, entry, result, plugin_cancelled, fqdn);
+        co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
+    }
+    if (is_cancelled()) {
+        co_return co_await cancel_update(fqdn);
+    }
+    if (apply_commands(false)) {
+        co_return DriverSessionOutcome{
+            std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, entry)), false};
+    }
+    co_return std::nullopt;
 }
 
 coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
@@ -154,30 +178,18 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
     }
 
     const auto begin = co_await detail::run_async_step([this] { return begin_step(); });
-    if (begin.status != YADDNSC_STATUS_PENDING) {
-        co_await apply_commands(true);
-        [[maybe_unused]] const bool begin_finished = finish_step(begin, "async begin", result, plugin_cancelled, fqdn);
-        co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
-    }
-    if (is_cancelled()) {
-        co_await apply_commands(true);
-        co_return co_await deliver_cancel(fqdn);
-    }
-    if (co_await apply_commands(false)) {
-        result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async begin"));
-        co_return DriverSessionOutcome{std::move(result), false};
+    if (auto settled = co_await settle_pending_step(begin, "async begin", fqdn)) {
+        co_return std::move(*settled);
     }
 
     for (;;) {
         if (is_cancelled()) {
-            co_await apply_commands(true);
-            co_return co_await deliver_cancel(fqdn);
+            co_return co_await cancel_update(fqdn);
         }
 
         auto completion = co_await pump_->next_completion();
         if (is_cancelled()) {
-            co_await apply_commands(true);
-            co_return co_await deliver_cancel(fqdn);
+            co_return co_await cancel_update(fqdn);
         }
         if (!completion.has_value()) {
             throw std::logic_error("async HTTP pump stopped without a completion");
@@ -192,19 +204,8 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::execute_update() {
         }
         const auto resumed =
             co_await detail::run_async_step([this, event = std::move(event)] { return resume_step(*event); });
-        if (resumed.status != YADDNSC_STATUS_PENDING) {
-            co_await apply_commands(true);
-            [[maybe_unused]] const bool resume_finished =
-                finish_step(resumed, "async resume", result, plugin_cancelled, fqdn);
-            co_return DriverSessionOutcome{std::move(result), plugin_cancelled};
-        }
-        if (is_cancelled()) {
-            co_await apply_commands(true);
-            co_return co_await deliver_cancel(fqdn);
-        }
-        if (co_await apply_commands(false)) {
-            result = std::unexpected(detail::invalid_plugin_result(package_->descriptor().name, "async resume"));
-            co_return DriverSessionOutcome{std::move(result), false};
+        if (auto settled = co_await settle_pending_step(resumed, "async resume", fqdn)) {
+            co_return std::move(*settled);
         }
     }
 }
@@ -214,21 +215,17 @@ coro::Task<DriverSessionOutcome> AsyncDriverSession::run_update() {
     std::exception_ptr defect;
     co_await coro::with_nursery(
         [this, &outcome, &defect](coro::Nursery& group) -> coro::Task<void> {
-            bool pump_started = false;
+            const auto binding = pump_->bind(group);
             try {
-                group.spawn_discard(pump_->run());
-                pump_started = true;
                 outcome = co_await execute_update();
             } catch (...) {
                 defect = std::current_exception();
             }
-            if (pump_started) {
-                try {
-                    co_await pump_->finish();
-                } catch (...) {
-                    if (!defect) {
-                        defect = std::current_exception();
-                    }
+            try {
+                co_await pump_->finish();
+            } catch (...) {
+                if (!defect) {
+                    defect = std::current_exception();
                 }
             }
         },

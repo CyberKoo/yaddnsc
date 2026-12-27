@@ -44,7 +44,10 @@ private:
     [[nodiscard]] coro::Task<DriverSessionOutcome> run_validation();
     [[nodiscard]] coro::Task<DriverSessionOutcome> execute_update();
     [[nodiscard]] coro::Task<DriverSessionOutcome> deliver_cancel(std::string_view fqdn);
-    [[nodiscard]] coro::Task<bool> apply_commands(bool terminal);
+    [[nodiscard]] coro::Task<DriverSessionOutcome> cancel_update(std::string_view fqdn);
+    [[nodiscard]] coro::Task<std::optional<DriverSessionOutcome>> settle_pending_step(
+        const detail::AsyncStepOutcome& step, std::string_view entry, std::string_view fqdn);
+    [[nodiscard]] bool apply_commands(bool terminal);
 
     [[nodiscard]] detail::AsyncStepOutcome create_step();
     [[nodiscard]] detail::AsyncStepOutcome begin_step();

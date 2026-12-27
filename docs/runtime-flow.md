@@ -49,7 +49,7 @@ Created -> Running -> Completing or Cancelling -> Draining
 
 The cycle runner alone advances these phases. A protocol session produces an ordinary result, reports plugin-originated cancellation, or lets a host defect escape; it does not write the runner's result or subscriber state. Caller cancellation abandons the wait, not the actual cleanup: the session's worker and HTTP resources are drained before the result becomes visible. The first host defect is preserved, and an unconsumed defect is rethrown to the root error boundary after the caller has left.
 
-Synchronous sessions join their worker and bridge nursery inside the session. Asynchronous sessions keep protocol ownership in one coroutine and HTTP ownership in an actor. Commands go from the protocol to the actor; immutable completion events come back. This preserves cancellation during a joined ABI step without allowing step and HTTP coroutines to mutate one shared resource bag.
+Synchronous sessions join their worker and bridge nursery inside the session. Asynchronous sessions keep protocol ownership in one coroutine and HTTP ownership in a loop-thread pump bound to the session's nursery. Commands are applied synchronously to the pump; immutable completion events come back asynchronously. This preserves cancellation during a joined ABI step without allowing step and HTTP coroutines to mutate one shared resource bag.
 
 ## Resource ownership and teardown order
 
