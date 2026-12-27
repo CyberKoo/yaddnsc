@@ -5,8 +5,6 @@
 
 #include "domain/update/update_schedule.h"
 
-#include <chrono>
-
 #include <gtest/gtest.h>
 
 namespace {

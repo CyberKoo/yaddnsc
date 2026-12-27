@@ -16,7 +16,6 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <coroutine>
 #include <cstdint>
 #include <cstring>
 #include <expected>
@@ -47,7 +46,6 @@
 
 #include "coro/coro.h"
 #include "coro/detail/execution_record.hpp"
-#include "coro/detail/nursery_join.hpp"
 #include "domain/dns/record_kind.h"
 #include "domain/error/error.h"
 #include "domain/network/inet_address.h"

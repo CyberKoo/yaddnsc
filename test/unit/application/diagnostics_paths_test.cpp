@@ -11,13 +11,10 @@
 //
 
 #include <algorithm>
-#include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <expected>
 #include <initializer_list>
 #include <new>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -37,7 +34,6 @@
 #include "domain/driver/capabilities.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/error/error.h"
-#include "domain/network/inet_address.h"
 
 namespace {
 

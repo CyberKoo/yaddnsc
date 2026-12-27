@@ -13,7 +13,6 @@
 #include <benchmark/benchmark.h>
 
 #include "coro/coro.h"
-#include "domain/network/inet_address.h"
 #include "infrastructure/ip_source/system/iface_util.h"
 
 namespace {

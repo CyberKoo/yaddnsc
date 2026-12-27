@@ -1,6 +1,5 @@
 #include "client.h"
 
-#include <coroutine>
 #include <utility>
 
 #include "infrastructure/http/detail/redirect_exchange.h"

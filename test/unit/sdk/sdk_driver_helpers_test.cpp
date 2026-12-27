@@ -18,7 +18,6 @@
 #include <initializer_list>
 #include <limits>
 #include <optional>
-#include <ratio>
 #include <string>
 #include <string_view>
 #include <utility>

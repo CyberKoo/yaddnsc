@@ -7,7 +7,6 @@
 #include <fstream>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include <spdlog/spdlog.h>

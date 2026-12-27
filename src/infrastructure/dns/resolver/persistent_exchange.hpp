@@ -6,7 +6,6 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_PERSISTENT_EXCHANGE_HPP
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_PERSISTENT_EXCHANGE_HPP
 
-#include <coroutine>
 #include <cstdint>
 #include <expected>
 #include <utility>

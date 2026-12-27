@@ -2,7 +2,6 @@
 // entry check but before request publication, without production test hooks.
 #include <atomic>
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <expected>
 #include <functional>
@@ -10,19 +9,15 @@
 #include <new>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
-#include <vector>
 
 #include <gtest/gtest.h>
 #include <yaddnsc/sdk/driver_abi.h>
 
 #include "application/ports/log.h"
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/host.h"
 #include "domain/dns/record_kind.h"
-#include "domain/error/error.h"
 #include "domain/network/inet_address.h"
 #include "domain/update/driver_update_command.h"
 #include "infrastructure/http/types.h"

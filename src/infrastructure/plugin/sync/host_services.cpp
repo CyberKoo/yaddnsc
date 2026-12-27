@@ -12,7 +12,6 @@
 #include <exception>
 #include <expected>
 #include <map>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,7 +22,6 @@
 #include "coro/cancelled.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/logging/external_logger.h"
-#include "infrastructure/plugin/detail/abi_string.h"
 #include "infrastructure/plugin/detail/entry_error.hpp"
 #include "infrastructure/plugin/detail/host_services.h"
 #include "infrastructure/plugin/sync/bridge.h"

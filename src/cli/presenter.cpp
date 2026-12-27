@@ -1,6 +1,5 @@
 #include "presenter.h"
 
-#include <array>
 #include <cstdlib>
 #include <expected>
 #include <iostream>

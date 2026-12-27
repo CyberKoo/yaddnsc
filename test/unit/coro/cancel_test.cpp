@@ -8,14 +8,10 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <compare>
-#include <coroutine>
 #include <exception>
 #include <initializer_list>
-#include <ratio>
 #include <source_location>
 #include <stdexcept>
-#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>

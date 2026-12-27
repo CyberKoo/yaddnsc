@@ -7,9 +7,7 @@
 #include <cerrno>
 #include <cstring>
 #include <expected>
-#include <mutex>
 #include <optional>
-#include <string>
 #include <system_error>
 
 #include <fcntl.h>
@@ -19,6 +17,10 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/uio.h>
+
+#ifndef SO_BINDTODEVICE
+#include <mutex>
+#endif
 
 #include "coro/cancel_scope.h"
 #include "coro/checkpoint.hpp"

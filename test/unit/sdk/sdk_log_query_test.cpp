@@ -18,12 +18,10 @@
 #include <cstdint>
 #include <expected>
 #include <initializer_list>
-#include <optional>
 #include <source_location>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <gtest/gtest.h>
 #include <yaddnsc/sdk/async_driver.hpp>

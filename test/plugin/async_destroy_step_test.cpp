@@ -7,7 +7,6 @@
 /// policy. The policy is a plain function over a real ScopeOutcome, so these
 /// tests drive it directly: no plugin, and no production test hook.
 
-#include <string>
 #include <string_view>
 
 #include <gtest/gtest.h>

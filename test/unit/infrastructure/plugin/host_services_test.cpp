@@ -22,7 +22,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <exception>
 #include <initializer_list>
@@ -45,7 +44,6 @@
 #include "coro/run.hpp"
 #include "coro/scope.hpp"
 #include "coro/task.hpp"
-#include "coro/with_nursery.hpp"
 #include "infrastructure/http/types.h"
 #include "infrastructure/logging/external_logger.h"
 #include "infrastructure/plugin/sync/bridge.h"

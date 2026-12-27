@@ -14,7 +14,6 @@
 
 #include <array>
 #include <chrono>
-#include <coroutine>
 #include <cstdint>
 #include <cstring>
 #include <expected>

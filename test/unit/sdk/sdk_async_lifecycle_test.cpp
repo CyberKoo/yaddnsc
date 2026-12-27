@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <expected>
 #include <initializer_list>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>

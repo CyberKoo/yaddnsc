@@ -15,14 +15,13 @@
 #include "composition/shared/policy.h"
 #include "composition/shared/process_logging.h"
 #include "composition/shared/traced_loop.h"
-#include "coro/loop.h"
 #include "coro/run.hpp"
 #include "coro/scope.hpp"
 #include "domain/config/dns_config.h"
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
 #include "infrastructure/config/loader.h"
-#include "infrastructure/dns/resolver/dispatcher.h"
+#include "infrastructure/dns/resolver/dispatcher.h"  // IWYU pragma: keep — complete type required for unique_ptr destruction and DnsResolverPort conversion
 #include "support/fmt.hpp"
 #include "support/uri/uri.h"
 

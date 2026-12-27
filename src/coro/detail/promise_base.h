@@ -3,11 +3,7 @@
 #define YADDNSC_CORO_DETAIL_PROMISE_BASE_H
 
 #include <cassert>
-#include <coroutine>
 #include <exception>
-
-#include "coro/cancelled.h"
-#include "coro/fwd.h"
 
 namespace coro::detail {
 

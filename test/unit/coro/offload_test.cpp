@@ -11,8 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -22,7 +20,6 @@
 #include <stop_token>
 #include <string>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -31,7 +28,6 @@
 #include "coro/coro.h"
 #include "coro/detail/access.h"
 #include "coro/detail/execution_record.hpp"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/offload_admission.h"
 #include "coro/detail/result_state.hpp"
 

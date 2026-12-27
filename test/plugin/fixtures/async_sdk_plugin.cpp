@@ -2,7 +2,6 @@
 /// It proves the SDK entry macro emits the async group and that the host and
 /// SDK complete begin/resume cycles, including concurrent HTTP operations.
 
-#include <coroutine>
 #include <expected>
 #include <optional>
 #include <string>

@@ -21,7 +21,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <vector>
 
 #include <gtest/gtest.h>
 #include <sys/socket.h>

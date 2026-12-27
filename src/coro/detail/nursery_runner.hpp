@@ -6,7 +6,7 @@
 #include <functional>
 #include <optional>
 #include <utility>
-#include <vector>
+#include <vector>  // IWYU pragma: keep — state.unobserved_errors() returns std::vector
 
 #include "coro/detail/access.h"
 #include "coro/detail/context_awaitables.hpp"

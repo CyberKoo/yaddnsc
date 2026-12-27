@@ -1,7 +1,5 @@
 #include "session.h"
 
-#include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -19,7 +17,6 @@
 #include "coro/scope.hpp"
 #include "coro/with_nursery.hpp"
 #include "domain/dns/record_kind.h"
-#include "domain/error/error.h"
 #include "infrastructure/plugin/detail/abi_result.h"
 #include "infrastructure/plugin/detail/abi_string.h"
 #include "infrastructure/plugin/detail/host_services.h"

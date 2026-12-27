@@ -8,9 +8,6 @@
 
 #include "coro/host.h"
 
-#include <coroutine>
-#include <string>
-
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"

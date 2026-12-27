@@ -1,19 +1,16 @@
 #include <atomic>
-#include <compare>
 #include <coroutine>
 #include <exception>
 #include <functional>
 #include <initializer_list>
 #include <memory>
 #include <stdexcept>
-#include <string>
 #include <utility>
 
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
 #include "coro/detail/inbox_node.h"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/offload_admission.h"
 #include "coro/detail/offload_job.hpp"
 #include "coro/host.h"

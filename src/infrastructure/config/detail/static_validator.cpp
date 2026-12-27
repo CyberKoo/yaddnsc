@@ -8,7 +8,6 @@
 
 #include <yaddnsc/util/format.hpp>
 
-#include "domain/config/dns_config.h"
 #include "domain/config/ip_source_kind.h"
 #include "domain/dns/fqdn.h"
 #include "domain/dns/record_kind.h"

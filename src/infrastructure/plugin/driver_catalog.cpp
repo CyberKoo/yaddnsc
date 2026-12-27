@@ -10,7 +10,6 @@
 #include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
 
-#include "domain/driver/capabilities.h"
 #include "domain/error/error.h"
 #include "infrastructure/plugin/detail/plugin_package.h"
 #include "infrastructure/plugin/driver_loader.h"

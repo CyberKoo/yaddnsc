@@ -3,7 +3,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <exception>
 #include <expected>
@@ -23,7 +22,6 @@
 #include "coro/detail/access.h"
 #include "coro/detail/fd_entry.h"
 #include "coro/detail/mutex_state.hpp"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/offload_admission.h"
 #include "coro/detail/timer_node.h"
 #include "coro/detail/wait_operation.hpp"

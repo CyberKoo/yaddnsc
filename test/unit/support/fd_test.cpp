@@ -18,7 +18,6 @@
 #include "support/platform/fd.hpp"
 
 #include <cerrno>
-#include <string>
 #include <type_traits>
 #include <utility>
 

@@ -7,7 +7,6 @@
 #include "application/requests.h"
 #include "composition/shared/network_assembly.h"
 #include "composition/shared/runtime_assembly.h"
-#include "infrastructure/dns/resolver/dispatcher.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "support/fmt.hpp"
 

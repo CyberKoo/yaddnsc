@@ -2,13 +2,11 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
 #include <memory>
 #include <new>
-#include <string>
 #include <system_error>
 
 #include <gtest/gtest.h>
@@ -21,7 +19,6 @@
 #include "coro/detail/fd_entry.h"
 #include "coro/detail/pipe.h"
 #include "mocks/allocation_fault.h"
-#include "support/platform/fd.hpp"
 
 namespace {
 int next_write_error = 0;

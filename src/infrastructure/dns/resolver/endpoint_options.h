@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-#include "domain/config/dns_config.h"
+#include "domain/config/dns_config.h"  // IWYU pragma: keep — make_bootstrap_resolver({}) constructs std::vector<domain::DnsServer>
 #include "infrastructure/dns/bootstrap/bootstrap.h"
 #include "infrastructure/dns/endpoint/policy.h"
 #include "infrastructure/network/address/host_resolver.h"

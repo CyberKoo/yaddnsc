@@ -2,8 +2,6 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
-#include <chrono>
-#include <coroutine>
 #include <csignal>
 #include <cstring>
 #include <expected>
@@ -21,13 +19,11 @@
 #include <sys/socket.h>
 
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "domain/dns/record_kind.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/ip_source/detail/iface.h"
 #include "infrastructure/ip_source/detail/mdns.h"
-#include "infrastructure/ip_source/detail/result.h"
 #include "infrastructure/ip_source/system/iface_util.h"
 
 namespace {

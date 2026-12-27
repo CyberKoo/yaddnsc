@@ -19,7 +19,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <coroutine>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -38,7 +37,6 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "domain/network/inet_address.h"
 #include "infrastructure/http/detail/session.h"
 #include "infrastructure/http/error.h"

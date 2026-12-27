@@ -31,7 +31,6 @@
 
 #include "application/ports/log.h"
 #include "infrastructure/plugin/detail/plugin_error.h"
-#include "infrastructure/plugin/detail/plugin_loader.h"
 #include "infrastructure/plugin/detail/shared_library.h"
 #include "infrastructure/plugin/sync/package.h"
 #include "mocks/recording_logger.h"

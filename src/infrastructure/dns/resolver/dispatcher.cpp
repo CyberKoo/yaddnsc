@@ -30,8 +30,11 @@
 #include "infrastructure/dns/endpoint/error_policy.h"
 #include "infrastructure/dns/resolver/resolver.h"
 #include "infrastructure/logging/level_enabled.h"
-#include "support/fmt.hpp"
 #include "support/random_engine.hpp"
+
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
+#include "support/fmt.hpp"
+#endif
 
 namespace domain {
 enum class RecordKind;

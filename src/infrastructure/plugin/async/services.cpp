@@ -3,16 +3,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <map>
-#include <optional>
-#include <span>
 #include <string_view>
 #include <utility>
 
 #include <yaddnsc/sdk/driver_abi.h>
 
 #include "infrastructure/logging/external_logger.h"
-#include "infrastructure/plugin/detail/abi_string.h"
 #include "infrastructure/plugin/detail/host_services.h"
 
 namespace plugin {

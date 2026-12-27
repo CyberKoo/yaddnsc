@@ -19,7 +19,6 @@
 //
 
 #include <algorithm>
-#include <coroutine>
 #include <cstdint>
 #include <cstring>
 #include <expected>
@@ -37,7 +36,6 @@
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/protocol/exchange.h"
 #include "infrastructure/http/protocol/wire.h"
-#include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/stream.h"
 

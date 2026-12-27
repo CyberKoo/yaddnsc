@@ -11,7 +11,6 @@
 
 #include <exception>
 #include <type_traits>
-#include <utility>
 
 #include "coro/cancel_scope.h"
 #include "coro/detail/access.h"

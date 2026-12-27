@@ -17,7 +17,7 @@
 #include "composition/shared/traced_loop.h"
 #include "coro/stop_signals.h"
 #include "coro/task.hpp"
-#include "infrastructure/dns/resolver/dispatcher.h"
+#include "infrastructure/dns/resolver/dispatcher.h"  // IWYU pragma: keep — complete type required for DnsResolverPort conversion
 #include "infrastructure/ip_source/adapter.h"
 #include "infrastructure/plugin/driver_gateway.h"
 

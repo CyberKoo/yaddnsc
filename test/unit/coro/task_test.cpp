@@ -14,7 +14,6 @@
 
 #include <chrono>
 #include <coroutine>
-#include <exception>
 #include <expected>
 #include <functional>
 #include <initializer_list>
@@ -30,7 +29,6 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/wait_operation.hpp"
 
 namespace coro::detail {

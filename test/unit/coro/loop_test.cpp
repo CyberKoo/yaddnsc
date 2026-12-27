@@ -2,13 +2,11 @@
 #include <charconv>
 #include <chrono>
 #include <climits>
-#include <coroutine>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
 #include <optional>
 #include <source_location>
-#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -17,7 +15,6 @@
 
 #include "coro/coro.h"
 #include "coro/detail/pipe.h"
-#include "support/platform/fd.hpp"
 
 namespace {
 

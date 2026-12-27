@@ -13,8 +13,11 @@
 /// The non-standard variant throws without allocating, so an injected
 /// allocation fault can only be absorbed by the host's diagnostic formatting.
 
+#if defined(YADDNSC_FIXTURE_DESCRIPTOR_BAD_ALLOC)
 #include <new>
+#elif defined(YADDNSC_FIXTURE_DESCRIPTOR_RUNTIME_ERROR)
 #include <stdexcept>
+#endif
 
 #include <yaddnsc/sdk/driver_abi.h>
 

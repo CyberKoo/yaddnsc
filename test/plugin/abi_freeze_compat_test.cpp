@@ -20,8 +20,6 @@
 
 #include "domain/dns/record_kind.h"
 #include "infrastructure/plugin/detail/plugin_error.h"
-#include "infrastructure/plugin/detail/plugin_loader.h"
-#include "infrastructure/plugin/sync/package.h"
 #include "mocks/recording_logger.h"
 #include "plugin/plugin_test_doubles.hpp"
 

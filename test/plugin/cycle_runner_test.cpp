@@ -1,13 +1,8 @@
 #include "infrastructure/plugin/detail/cycle_runner.h"
 
-#include <chrono>
-#include <expected>
 #include <memory>
 #include <new>
-#include <optional>
 #include <stdexcept>
-#include <string>
-#include <string_view>
 
 #include <gtest/gtest.h>
 
@@ -16,7 +11,6 @@
 #include "coro/run.hpp"
 #include "coro/scope.hpp"
 #include "coro/with_nursery.hpp"
-#include "domain/error/error.h"
 #include "infrastructure/plugin/detail/driver_session.h"
 #include "mocks/allocation_fault.h"
 

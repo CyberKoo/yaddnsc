@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-#include "infrastructure/config/diagnostics/locator.h"
+#include "infrastructure/config/diagnostics/types.h"
 
 namespace config::diagnostic::detail {
 

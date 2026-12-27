@@ -18,7 +18,6 @@
 //
 
 #include <chrono>
-#include <coroutine>
 #include <cstdint>
 #include <expected>
 #include <limits>

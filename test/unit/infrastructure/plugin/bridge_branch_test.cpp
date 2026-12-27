@@ -14,14 +14,12 @@
 
 #include <atomic>
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <exception>
 #include <expected>
 #include <memory>
 #include <new>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -33,7 +31,6 @@
 #include "coro/fwd.h"
 #include "coro/host.h"
 #include "coro/loop.h"
-#include "coro/notification.hpp"
 #include "coro/offload.hpp"
 #include "coro/run.hpp"
 #include "coro/scope.hpp"

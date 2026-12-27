@@ -24,7 +24,6 @@
 #include <coroutine>
 #include <utility>
 
-#include "coro/detail/promise_base.h"
 #include "coro/detail/task_promise.hpp"  // IWYU pragma: export
 #include "coro/fwd.h"
 

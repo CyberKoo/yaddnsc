@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cassert>
-#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

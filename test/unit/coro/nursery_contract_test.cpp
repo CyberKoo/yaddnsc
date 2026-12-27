@@ -11,10 +11,7 @@
 // coroutine body; these tests use EXPECT_* only.
 //
 
-#include <chrono>
-#include <coroutine>
 #include <cstddef>
-#include <exception>
 #include <expected>
 #include <initializer_list>
 #include <memory>
@@ -26,7 +23,6 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "support/coro/reservation_pressure.hpp"
 
 namespace {

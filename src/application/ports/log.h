@@ -4,7 +4,7 @@
 #include <source_location>
 #include <string_view>
 
-#include "application/ports/log_level.h"
+#include "application/ports/log_level.h"  // IWYU pragma: export
 
 namespace app {
 

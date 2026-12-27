@@ -14,9 +14,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
-#include <compare>
-#include <coroutine>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -48,13 +45,11 @@
 #include <unistd.h>
 
 #include "coro/coro.h"
-#include "domain/error/dns_error_info.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/transport/exchange.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/tls/stream.h"
-#include "infrastructure/network/tls/trust_store.h"
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"

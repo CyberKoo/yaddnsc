@@ -16,13 +16,12 @@
 // Pure predicates over short literals — no socket, no clock, no filesystem I/O.
 //
 
+#include "infrastructure/http/protocol/field_chars.hpp"
+
 #include <ios>
-#include <string>
 #include <string_view>
 
 #include <gtest/gtest.h>
-
-#include "infrastructure/http/protocol/field_chars.hpp"
 
 namespace {
 

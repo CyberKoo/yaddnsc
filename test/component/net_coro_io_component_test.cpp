@@ -12,8 +12,6 @@
 
 #include <array>
 #include <chrono>
-#include <compare>
-#include <coroutine>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>

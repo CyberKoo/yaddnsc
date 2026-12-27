@@ -24,14 +24,12 @@
 #include "coro/coro.h"
 #include "coro/detail/access.h"
 #include "coro/detail/fd_entry.h"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/nursery_state.hpp"
 #include "coro/detail/pipe.h"
 #include "coro/detail/promise_base.h"
 #include "coro/detail/result_state.hpp"
 #include "coro/detail/timer_node.h"
 #include "coro/detail/wait_operation.hpp"
-#include "support/platform/fd.hpp"
 
 namespace {
 static_assert(!std::is_move_constructible_v<coro::detail::ExecutionRecord>);

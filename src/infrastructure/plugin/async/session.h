@@ -3,7 +3,6 @@
 
 #include <atomic>
 #include <cassert>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>

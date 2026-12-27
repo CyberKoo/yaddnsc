@@ -5,7 +5,6 @@
 #include <expected>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 
 #include "domain/error/dns_error_info.h"

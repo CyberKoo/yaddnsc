@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <coroutine>
 #include <functional>
 #include <source_location>
 #include <string>
@@ -33,7 +32,6 @@
 
 #include "coro/coro.h"
 #include "coro/detail/pipe.h"
-#include "support/platform/fd.hpp"
 
 namespace {
 

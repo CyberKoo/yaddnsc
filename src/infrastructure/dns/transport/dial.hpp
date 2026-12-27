@@ -7,7 +7,6 @@
 #define YADDNSC_INFRASTRUCTURE_DNS_TRANSPORT_DIAL_HPP
 
 #include <chrono>
-#include <coroutine>
 #include <expected>
 #include <optional>
 #include <string>

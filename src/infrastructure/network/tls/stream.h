@@ -15,7 +15,6 @@
 #include <expected>
 #include <memory>
 #include <string>
-#include <vector>
 
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"

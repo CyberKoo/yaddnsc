@@ -16,13 +16,11 @@
 #include <chrono>
 #include <coroutine>
 #include <exception>
-#include <string>
 #include <system_error>
 
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "coro/detail/promise_base.h"
 
 #ifndef NDEBUG

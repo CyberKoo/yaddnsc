@@ -6,8 +6,8 @@
 #ifndef YADDNSC_TEST_MOCKS_MOCK_PORTS_H
 #define YADDNSC_TEST_MOCKS_MOCK_PORTS_H
 
-#include <expected>
-#include <optional>
+#include <expected>  // IWYU pragma: keep — used in MOCK_METHOD macro arguments
+#include <optional>  // IWYU pragma: keep — used in MOCK_METHOD macro arguments
 #include <string>
 #include <string_view>
 #include <vector>

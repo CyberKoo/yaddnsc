@@ -12,8 +12,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <compare>
-#include <coroutine>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -31,7 +29,6 @@
 #include <gtest/gtest.h>
 
 #include "coro/coro.h"
-#include "coro/detail/nursery_join.hpp"
 #include "domain/error/dns_error.h"
 #include "domain/error/dns_error_info.h"
 #include "domain/network/address_family.h"

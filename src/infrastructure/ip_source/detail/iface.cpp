@@ -4,9 +4,7 @@
 
 #include "iface.h"
 
-#include <exception>  // IWYU pragma: keep — std::exception is caught below
 #include <expected>
-#include <new>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,7 +12,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include "coro/cancelled.h"
 #include "coro/offload.hpp"
 #include "domain/error/error.h"
 #include "domain/network/address_family.h"

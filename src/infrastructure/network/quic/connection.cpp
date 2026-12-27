@@ -7,7 +7,6 @@
 #include "connection.h"
 
 #include <cassert>
-#include <coroutine>
 #include <cstdint>
 #include <expected>
 #include <memory>

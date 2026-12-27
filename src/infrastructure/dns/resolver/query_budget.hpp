@@ -1,7 +1,6 @@
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_QUERY_BUDGET_HPP
 #define YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_QUERY_BUDGET_HPP
 
-#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <utility>

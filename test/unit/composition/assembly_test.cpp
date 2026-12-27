@@ -34,7 +34,7 @@
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
 #include "infrastructure/dns/endpoint/policy.h"
-#include "infrastructure/dns/resolver/dispatcher.h"
+#include "infrastructure/dns/resolver/dispatcher.h"  // IWYU pragma: keep — complete type required for unique_ptr<dns::Dispatcher> destruction
 #include "infrastructure/http/types.h"
 
 #include "version.h"

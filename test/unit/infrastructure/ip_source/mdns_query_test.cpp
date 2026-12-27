@@ -38,7 +38,6 @@
 #include "infrastructure/ip_source/detail/result.h"
 #include "infrastructure/ip_source/system/iface_util.h"
 #include "infrastructure/network/transport/socket_ops.h"
-#include "support/platform/fd.hpp"
 
 namespace {
 

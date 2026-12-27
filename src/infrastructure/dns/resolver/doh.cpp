@@ -6,7 +6,6 @@
 #include <coroutine>  // IWYU pragma: keep — coroutine lowering
 #include <expected>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>

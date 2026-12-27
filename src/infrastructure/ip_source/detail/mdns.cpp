@@ -1,7 +1,6 @@
 #include "mdns.h"
 
 #include <chrono>
-#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

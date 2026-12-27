@@ -11,11 +11,8 @@
 // coroutine body; these tests use EXPECT_* only.
 //
 
-#include <chrono>
-#include <coroutine>
 #include <memory>
 #include <stdexcept>
-#include <string>
 
 #include <gtest/gtest.h>
 
