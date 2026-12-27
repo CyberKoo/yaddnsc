@@ -44,11 +44,9 @@ namespace {
 
 std::expected<std::unique_ptr<PersistentClient>, Error> PersistentClient::create(const std::string_view base_url,
                                                                                  Options options) {
-    auto origin = parse_origin_checked(base_url);
-    if (!origin) {
-        return std::unexpected(std::move(origin.error()));
-    }
-    return std::make_unique<PersistentClient>(CreateKey{}, std::move(*origin), std::move(options));
+    return parse_origin_checked(base_url).transform([&options](Origin origin) {
+        return std::make_unique<PersistentClient>(CreateKey{}, std::move(origin), std::move(options));
+    });
 }
 
 PersistentClient::PersistentClient(const std::string_view base_url, Options options)
@@ -65,11 +63,9 @@ coro::Task<std::expected<Response, Error>> PersistentClient::Lease::exchange(std
 }
 
 coro::Task<std::expected<PersistentClient::Lease, Error>> PersistentClient::acquire() {
-    auto guard = co_await session_.admit();
-    if (!guard) {
-        co_return std::unexpected(std::move(guard.error()));
-    }
-    co_return Lease{this, std::move(*guard)};
+    co_return (co_await session_.admit()).transform([this](coro::AsyncMutex::Guard guard) {
+        return Lease{this, std::move(guard)};
+    });
 }
 
 coro::Task<std::expected<Response, Error>> PersistentClient::exchange(std::string target, const Request& request) {

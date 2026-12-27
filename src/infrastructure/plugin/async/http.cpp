@@ -161,7 +161,7 @@ struct AsyncHttpPump::State {
                 continue;
             }
             const bool explicitly_cancelled =
-                std::find(commands.cancels.begin(), commands.cancels.end(), start.op_id) != commands.cancels.end();
+                std::ranges::find(commands.cancels, start.op_id) != commands.cancels.end();
             if (explicitly_cancelled) {
                 result.discarded.push_back(start.op_id);
                 state->completions.push_back(AsyncHttpCompletion{

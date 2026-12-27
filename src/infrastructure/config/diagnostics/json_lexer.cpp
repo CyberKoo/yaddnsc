@@ -255,7 +255,7 @@ StringToken scan_string(const std::string_view buffer, const std::size_t start, 
                     malformed = true;
                 }
             }
-        } else if (std::string_view{R"("\/bfnrt)"}.find(escaped) == std::string_view::npos) {
+        } else if (!std::string_view{R"("\/bfnrt)"}.contains(escaped)) {
             malformed = true;
         }
     }

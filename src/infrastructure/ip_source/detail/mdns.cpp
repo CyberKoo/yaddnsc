@@ -134,8 +134,8 @@ constexpr std::uint16_t QU_BIT = 0x8000;
     }
     auto query = dns::QueryBuilder{0}
                      .rd(false)
-                     .add_question_raw_qclass(hostname, dns::Util::type_to_record_type(type),
-                                              static_cast<std::uint16_t>(dns::RecordClass::IN) | QU_BIT)
+                     .add_question_raw_qclass(hostname, dns::to_record_type(type),
+                                              std::to_underlying(dns::RecordClass::IN) | QU_BIT)
                      .build();
     if (!query) {
         co_return std::unexpected(domain::IpSourceError{

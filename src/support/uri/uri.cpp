@@ -74,7 +74,7 @@ constexpr std::string_view DEFAULT_PATH = "/";
 /// Bytes that may never appear raw in a URI: ASCII controls, space, DEL.
 /// Bytes ≥ 0x80 are tolerated (IRI convention; curl accepts them too).
 [[nodiscard]] bool has_invalid_character(std::string_view s) noexcept {
-    return std::any_of(s.begin(), s.end(), [](char c) {
+    return std::ranges::any_of(s, [](char c) {
         auto const uc = static_cast<unsigned char>(c);
         return uc <= 0x20 || uc == 0x7F;
     });
@@ -88,7 +88,7 @@ constexpr std::string_view DEFAULT_PATH = "/";
                                                        std::optional<std::uint16_t>& port_out) {
     if (port_str.empty())
         return {};
-    if (!std::all_of(port_str.begin(), port_str.end(), is_ascii_digit))
+    if (!std::ranges::all_of(port_str, is_ascii_digit))
         return std::unexpected(UriError::PORT_NOT_NUMERIC);
     int v{};
     // All digits were pre-checked, so the only possible failure is overflow.

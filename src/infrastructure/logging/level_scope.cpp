@@ -5,6 +5,7 @@
 #include "level_scope.h"
 
 #include <optional>
+#include <utility>
 
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
@@ -17,7 +18,7 @@ LevelScope::LevelScope(const std::optional<app::LogLevel> requested) {
     if (!requested.has_value()) {
         return;
     }
-    apply(static_cast<int>(to_spdlog_level(*requested)));
+    apply(std::to_underlying(to_spdlog_level(*requested)));
 }
 
 LevelScope LevelScope::silent() {
@@ -29,7 +30,7 @@ bool LevelScope::trace_compiled_in() noexcept {
 }
 
 LevelScope::LevelScope(SilentTag) {
-    apply(static_cast<int>(spdlog::level::off));
+    apply(std::to_underlying(spdlog::level::off));
 }
 
 void LevelScope::apply(const int target_level) {
@@ -38,8 +39,8 @@ void LevelScope::apply(const int target_level) {
         return;
     }
     const auto level = static_cast<spdlog::level::level_enum>(target_level);
-    previous_level_ = static_cast<int>(spdlog::get_level());
-    previous_flush_level_ = static_cast<int>(logger->flush_level());
+    previous_level_ = std::to_underlying(spdlog::get_level());
+    previous_flush_level_ = std::to_underlying(logger->flush_level());
     active_ = true;
 
     spdlog::set_level(level);

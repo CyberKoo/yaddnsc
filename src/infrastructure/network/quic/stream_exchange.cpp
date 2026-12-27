@@ -176,7 +176,8 @@ coro::Task<std::expected<std::vector<std::uint8_t>, QuicStreamError>> OpenSslQui
                     SPDLOG_TRACE("QUIC stream response exceeded {} byte limit", max_response_bytes);
                     co_return std::unexpected(QuicStreamError::response_too_large());
                 }
-                response.insert(response.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(read_bytes));
+                const auto slice = std::span{chunk}.first(read_bytes);
+                response.insert(response.end(), slice.begin(), slice.end());
                 continue;
             }
         }

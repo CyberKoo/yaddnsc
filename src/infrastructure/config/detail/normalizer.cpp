@@ -24,9 +24,7 @@ namespace config {
 
 auto normalize_driver_settings(const DriverConfig& raw) -> domain::DriverSettings {
     domain::DriverSettings settings;
-    if (raw.driver_dir.has_value()) {
-        settings.driver_dir = std::filesystem::path{*raw.driver_dir};
-    }
+    settings.driver_dir = raw.driver_dir.transform([](const std::string& dir) { return std::filesystem::path{dir}; });
     settings.auto_discover = raw.auto_discover;
     settings.load = raw.load;
     return settings;

@@ -12,7 +12,7 @@ SharedLibrary::SharedLibrary(void* handle, std::string path) noexcept : handle_(
 std::expected<SharedLibrary, std::string> SharedLibrary::open(std::string path) {
     // dlopen() takes a C string: a path with an embedded NUL would be
     // truncated, and the call would load a different image than requested.
-    if (path.find('\0') != std::string::npos) {
+    if (path.contains('\0')) {
         return std::unexpected("Shared library path contains an embedded NUL byte");
     }
 

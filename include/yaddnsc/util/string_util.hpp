@@ -388,8 +388,7 @@ std::string join(R&& parts, const std::string_view delim) {
 /// @return     true if `sub` is found within `str`.
 template<StringViewable T, StringViewable U>
 constexpr bool contains(T&& str, U&& sub) noexcept {
-    return std::string_view(std::forward<T>(str)).find(std::string_view(std::forward<U>(sub))) !=
-           std::string_view::npos;
+    return std::string_view(std::forward<T>(str)).contains(std::string_view(std::forward<U>(sub)));
 }
 
 /// Count the number of (non-overlapping) occurrences of `sub` in `str`.

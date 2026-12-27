@@ -18,11 +18,11 @@ std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> ipsource::
     std::size_t expected_len = 0;
     switch (type) {
         case domain::RecordKind::A:
-            expected_type = static_cast<std::uint16_t>(dns::RecordType::A);
+            expected_type = std::to_underlying(dns::RecordType::A);
             expected_len = domain::Inet4Address::ADDR_LEN;
             break;
         case domain::RecordKind::AAAA:
-            expected_type = static_cast<std::uint16_t>(dns::RecordType::AAAA);
+            expected_type = std::to_underlying(dns::RecordType::AAAA);
             expected_len = domain::Inet6Address::ADDR_LEN;
             break;
         default:
@@ -30,7 +30,7 @@ std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> ipsource::
                 domain::DnsErrorInfo{domain::DnsError::INVALID_QUERY, "mDNS only supports A and AAAA record kinds"});
     }
 
-    auto parsed = dns::RecordParser::parse_message(packet, /*copy_rdata=*/true);
+    auto parsed = dns::parse_message(packet, /*copy_rdata=*/true);
     if (!parsed) {
         return std::unexpected(std::move(parsed.error()));
     }
@@ -43,7 +43,7 @@ std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo> ipsource::
 
     for (const auto& rr : msg.answers) {
         // The high CLASS bit is the mDNS cache-flush flag, not part of the class.
-        if (rr.ttl == 0 || (rr.qclass & 0x7fff) != static_cast<std::uint16_t>(dns::RecordClass::IN) ||
+        if (rr.ttl == 0 || (rr.qclass & 0x7fff) != std::to_underlying(dns::RecordClass::IN) ||
             rr.type != expected_type || !dns::name_matches(rr.name, hostname)) {
             continue;
         }

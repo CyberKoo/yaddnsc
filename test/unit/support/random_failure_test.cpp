@@ -68,8 +68,11 @@ TEST(RandomCryptoTest, SourceFailure_ReturnsErrorWithoutPrngFallback) {
     EXPECT_STREQ(value.error().what(), "Cryptographic random source unavailable");
 }
 
-TEST(QueryBuilderTest, SourceFailure_AbortsRandomIdConstruction) {
-    EXPECT_THROW(dns::QueryBuilder{}, crypto::EntropyError);
+TEST(QueryBuilderTest, SourceFailure_ReturnsConnectionErrorOnRandomIdConstruction) {
+    const auto builder = dns::QueryBuilder::with_random_id();
+    ASSERT_FALSE(builder.has_value());
+    EXPECT_EQ(builder.error().code, domain::DnsError::CONNECTION);
+    EXPECT_EQ(builder.error().message, "Cryptographic random source unavailable");
 }
 
 TEST(QueryBuilderTest, ExplicitId_DoesNotAcquireEntropy) {
@@ -84,7 +87,7 @@ TEST(QueryBuilderTest, ExplicitId_DoesNotAcquireEntropy) {
 TEST(DnsResolvers, SourceFailure_IsOperationalAndPrecedesIo) {
     const auto address = domain::InetAddress::parse("127.0.0.1").value();
     auto factory = std::make_shared<RejectingFactory>();
-    dns::EndpointOptions dot_options;
+    dns::DotOptions dot_options;
     dot_options.factory = factory;
     std::vector<std::unique_ptr<dns::Resolver>> resolvers;
     resolvers.push_back(std::make_unique<dns::ClassicResolver>(address, 9));
@@ -114,7 +117,7 @@ TEST(Dispatcher, SourceFailure_BackendsReturnConnectionAndRetry) {
             std::vector<std::unique_ptr<dns::Resolver>> resolvers;
             resolvers.push_back(std::make_unique<dns::ClassicResolver>(address, 9));
             if (backend_count == 2) {
-                dns::EndpointOptions dot_options;
+                dns::DotOptions dot_options;
                 dot_options.factory = factory;
                 resolvers.push_back(std::make_unique<dns::DotResolver>("127.0.0.1", 853, std::move(dot_options)));
             }

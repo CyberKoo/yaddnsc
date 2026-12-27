@@ -22,25 +22,25 @@
 namespace yaddnsc::sdk::xml {
 
 struct XmlTextDeleter {
-    void operator()(xmlChar* text) const noexcept { xmlFree(text); }
+    static void operator()(xmlChar* text) noexcept { xmlFree(text); }
 };
 
 using UniqueXmlText = std::unique_ptr<xmlChar, XmlTextDeleter>;
 
 struct XmlDocDeleter {
-    void operator()(xmlDoc* doc) const noexcept { xmlFreeDoc(doc); }
+    static void operator()(xmlDoc* doc) noexcept { xmlFreeDoc(doc); }
 };
 
 using UniqueXmlDoc = std::unique_ptr<xmlDoc, XmlDocDeleter>;
 
 struct XPathCtxDeleter {
-    void operator()(xmlXPathContext* ctx) const noexcept { xmlXPathFreeContext(ctx); }
+    static void operator()(xmlXPathContext* ctx) noexcept { xmlXPathFreeContext(ctx); }
 };
 
 using UniqueXPathCtx = std::unique_ptr<xmlXPathContext, XPathCtxDeleter>;
 
 struct XPathObjDeleter {
-    void operator()(xmlXPathObject* obj) const noexcept { xmlXPathFreeObject(obj); }
+    static void operator()(xmlXPathObject* obj) noexcept { xmlXPathFreeObject(obj); }
 };
 
 using UniqueXPathObj = std::unique_ptr<xmlXPathObject, XPathObjDeleter>;

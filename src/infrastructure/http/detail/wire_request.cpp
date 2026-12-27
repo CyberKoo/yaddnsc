@@ -93,7 +93,7 @@ std::uint16_t effective_port(const support::Uri& uri) noexcept {
 }
 
 std::string make_host_header(const std::string_view scheme, const std::string_view host, const std::uint16_t port) {
-    const bool is_ipv6 = host.find(':') != std::string_view::npos;
+    const bool is_ipv6 = host.contains(':');
     if (port == default_port(scheme)) {
         return is_ipv6 ? fmt::format("[{}]", host) : std::string(host);
     }
@@ -233,7 +233,7 @@ std::expected<protocol::WireRequest, Error> build_validated_wire_request(
 
 std::string make_absolute_url(const std::string_view scheme, const std::string_view host, const std::uint16_t port,
                               const std::string_view target) {
-    const bool ipv6 = host.find(':') != std::string_view::npos;
+    const bool ipv6 = host.contains(':');
     return fmt::format("{}://{}{}{}:{}{}", scheme, ipv6 ? "[" : "", host, ipv6 ? "]" : "", port, target);
 }
 

@@ -172,7 +172,7 @@ std::expected<std::optional<unsigned int>, std::error_code> ipsource::get_defaul
 }
 
 std::optional<unsigned int> ipsource::interface_index(const std::string_view name) {
-    if (name.empty() || name.find('\0') != std::string_view::npos) {
+    if (name.empty() || name.contains('\0')) {
         return std::nullopt;
     }
     const std::string owned{name};

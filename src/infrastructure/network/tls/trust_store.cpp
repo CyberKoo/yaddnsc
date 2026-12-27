@@ -53,14 +53,14 @@ std::expected<void, IoError> load_trust_directory(X509_STORE& store, const std::
         }
         const std::string name = entry->path().filename().string();
         // OpenSSL's hash entries: hhhhhhhh.N (cert) or hhhhhhhh.rN (CRL).
-        if (name.size() < 10 || name[8] != '.' || !std::all_of(name.begin(), name.begin() + 8, [](char c) {
+        if (name.size() < 10 || name[8] != '.' || !std::ranges::all_of(std::string_view{name}.substr(0, 8), [](char c) {
                 return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
             })) {
             continue;
         }
         const std::string_view suffix{name.data() + 9, name.size() - 9};
         const auto digits = suffix.starts_with('r') ? suffix.substr(1) : suffix;
-        if (digits.empty() || !std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        if (digits.empty() || !std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; })) {
             continue;
         }
         std::uint64_t index = 0;

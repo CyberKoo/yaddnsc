@@ -21,7 +21,7 @@ constexpr std::size_t MAX_INTERNED_LENGTH = 256;
 struct StringHash {
     using is_transparent = void;
 
-    [[nodiscard]] std::size_t operator()(const std::string_view value) const noexcept {
+    [[nodiscard]] static std::size_t operator()(const std::string_view value) noexcept {
         return std::hash<std::string_view>{}(value);
     }
 };
@@ -29,7 +29,7 @@ struct StringHash {
 struct StringEqual {
     using is_transparent = void;
 
-    [[nodiscard]] bool operator()(const std::string_view lhs, const std::string_view rhs) const noexcept {
+    [[nodiscard]] static bool operator()(const std::string_view lhs, const std::string_view rhs) noexcept {
         return lhs == rhs;
     }
 };

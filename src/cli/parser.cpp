@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "application/requests.h"
 #include "cli/command.h"
 #include "domain/dns/record_kind.h"
+#include "support/fmt.hpp"
 
 #include "version.h"
 
@@ -115,14 +117,7 @@ void register_dns(CLI::App& app, CliLayout& cli) {
     dns->require_subcommand(1);
 
     const auto record_types = magic_enum::enum_names<domain::RecordKind>();
-    std::string record_type_description{"Record type ("};
-    for (std::size_t i = 0; i < record_types.size(); ++i) {
-        if (i != 0) {
-            record_type_description += ", ";
-        }
-        record_type_description += record_types[i];
-    }
-    record_type_description += ')';
+    const auto record_type_description = fmt::format("Record type ({})", fmt::join(record_types, ", "));
 
     cli.dns_resolve_cmd = dns->add_subcommand("resolve", "Resolve a hostname");
     cli.dns_resolve_cmd->alias("r");
@@ -200,17 +195,14 @@ cli::ParseResult cli::parse(int argc, char* argv[]) {
 
     CLI::App app{"Yet another DDNS client"};
     app.set_version_flag("-v,--version", std::string(yaddnsc::get_full_version()), "Print version information");
+    const auto log_level_names = LOG_LEVEL_OPTIONS | std::views::keys;
     std::vector<std::string> allowed_log_levels;
     allowed_log_levels.reserve(LOG_LEVEL_OPTIONS.size());
-    std::string log_level_description{"Set process-wide log level: "};
-    for (std::size_t i = 0; i < LOG_LEVEL_OPTIONS.size(); ++i) {
-        if (i != 0) {
-            log_level_description += ", ";
-        }
-        log_level_description += LOG_LEVEL_OPTIONS[i].first;
-        allowed_log_levels.emplace_back(LOG_LEVEL_OPTIONS[i].first);
+    for (const auto name : log_level_names) {
+        allowed_log_levels.emplace_back(name);
     }
-    log_level_description += " (overrides -d)";
+    const auto log_level_description =
+        fmt::format("Set process-wide log level: {} (overrides -d)", fmt::join(log_level_names, ", "));
 
     app.add_flag("-d,--debug", options.debug, "Enable verbose (debug) logging");
     app.add_option("--log-level", options.log_level, log_level_description)

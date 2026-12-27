@@ -79,11 +79,11 @@ namespace yaddnsc::sdk::signing::detail {
 // ── RAII deleters for OpenSSL EVP types ──
 
 struct EvpPKeyDeleter {
-    void operator()(EVP_PKEY* pkey) const noexcept { EVP_PKEY_free(pkey); }
+    static void operator()(EVP_PKEY* pkey) noexcept { EVP_PKEY_free(pkey); }
 };
 
 struct EvpMdCtxDeleter {
-    void operator()(EVP_MD_CTX* ctx) const noexcept { EVP_MD_CTX_free(ctx); }
+    static void operator()(EVP_MD_CTX* ctx) noexcept { EVP_MD_CTX_free(ctx); }
 };
 
 using EvpPKeyPtr = std::unique_ptr<EVP_PKEY, EvpPKeyDeleter>;

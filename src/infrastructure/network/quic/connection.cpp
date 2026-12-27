@@ -38,7 +38,7 @@ namespace net {
 namespace {
 
 struct BioAddrDeleter {
-    void operator()(BIO_ADDR* addr) const noexcept { BIO_ADDR_free(addr); }
+    static void operator()(BIO_ADDR* addr) noexcept { BIO_ADDR_free(addr); }
 };
 
 using BioAddrPtr = std::unique_ptr<BIO_ADDR, BioAddrDeleter>;

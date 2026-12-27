@@ -48,7 +48,7 @@ namespace {
 /// change the path that is actually used.
 template<typename NativeString>
 [[nodiscard]] bool contains_embedded_nul(const NativeString& native) {
-    return native.find(static_cast<typename NativeString::value_type>('\0')) != NativeString::npos;
+    return native.contains(static_cast<typename NativeString::value_type>('\0'));
 }
 
 [[nodiscard]] plugin::DriverLoadError make_error(const plugin::DriverLoadError::Code code, std::string driver,
@@ -155,7 +155,7 @@ plugin::DriverLoadResult plugin::load_drivers(const domain::DriverSettings& sett
                                           "driver_dir contains an embedded NUL byte"));
     }
     for (const auto& driver : settings.load) {
-        if (driver.find('\0') != std::string::npos) {
+        if (driver.contains('\0')) {
             return std::unexpected(make_error(plugin::DriverLoadError::Code::INVALID_SETTINGS, {},
                                               "driver path contains an embedded NUL byte"));
         }

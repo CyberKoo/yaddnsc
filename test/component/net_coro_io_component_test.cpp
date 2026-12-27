@@ -45,7 +45,6 @@
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
 #include "infrastructure/dns/bootstrap/bootstrap.h"
-#include "infrastructure/dns/bootstrap/exchange.h"
 #include "infrastructure/dns/codec/builder.h"
 #include "infrastructure/dns/codec/parser.h"
 #include "infrastructure/dns/codec/types.h"
@@ -55,6 +54,7 @@
 #include "infrastructure/dns/resolver/doh.h"
 #include "infrastructure/dns/resolver/dot.h"
 #include "infrastructure/dns/resolver/resolver.h"
+#include "infrastructure/dns/transport/exchange.h"
 #include "infrastructure/http/detail/transport.h"
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/persistent_client.h"
@@ -527,7 +527,7 @@ TEST(NetCoroDns, dot_resolvesOverTlsWithPadding) {
         FAIL() << "dot_server.py did not start — component tests require python3";
     }
 
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.tls_context = client_context({.verify_peer = false});
     dns::DotResolver resolver{"127.0.0.1", DOT_PORT, options};
 
@@ -563,7 +563,7 @@ TEST(NetCoroDns, dot_peerClosesWithoutAnswering_FailsCleanly) {
         FAIL() << "dot_server.py did not start — component tests require python3";
     }
 
-    dns::EndpointOptions options;
+    dns::DotOptions options;
     options.tls_context = client_context({.verify_peer = false});
     dns::DotResolver resolver{"127.0.0.1", DOT_TIMEOUT_PORT, options};
 
@@ -781,7 +781,8 @@ coro::Task<void> answer_udp(net::UdpSocket& server, const UdpReplyCase kind) {
 }
 
 TEST(NetCoroDns, udpDistinguishesInvalidLocalMalformedRemoteAndStrayPackets) {
-    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
+    const auto query =
+        dns::QueryBuilder::with_random_id().value().add_question("x.test", dns::RecordType::A).build().value();
     for (const auto kind : {UdpReplyCase::MALFORMED, UdpReplyCase::STRAY_THEN_VALID}) {
         net::UdpSocket server;
         ASSERT_TRUE(server.bind(loopback_v4(), 0));
@@ -830,7 +831,8 @@ TEST(NetCoroDns, strayFloodCannotResetTheUdpBudgetOrStarveItsTimer) {
     net::UdpSocket server;
     ASSERT_TRUE(server.bind(loopback_v4(), 0));
     const auto port = *server.local_port();
-    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
+    const auto query =
+        dns::QueryBuilder::with_random_id().value().add_question("x.test", dns::RecordType::A).build().value();
     const dns::Policy test_policy{.wire_budget = 300ms};
     bool timed_out = true;
     std::size_t stray_sent = 0;
@@ -872,7 +874,8 @@ TEST(NetCoroDns, lateTruncationPreservesTcpFallbackTimeoutStage) {
     const auto port = ntohs(address.sin_port);
     net::UdpSocket server;
     ASSERT_TRUE(server.bind(loopback_v4(), port));
-    const auto query = dns::QueryBuilder{}.add_question("x.test", dns::RecordType::A).build().value();
+    const auto query =
+        dns::QueryBuilder::with_random_id().value().add_question("x.test", dns::RecordType::A).build().value();
     std::optional<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> result;
     const dns::Policy test_policy{.attempt_budget = 1500ms, .connect_budget = 500ms, .wire_budget = 1000ms};
     run_task([&]() -> coro::Task<void> {
@@ -898,7 +901,7 @@ coro::Task<void> answer_bootstrap(net::UdpSocket& server, const std::uint8_t rco
         if (!received)
             co_return;
         const auto packet = std::span(buffer).first(received->size);
-        const auto question = dns::RecordParser::parse_question(packet).value();
+        const auto question = dns::parse_question(packet).value();
         if (question.qtype != wanted_type)
             continue;
         std::vector<std::uint8_t> response(packet.begin(), packet.end() - 11);  // Remove the empty query OPT.

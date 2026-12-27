@@ -209,7 +209,7 @@ coro::Task<std::expected<ChunkedBody, Error>> read_chunked_body(net::Stream& str
                 break;
             }
             case ChunkReadState::TRAILERS: {
-                while (!window.view().starts_with("\r\n") && window.view().find("\r\n\r\n") == std::string_view::npos) {
+                while (!window.view().starts_with("\r\n") && !window.view().contains("\r\n\r\n")) {
                     if (has_bare_lf(window.view())) {
                         co_return std::unexpected(
                             Error{ErrorCode::RESPONSE_PARSE_FAILED, "malformed chunked trailers"});

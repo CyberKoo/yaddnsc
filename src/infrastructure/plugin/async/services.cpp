@@ -116,11 +116,11 @@ yaddnsc_status HostAsyncServicesContext::http_cancel(uint64_t op_id, yaddnsc_err
                     "http_cancel is only available during async begin/resume");
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
-    if (op_id == 0 || active_ops_.find(op_id) == active_ops_.end()) {
+    if (op_id == 0 || !active_ops_.contains(op_id)) {
         write_error(out_error, YADDNSC_STATUS_INVALID_ARGUMENT, "unknown or already-delivered async op");
         return YADDNSC_STATUS_INVALID_ARGUMENT;
     }
-    if (std::find(commands_->cancels.begin(), commands_->cancels.end(), op_id) == commands_->cancels.end()) {
+    if (std::ranges::find(commands_->cancels, op_id) == commands_->cancels.end()) {
         try {
             commands_->cancels.push_back(op_id);
         } catch (...) {
