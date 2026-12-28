@@ -25,7 +25,7 @@ AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage>
                                        domain::DriverUpdateCommand command,
                                        std::shared_ptr<const SessionDependencies> dependencies)
     : package_(std::move(package)), dependencies_(std::move(dependencies)),
-      pump_(std::in_place, dependencies_->http, dependencies_->exchange_budget),
+      pump_(std::in_place, dependencies_->http, dependencies_->exchange_budget, dependencies_->host.http_pool),
       services_(dependencies_->host.logger, cancelled_), payload_(std::move(command)) {}
 
 AsyncDriverSession::AsyncDriverSession(std::shared_ptr<const AsyncPluginPackage> package, std::string driver_param_json,
@@ -154,6 +154,8 @@ coro::Task<std::optional<DriverSessionOutcome>> AsyncDriverSession::settle_pendi
     if (step.status != YADDNSC_STATUS_PENDING) {
         DriverSessionResult result;
         bool plugin_cancelled = false;
+        // Mark any starts emitted alongside a terminal status as discarded and
+        // delivered immediately before pump_->finish() drains remaining tasks.
         [[maybe_unused]] const bool idle = apply_commands(true);
         [[maybe_unused]] const bool finished = finish_step(step, entry, result, plugin_cancelled, fqdn);
         co_return DriverSessionOutcome{std::move(result), plugin_cancelled};

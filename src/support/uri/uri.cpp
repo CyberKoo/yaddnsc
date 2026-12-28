@@ -576,4 +576,31 @@ std::vector<std::pair<std::string, std::string>> Uri::get_query_params(bool plus
     return params;
 }
 
+std::string make_absolute_url(const std::string_view scheme, const std::string_view host, const std::uint16_t port,
+                              const std::string_view target) {
+    const bool ipv6 = host.contains(':');
+    std::array<char, 8> port_buf{};
+    const auto [ptr, ec] = std::to_chars(port_buf.data(), port_buf.data() + port_buf.size(), port);
+    const std::string_view port_view =
+        ec == std::errc{} ? std::string_view{port_buf.data(), static_cast<std::size_t>(ptr - port_buf.data())}
+                          : std::string_view{};
+    const std::size_t total =
+        scheme.size() + 3 + (ipv6 ? host.size() + 2 : host.size()) + 1 + port_view.size() + target.size();
+    std::string out;
+    out.reserve(total);
+    out.append(scheme);
+    out.append("://");
+    if (ipv6) {
+        out.push_back('[');
+    }
+    out.append(host);
+    if (ipv6) {
+        out.push_back(']');
+    }
+    out.push_back(':');
+    out.append(port_view);
+    out.append(target);
+    return out;
+}
+
 }  // namespace support

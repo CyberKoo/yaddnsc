@@ -133,8 +133,8 @@ coro::Task<void> serve_exchange(std::shared_ptr<const BridgeState> state, std::s
                     call_scope.cancel();
                 }
                 call_scope.throw_if_cancelled();
-                co_return co_await execute_driver_http(*state->options, loop_deadline, fulfil.call->url_,
-                                                       fulfil.call->request_);
+                co_return co_await execute_driver_http(*state->options, state->http_pool, loop_deadline,
+                                                       fulfil.call->url_, fulfil.call->request_);
             });
         if (scoped.cancelled) {
             fulfil.call->mark_cancelled();
@@ -163,12 +163,14 @@ coro::Task<void> serve_exchange(std::shared_ptr<const BridgeState> state, std::s
 }  // namespace detail
 
 Bridge::Bridge(coro::LoopPoster poster, std::shared_ptr<const http::Options> options,
-               std::chrono::milliseconds wait_budget)
+               std::chrono::milliseconds wait_budget, http::ConnectionPool* http_pool)
     : poster_(poster),
-      state_(std::make_shared<const detail::BridgeState>(detail::BridgeState{std::move(options), wait_budget})) {}
+      state_(std::make_shared<const detail::BridgeState>(
+          detail::BridgeState{.options = std::move(options), .wait_budget = wait_budget, .http_pool = http_pool})) {}
 
-Bridge::Bridge(coro::LoopPoster poster, http::Options options, std::chrono::milliseconds wait_budget)
-    : Bridge(poster, std::make_shared<const http::Options>(std::move(options)), wait_budget) {}
+Bridge::Bridge(coro::LoopPoster poster, http::Options options, std::chrono::milliseconds wait_budget,
+               http::ConnectionPool* http_pool)
+    : Bridge(poster, std::make_shared<const http::Options>(std::move(options)), wait_budget, http_pool) {}
 
 Bridge::~Bridge() = default;
 

@@ -950,11 +950,15 @@ TEST(EncryptedResolvers, Query_CancelledSessionWait_LeavesActiveConnectionUntouc
                 const auto wait = co_await coro::with_timeout(
                     500ms, [&]() { return resolver->query("x.test", domain::RecordKind::A); });
                 EXPECT_TRUE(wait.timed_out);
-                EXPECT_EQ(factory->closed, 0);
+                // DoT serializes on one session mutex (0 closed while waiting).
+                // DoH scales out through http::ConnectionPool, so timing out the
+                // second query closes only its own connection and leaves the
+                // owner's connection intact.
+                EXPECT_EQ(factory->closed, dot ? 0 : 1);
             });
         });
-        EXPECT_EQ(factory->tls_calls, 1);
-        EXPECT_EQ(factory->closed, 1);
+        EXPECT_EQ(factory->tls_calls, dot ? 1 : 2);
+        EXPECT_EQ(factory->closed, dot ? 1 : 2);
     }
 }
 

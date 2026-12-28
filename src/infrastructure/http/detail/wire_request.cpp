@@ -231,10 +231,4 @@ std::expected<protocol::WireRequest, Error> build_validated_wire_request(
     return wire;
 }
 
-std::string make_absolute_url(const std::string_view scheme, const std::string_view host, const std::uint16_t port,
-                              const std::string_view target) {
-    const bool ipv6 = host.contains(':');
-    return fmt::format("{}://{}{}{}:{}{}", scheme, ipv6 ? "[" : "", host, ipv6 ? "]" : "", port, target);
-}
-
 }  // namespace http

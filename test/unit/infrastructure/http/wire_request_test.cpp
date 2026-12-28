@@ -375,18 +375,12 @@ TEST(HttpWireRequestBuild, bodylessRequestsCarryNoFramingHeaders) {
     EXPECT_EQ(wire.headers.count("Content-Type"), 0U);
 }
 
-TEST(HttpWireRequestBuild, absoluteUrlBracketsIpv6) {
-    EXPECT_EQ(http::make_absolute_url("https", "2001:db8::1", 443, "/query?x=1"),
-              "https://[2001:db8::1]:443/query?x=1");
-}
-
 // ---------------------------------------------------------------------------
 // transport failure phrasing
 // ---------------------------------------------------------------------------
 
 TEST(HttpWireRequestFailure, reasonPhrasesNameTheServerByRole) {
     EXPECT_EQ(reason_for(ErrorCode::RESOLVE_FAILED), "cannot resolve the API server");
-    EXPECT_EQ(reason_for(ErrorCode::QUEUE_TIMEOUT), "the local session for the API server remained busy");
     EXPECT_EQ(reason_for(ErrorCode::CONNECT_FAILED), "cannot connect to the API server");
     EXPECT_EQ(reason_for(ErrorCode::TLS_HANDSHAKE_FAILED), "TLS handshake with the API server failed");
     EXPECT_EQ(reason_for(ErrorCode::CONNECTION_LOST), "the connection to the API server was lost");

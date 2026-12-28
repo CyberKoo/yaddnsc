@@ -144,9 +144,9 @@ add_library(yaddnsc_http STATIC
     src/infrastructure/http/detail/redirect_exchange.cpp
     src/infrastructure/http/detail/transport.cpp
     src/infrastructure/http/detail/session_policy.cpp
-    src/infrastructure/http/detail/session.cpp
-    src/infrastructure/http/client.cpp
-    src/infrastructure/http/persistent_client.cpp
+    src/infrastructure/http/detail/h1_connection.cpp
+    src/infrastructure/http/connection_pool.cpp
+    src/infrastructure/http/exchange.cpp
 )
 yaddnsc_production_module(yaddnsc_http)
 target_link_libraries(yaddnsc_http

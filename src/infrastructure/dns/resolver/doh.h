@@ -1,9 +1,9 @@
 //
-// dns — DNS over HTTPS (RFC 8484), POST on a persistent connection.
+// dns — DNS over HTTPS (RFC 8484), POST through http::exchange + ConnectionPool.
 //
-// Built on the coroutine HTTP client, so the persistent connection, its
-// keep-alive policy, its AsyncMutex and its idempotent replay all come from
-// http::PersistentClient instead of being re-implemented here.
+// Built on the coroutine HTTP layer, so connection reuse, keep-alive policy,
+// and idempotent replay all come from http::exchange/ConnectionPool instead of
+// being re-implemented here.
 //
 
 #ifndef YADDNSC_INFRASTRUCTURE_DNS_RESOLVER_DOH_H
@@ -27,7 +27,7 @@ class Uri;
 }  // namespace support
 
 namespace http {
-class PersistentClient;
+class ConnectionPool;
 struct Options;
 }  // namespace http
 
@@ -39,19 +39,19 @@ namespace dns {
 
 /// DNS over HTTPS.
 ///
-/// Ownership: owns one persistent HTTP client (and therefore its connection to
-/// the DoH endpoint).
+/// Ownership: owns one pooled HTTP client (isolating its capacity and
+/// bootstrap resolver from unrelated HTTP callers).
 /// Failure: expected<raw response, DnsErrorInfo>. Non-2xx is SERVER_REFUSED,
 /// except 429/5xx (RETRY). Invalid remote responses are PARSE and permit
 /// failover, not same-backend retry. Whole-query retries belong to Dispatcher;
-/// a lost reused session may be repaired/replayed once within the same attempt.
-/// Admission waits under the caller scope, outside the attempt. The injected
-/// policy defaults to a 3s attempt and a 2s per-address connect budget.
-/// Internal defects propagate; cancellation releases the session. Body size is capped at
-/// 16KiB even for direct construction. Redirects are rejected as a local policy.
-/// Thread safety: loop-thread only. Admission acquires the persistent HTTP
-/// client's single session mutex before the attempt budget starts; the same
-/// mutex protects HTTP connection ownership and deferred close.
+/// a lost reused connection may be repaired/replayed once within the same
+/// attempt. Concurrent queries share the client's pool directly (opening an
+/// additional connection when HTTP/1.x connections are busy, and multiplexing
+/// once HTTP/2 is enabled). The injected policy defaults to a 3s attempt and a
+/// 2s per-address connect budget. Internal defects propagate; cancellation
+/// releases the connection lease. Body size is capped at 16KiB even for direct
+/// construction. Redirects are rejected as a local policy.
+/// Thread safety: loop-thread only.
 class DohResolver final : public Resolver {
 public:
     /// Construct from a validated DohEndpoint.
@@ -72,12 +72,13 @@ public:
 
     [[nodiscard]] std::string_view name() const noexcept override { return "DNS-Over-HTTPS"; }
 
-    /// Drop the connection; the next query reconnects.
+    /// Drop idle connections and retire in-flight ones; the next query reconnects.
     void close() noexcept;
 
 private:
-    std::string target_;
-    std::unique_ptr<http::PersistentClient> client_;
+    std::string url_;
+    std::unique_ptr<http::Options> options_;
+    std::unique_ptr<http::ConnectionPool> pool_;
     Policy policy_;
 };
 

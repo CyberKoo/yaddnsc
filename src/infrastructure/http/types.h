@@ -94,7 +94,6 @@ struct Options {
     int max_redirects{10};
     Limits limits{};
     std::chrono::milliseconds connect_timeout{5000};
-    std::chrono::milliseconds queue_timeout{0};
     net::ConnectOptions connect{};
     net::TlsOptions tls{};
     std::shared_ptr<const net::TlsContext> tls_context{};

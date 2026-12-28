@@ -40,8 +40,8 @@ std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain
     return catalog;
 }
 
-plugin::DriverGateway::Options make_gateway_options(const http::Options& http_options) {
-    return {.http = http_options, .exchange_budget = std::chrono::seconds(5)};
+plugin::DriverGateway::Options make_gateway_options(const http::Options& http_options, http::ConnectionPool* pool) {
+    return {.http = http_options, .pool = pool, .exchange_budget = std::chrono::seconds(5)};
 }
 
 }  // namespace composition::detail

@@ -2,10 +2,9 @@
 // http — request building for the client.
 //
 // A public Request plus origin information becomes a protocol::WireRequest here,
-// so the transient client and the persistent session format requests
-// identically. The client owns framing and routing: user-supplied Host,
-// Content-Length, Content-Type, Connection and User-Agent fields are dropped,
-// and Content-Type on the wire comes only from Request::content_type.
+// so pooled and unpooled exchanges format requests identically. The client owns framing and routing: user-supplied
+// Host, Content-Length, Content-Type, Connection and User-Agent fields are dropped, and Content-Type on the wire comes
+// only from Request::content_type.
 //
 
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_DETAIL_WIRE_REQUEST_H
@@ -65,10 +64,6 @@ namespace http {
 [[nodiscard]] std::expected<protocol::WireRequest, Error> build_validated_wire_request(
     const Request& request, std::string_view scheme, std::string_view host, std::uint16_t port, std::string target,
     const Options& options, bool force_close = false);
-
-/// Reassemble a validated HTTP origin and target, bracketing IPv6 hosts.
-[[nodiscard]] std::string make_absolute_url(std::string_view scheme, std::string_view host, std::uint16_t port,
-                                            std::string_view target);
 
 }  // namespace http
 

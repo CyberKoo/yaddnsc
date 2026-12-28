@@ -417,7 +417,7 @@ add_unit_test(net_coro_http
            infrastructure/http/wire_request_test.cpp
            infrastructure/http/exchange_paths_test.cpp
            infrastructure/http/client_redirect_test.cpp
-           infrastructure/http/session_paths_test.cpp
+           infrastructure/http/connection_pool_test.cpp
            infrastructure/http/field_chars_test.cpp
 )
 target_link_libraries(test_net_coro_http PRIVATE yaddnsc_http)

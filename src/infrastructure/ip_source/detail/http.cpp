@@ -17,16 +17,16 @@
 #include "domain/error/error.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/http/client.h"
 #include "infrastructure/http/error.h"
+#include "infrastructure/http/exchange.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/options.h"
 
 namespace ipsource {
 
 HttpIpSource::HttpIpSource(std::string url, domain::AddressFamily address_family, std::string bind_interface,
-                           http::Options base_options)
-    : url_(std::move(url)), address_family_(address_family), options_(std::move(base_options)) {
+                           http::Options base_options, http::ConnectionPool* pool)
+    : url_(std::move(url)), address_family_(address_family), options_(std::move(base_options)), pool_(pool) {
     if (address_family_ != domain::AddressFamily::UNSPECIFIED) {
         options_.address_family = address_family_;
     }
@@ -39,7 +39,7 @@ coro::Task<Result> HttpIpSource::resolve() {
     http::Request request;
     request.method = http::Method::GET;
 
-    auto response = co_await http::exchange(url_, request, options_);
+    auto response = co_await http::exchange(url_, request, options_, pool_);
     if (!response) {
         // The transport message (which names the host) stays at debug level;
         // the cycle log gets a short reason phrase naming the server by role.

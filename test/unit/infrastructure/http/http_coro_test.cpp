@@ -33,13 +33,12 @@
 #include "domain/error/dns_error_info.h"
 #include "domain/network/address_family.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/http/client.h"
+#include "infrastructure/http/connection_pool.h"
 #include "infrastructure/http/detail/redirect.h"
-#include "infrastructure/http/detail/session.h"
 #include "infrastructure/http/detail/transport.h"
 #include "infrastructure/http/detail/wire_request.h"
 #include "infrastructure/http/error.h"
-#include "infrastructure/http/persistent_client.h"
+#include "infrastructure/http/exchange.h"
 #include "infrastructure/http/protocol/exchange.h"
 #include "infrastructure/http/protocol/read_window.hpp"
 #include "infrastructure/http/protocol/wire.h"
@@ -656,11 +655,21 @@ TEST(HttpConnectStream, plain_http_OpensTcpAndNeverTouchesTheHostName) {
 
 /// A scripted stream whose connect check parks for one clock tick, so a test
 /// can act while an exchange holds the session guard inside ensure_stream().
+struct ConnectSignal {
+    bool armed{false};
+    coro::Notification entered;
+};
+
 class SlowConnectStream final : public ScriptedStream {
 public:
-    using ScriptedStream::ScriptedStream;
+    explicit SlowConnectStream(std::string incoming, std::shared_ptr<ConnectSignal> signal)
+        : ScriptedStream(std::move(incoming)), signal_(std::move(signal)) {}
 
     [[nodiscard]] coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
+        if (signal_->armed) {
+            signal_->armed = false;
+            signal_->entered.notify();
+        }
         co_await coro::sleep_for(std::chrono::milliseconds{1});
         // A resume after a mid-exchange teardown lands here, on the stream the
         // exchange still borrows.
@@ -669,6 +678,9 @@ public:
     }
 
     int connect_checks{0};
+
+private:
+    std::shared_ptr<ConnectSignal> signal_;
 };
 
 /// Serves one queued response payload per TCP connection, on slow-connect
@@ -679,7 +691,7 @@ public:
                                                           const net::ConnectOptions&, const net::TlsOptions&,
                                                           std::shared_ptr<const net::TlsContext>) override {
         ++tls_calls;
-        return std::make_unique<SlowConnectStream>("");
+        return std::make_unique<SlowConnectStream>("", signal);
     }
 
     [[nodiscard]] std::unique_ptr<net::Stream> create_tcp(domain::InetAddress, std::uint16_t,
@@ -690,16 +702,17 @@ public:
             payload = std::move(payloads.front());
             payloads.pop_front();
         }
-        return std::make_unique<SlowConnectStream>(std::move(payload));
+        return std::make_unique<SlowConnectStream>(std::move(payload), signal);
     }
 
     std::deque<std::string> payloads;
+    std::shared_ptr<ConnectSignal> signal = std::make_shared<ConnectSignal>();
     int tls_calls{0};
     int tcp_calls{0};
 };
 
-TEST(HttpRedirect, PersistentToTransientKeepsTheExchangeBudget) {
-    for (const bool persistent : {false, true}) {
+TEST(HttpRedirect, OneShotAndPooledKeepTheExchangeBudget) {
+    for (const bool pooled : {false, true}) {
         auto factory = std::make_shared<ScriptedSessionFactory>();
         factory->payloads = {
             "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.2/next\r\nContent-Length: 0\r\n\r\n",
@@ -711,11 +724,10 @@ TEST(HttpRedirect, PersistentToTransientKeepsTheExchangeBudget) {
         options.max_redirects = 1;
         coro::ManualClock clock;
         coro::Loop loop{clock};
-        http::Client transient{options};
-        http::PersistentClient client{"http://127.0.0.1", options};
+        http::ConnectionPool pool;
         const http::Request request;
-        const auto result = coro::run(loop, persistent ? client.exchange("/start", request)
-                                                       : transient.exchange("http://127.0.0.1/start", request));
+        const auto result =
+            coro::run(loop, http::exchange("http://127.0.0.1/start", request, options, pooled ? &pool : nullptr));
         ASSERT_FALSE(result.has_value());
         EXPECT_EQ(result.error().code, ErrorCode::REDIRECT_LIMIT_EXCEEDED);
         EXPECT_EQ(factory->tcp_calls, 2);
@@ -785,7 +797,7 @@ private:
     StalledHttpStage stage_;
 };
 
-TEST(HttpSession, StalledExchange_CallerBudgetReleasesStreamAndMutex) {
+TEST(HttpClientPool, StalledExchange_CallerBudgetReleasesStream) {
     using namespace std::chrono_literals;
     for (const auto stage :
          {StalledHttpStage::CONNECT, StalledHttpStage::WRITE, StalledHttpStage::HEADERS, StalledHttpStage::BODY}) {
@@ -794,12 +806,13 @@ TEST(HttpSession, StalledExchange_CallerBudgetReleasesStreamAndMutex) {
         http::Options options;
         options.factory = factory;
         options.connect_timeout = 10ms;
-        http::Session session{std::move(options), "https", "203.0.113.10", 443};
+        http::ConnectionPool pool;
         const http::Request request;
         coro::ManualClock clock;
         coro::Loop loop{clock};
         auto task = [&]() -> coro::Task<void> {
-            const auto outcome = co_await coro::with_timeout(20ms, [&] { return session.exchange("/", request); });
+            const auto outcome = co_await coro::with_timeout(
+                20ms, [&] { return http::exchange("https://203.0.113.10/", request, options, &pool); });
             if (stage == StalledHttpStage::CONNECT) {
                 EXPECT_FALSE(outcome.timed_out);
                 EXPECT_TRUE(outcome.has_value());
@@ -814,9 +827,12 @@ TEST(HttpSession, StalledExchange_CallerBudgetReleasesStreamAndMutex) {
                 EXPECT_EQ(factory->closed_, 1);
             }
             EXPECT_EQ(factory->destroyed_, 1);
+            EXPECT_EQ(pool.idle_connection_count(), 0U);
+            EXPECT_EQ(pool.active_connection_count(), 0U);
             http::Request invalid;
             invalid.headers.emplace("Invalid Header", "value");
-            const auto next = co_await coro::with_timeout(1ms, [&] { return session.exchange("/", invalid); });
+            const auto next = co_await coro::with_timeout(
+                1ms, [&] { return http::exchange("https://203.0.113.10/", invalid, options, &pool); });
             EXPECT_FALSE(next.timed_out);
             if (next.has_value()) {
                 EXPECT_FALSE(next->has_value());
@@ -830,7 +846,7 @@ TEST(HttpSession, StalledExchange_CallerBudgetReleasesStreamAndMutex) {
     }
 }
 
-TEST(HttpSession, KeepAliveDeadline_LoopTimeControlsReuse) {
+TEST(HttpClientPool, KeepAliveDeadline_LoopTimeControlsReuse) {
     using namespace std::chrono_literals;
     for (const auto idle : {1999ms, 2000ms, 2001ms, 100000ms}) {
         SCOPED_TRACE(idle.count());
@@ -839,67 +855,67 @@ TEST(HttpSession, KeepAliveDeadline_LoopTimeControlsReuse) {
         factory->payloads = {response + response, response};
         http::Options options;
         options.factory = factory;
-        http::Session session{std::move(options), "http", "203.0.113.10", 8080};
+        http::ConnectionPool pool;
         const http::Request request;
         coro::ManualClock clock;
         coro::Loop loop{clock};
         auto task = [&]() -> coro::Task<void> {
-            EXPECT_TRUE((co_await session.exchange("/first", request)).has_value());
+            EXPECT_TRUE(
+                (co_await http::exchange("http://203.0.113.10:8080/first", request, options, &pool)).has_value());
             clock.advance(idle);
-            EXPECT_TRUE((co_await session.exchange("/second", request)).has_value());
+            EXPECT_TRUE(
+                (co_await http::exchange("http://203.0.113.10:8080/second", request, options, &pool)).has_value());
         };
         coro::run(loop, task());
         EXPECT_EQ(factory->tcp_calls, idle < 2s ? 1 : 2);
     }
 }
 
-TEST(HttpSession, KeepAliveDeadline_AbsentHeaderDoesNotExpire) {
+TEST(HttpClientPool, KeepAliveDeadline_AbsentHeaderDoesNotExpireWhenClientIdleTimeoutDisabled) {
     auto factory = std::make_shared<ScriptedSessionFactory>();
     const std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
     factory->payloads = {response + response};
     http::Options options;
     options.factory = factory;
-    http::Session session{std::move(options), "http", "203.0.113.10", 8080};
+    http::ConnectionPool pool{http::PoolOptions{.idle_timeout = std::chrono::seconds{0}}};
     const http::Request request;
     coro::ManualClock clock;
     coro::Loop loop{clock};
     auto task = [&]() -> coro::Task<void> {
-        EXPECT_TRUE((co_await session.exchange("/first", request)).has_value());
+        EXPECT_TRUE((co_await http::exchange("http://203.0.113.10:8080/first", request, options, &pool)).has_value());
         clock.advance(std::chrono::hours{1});
-        EXPECT_TRUE((co_await session.exchange("/second", request)).has_value());
+        EXPECT_TRUE((co_await http::exchange("http://203.0.113.10:8080/second", request, options, &pool)).has_value());
     };
     coro::run(loop, task());
     EXPECT_EQ(factory->tcp_calls, 1);
 }
 
-TEST(HttpSession, Close_ClearsThePreviousKeepAliveDeadline) {
+TEST(HttpClientPool, Close_ClearsThePreviousKeepAliveDeadline) {
     auto factory = std::make_shared<ScriptedSessionFactory>();
     const std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
     factory->payloads = {"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nKeep-Alive: timeout=2\r\n\r\n", response + response};
     http::Options options;
     options.factory = factory;
-    http::Session session{std::move(options), "http", "203.0.113.10", 8080};
+    http::ConnectionPool pool{http::PoolOptions{.idle_timeout = std::chrono::seconds{0}}};
     const http::Request request;
     coro::ManualClock clock;
     coro::Loop loop{clock};
     auto task = [&]() -> coro::Task<void> {
-        EXPECT_TRUE((co_await session.exchange("/first", request)).has_value());
-        session.close();
-        EXPECT_TRUE((co_await session.exchange("/second", request)).has_value());
+        EXPECT_TRUE((co_await http::exchange("http://203.0.113.10:8080/first", request, options, &pool)).has_value());
+        pool.close();
+        EXPECT_TRUE((co_await http::exchange("http://203.0.113.10:8080/second", request, options, &pool)).has_value());
         clock.advance(std::chrono::hours{1});
-        EXPECT_TRUE((co_await session.exchange("/third", request)).has_value());
+        EXPECT_TRUE((co_await http::exchange("http://203.0.113.10:8080/third", request, options, &pool)).has_value());
     };
     coro::run(loop, task());
     EXPECT_EQ(factory->tcp_calls, 2);
 }
 
-// Regression test for the DoH teardown crash: a close() landing while a second
-// exchange holds the session guard must not tear down the stream that exchange
-// borrowed; the close is deferred to the guard's checkpoint instead. With the
-// manual clock the second exchange is parked inside the connection's connect
-// check when the close lands; the legacy unconditional close() destroyed the
-// borrowed stream there (a use-after-free on resume, seen under ASan).
-TEST(HttpSession, close_DuringQueuedExchange_DefersTeardownUntilCompletion) {
+// Regression test for mid-exchange close(): a close() landing while a reused
+// connection is in flight must not tear down the stream that exchange borrowed;
+// teardown is deferred until the exchange finishes, and the next exchange opens
+// a fresh connection.
+TEST(HttpClientPool, close_DuringActiveExchange_DefersTeardownUntilCompletion) {
     auto factory = std::make_shared<ScriptedSessionFactory>();
     factory->payloads = {
         "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\none"
@@ -907,7 +923,7 @@ TEST(HttpSession, close_DuringQueuedExchange_DefersTeardownUntilCompletion) {
         "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nthree"};
     http::Options options;
     options.factory = factory;
-    http::Session session{std::move(options), "http", "203.0.113.10", 8080};
+    http::ConnectionPool pool;
     const http::Request request;
 
     std::optional<http::Response> first_response;
@@ -919,23 +935,22 @@ TEST(HttpSession, close_DuringQueuedExchange_DefersTeardownUntilCompletion) {
 
     auto task = [&]() -> coro::Task<void> {
         co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
-            auto first = group.spawn(session.exchange("/first", request));
-            auto second = group.spawn(session.exchange("/second", request));
-            // 2ms: the first exchange has completed on connection 1 and the
-            // second holds the session guard, parked in the connection's
-            // connect check. The close lands mid-exchange.
-            co_await coro::sleep_for(std::chrono::milliseconds{2});
-            session.close();
-            auto first_result = co_await first;
-            auto second_result = co_await second;
-            calls_before_third = factory->tcp_calls;
+            auto first_result = co_await http::exchange("http://203.0.113.10:8080/first", request, options, &pool);
             if (first_result.has_value()) {
                 first_response.emplace(std::move(*first_result));
             }
+            // Launch a second exchange that reuses connection 1 and parks inside
+            // ensure_connected() for 1ms; close() lands mid-exchange.
+            factory->signal->armed = true;
+            auto second = group.spawn(http::exchange("http://203.0.113.10:8080/second", request, options, &pool));
+            co_await factory->signal->entered.wait();
+            pool.close();
+            auto second_result = co_await second;
+            calls_before_third = factory->tcp_calls;
             if (second_result.has_value()) {
                 second_response.emplace(std::move(*second_result));
             }
-            auto third_result = co_await session.exchange("/third", request);
+            auto third_result = co_await http::exchange("http://203.0.113.10:8080/third", request, options, &pool);
             if (third_result.has_value()) {
                 third_response.emplace(std::move(*third_result));
             }
@@ -949,8 +964,7 @@ TEST(HttpSession, close_DuringQueuedExchange_DefersTeardownUntilCompletion) {
     EXPECT_EQ(first_response->text(), "one");
     ASSERT_TRUE(second_response.has_value());
     EXPECT_EQ(second_response->text(), "two");
-    // The second exchange reused connection 1; the deferred close dropped it
-    // only when that exchange completed.
+    // The second exchange reused connection 1; close() retired it only after completion.
     EXPECT_EQ(calls_before_third, 1);
     ASSERT_TRUE(third_response.has_value());
     EXPECT_EQ(third_response->text(), "three");

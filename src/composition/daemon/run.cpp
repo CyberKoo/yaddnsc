@@ -18,6 +18,7 @@
 #include "coro/stop_signals.h"
 #include "coro/task.hpp"
 #include "infrastructure/dns/resolver/dispatcher.h"  // IWYU pragma: keep — complete type required for DnsResolverPort conversion
+#include "infrastructure/http/connection_pool.h"
 #include "infrastructure/ip_source/adapter.h"
 #include "infrastructure/plugin/driver_gateway.h"
 
@@ -69,13 +70,14 @@ void checkpoint(const coro::StopSignals& signals) {
 
         // --- Tier 2: port adapters and event loop (loop tears down first) -----
         // `loop` is declared last so it joins offload workers before any port
-        // adapter, resolver, or driver shared library is destroyed.
-        ipsource::IpSourceAdapter ip_source{assets->http_options};
+        // adapter, connection pool, resolver, or driver shared library is destroyed.
+        http::ConnectionPool http_pool{};
+        ipsource::IpSourceAdapter ip_source{assets->http_options, &http_pool};
         CoroStopSignalAdapter stop_signal{signals};
         composition::detail::TracedLoop loop{logging};
 
         const auto outcome = composition::detail::run_with_driver_gateway(
-            loop.get(), assets->catalog, logging.logger(), assets->http_options,
+            loop.get(), assets->catalog, logging.logger(), assets->http_options, &http_pool,
             [&](plugin::DriverGateway& gateway) -> coro::Task<app::MainLoopOutcome> {
                 const app::Services services{
                     .resolver = *assets->dispatcher,

@@ -1,6 +1,6 @@
 //
 // Unit tests for the transient HTTP client and the transport helpers it sits on
-// (src/infrastructure/http/client.cpp and transport.cpp).
+// (src/infrastructure/http/exchange.cpp and transport.cpp).
 //
 // Covers: the redirect loop of Client (a hop opens a new connection and
 // rebuilds the request), the lost-connection recovery a transient hop inherits
@@ -35,9 +35,9 @@
 
 #include "coro/coro.h"
 #include "domain/network/inet_address.h"
-#include "infrastructure/http/client.h"
 #include "infrastructure/http/detail/transport.h"
 #include "infrastructure/http/error.h"
+#include "infrastructure/http/exchange.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/stream.h"
@@ -196,8 +196,7 @@ private:
 /// Run one transient exchange on the default (real) clock.
 [[nodiscard]] std::expected<http::Response, Error> exchange(const Options& options, const std::string& url,
                                                             const Request& request = NO_REQUEST) {
-    http::Client client{options};
-    return coro::run(client.exchange(url, request));
+    return coro::run(http::exchange(url, request, options));
 }
 
 [[nodiscard]] domain::InetAddress address_of(const std::string_view literal) {

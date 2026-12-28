@@ -13,17 +13,17 @@
 #include <yaddnsc/sdk/driver_abi.h>
 
 #include "coro/scope.hpp"
-#include "infrastructure/http/client.h"
 #include "infrastructure/http/error.h"
+#include "infrastructure/http/exchange.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/logging/level_enabled.h"
 
 namespace plugin::detail {
 
 coro::Task<std::expected<http::Response, DriverHttpError>> execute_driver_http(
-    const http::Options& options, const std::chrono::steady_clock::time_point deadline, const std::string_view url,
-    const http::Request& request) {
-    auto outcome = co_await coro::with_deadline(deadline, http::exchange(std::string(url), request, options));
+    const http::Options& options, http::ConnectionPool* pool, const std::chrono::steady_clock::time_point deadline,
+    const std::string_view url, const http::Request& request) {
+    auto outcome = co_await coro::with_deadline(deadline, http::exchange(std::string(url), request, options, pool));
 
     if (outcome.timed_out) {
         co_return std::unexpected(

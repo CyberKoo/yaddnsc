@@ -6,6 +6,10 @@
 
 #include "infrastructure/http/types.h"
 
+namespace http {
+class ConnectionPool;
+}  // namespace http
+
 namespace logging {
 class ExternalLogger;
 }  // namespace logging
@@ -17,6 +21,7 @@ class Bridge;
 /// Guaranteed to outlive every `cycle_nursery` drain; never owned by a session.
 struct BorrowedHost {
     const logging::ExternalLogger& logger;
+    http::ConnectionPool* http_pool{nullptr};
 };
 
 /// Shared per-gateway capabilities passed to every DriverSession.

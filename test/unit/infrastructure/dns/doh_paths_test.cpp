@@ -197,7 +197,7 @@ TEST(DohResolver, query_EndpointHostRejectedByTheReassembledUrl_IsAConfigError) 
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::CONFIG);
-    EXPECT_EQ(result.error().message, "invalid request URL");
+    EXPECT_TRUE(result.error().message.starts_with("invalid URL:"));
     EXPECT_EQ(factory->tls_calls, 0);
 }
 

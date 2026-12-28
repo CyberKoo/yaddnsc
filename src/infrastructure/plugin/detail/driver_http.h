@@ -16,6 +16,10 @@
 #include "coro/task.hpp"
 #include "infrastructure/http/types.h"
 
+namespace http {
+class ConnectionPool;
+}  // namespace http
+
 namespace plugin::detail {
 
 struct DriverHttpError {
@@ -26,10 +30,11 @@ struct DriverHttpError {
 
 /// Execute one driver HTTP request on the loop with a deadline, translating
 /// timeout, cancellation, and HTTP client errors into the plugin ABI status
-/// vocabulary.
+/// vocabulary. An optional borrowed `pool` enables connection reuse across
+/// driver exchanges.
 [[nodiscard]] coro::Task<std::expected<http::Response, DriverHttpError>> execute_driver_http(
-    const http::Options& options, std::chrono::steady_clock::time_point deadline, std::string_view url,
-    const http::Request& request);
+    const http::Options& options, http::ConnectionPool* pool, std::chrono::steady_clock::time_point deadline,
+    std::string_view url, const http::Request& request);
 
 }  // namespace plugin::detail
 

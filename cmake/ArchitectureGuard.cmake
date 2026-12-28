@@ -102,11 +102,29 @@ guard_check("HTTP must not include concrete DNS implementations (inject HostReso
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.cpp)
-guard_check("HTTP protocol sub-layer must not depend on parent HTTP client/session/types"
-    "${INC_RE}[<\"]infrastructure/http/(types|client|persistent_client|detail/|session|redirect|redirect_exchange|transport|wire_request)"
+guard_check("HTTP protocol sub-layer must not depend on parent HTTP exchange/pool/types"
+    "${INC_RE}[<\"]infrastructure/http/(types|exchange|connection_pool|detail/|pool_key|pooled_connection|h1_connection|session_policy|redirect|redirect_exchange|transport|wire_request)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.cpp)
+
+# HTTP detail headers are private to the HTTP module; external modules consume
+# only the public headers under src/infrastructure/http/.
+file(GLOB_RECURSE non_http_src_files RELATIVE ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/*.h
+    ${PROJECT_SOURCE_DIR}/src/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/*.cpp)
+list(FILTER non_http_src_files EXCLUDE REGEX "^src/infrastructure/http/")
+foreach (f ${non_http_src_files})
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}[<\"]infrastructure/http/detail/")
+    foreach (line ${lines})
+        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
+            continue()
+        endif ()
+        string(STRIP "${line}" stripped)
+        set(violations "${violations}\n  ${f}: HTTP detail headers are private to src/infrastructure/http/\n      ${stripped}")
+    endforeach ()
+endforeach ()
 
 # ------------------------------------------------------------------------------
 # 1. domain: no infrastructure, upper layers, coro, third-party libraries or

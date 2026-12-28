@@ -79,9 +79,9 @@ DriverGateway::DriverGateway(const DriverCatalog& catalog, const logging::Extern
                              const coro::LoopPoster poster, coro::NurseryToken cycle_nursery, Options options)
     : catalog_(catalog), cycle_nursery_(std::move(cycle_nursery)) {
     auto shared_http = std::make_shared<const http::Options>(std::move(options.http));
-    auto shared_bridge = std::make_shared<Bridge>(poster, shared_http, options.exchange_budget);
+    auto shared_bridge = std::make_shared<Bridge>(poster, shared_http, options.exchange_budget, options.pool);
     dependencies_ = std::make_shared<const SessionDependencies>(SessionDependencies{
-        BorrowedHost{logger}, std::move(shared_http), options.exchange_budget, std::move(shared_bridge)});
+        BorrowedHost{logger, options.pool}, std::move(shared_http), options.exchange_budget, std::move(shared_bridge)});
 }
 
 DriverGateway::~DriverGateway() noexcept = default;

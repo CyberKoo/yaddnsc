@@ -9,6 +9,10 @@
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
 
+namespace http {
+class ConnectionPool;
+}  // namespace http
+
 namespace composition::detail {
 
 /// Failure returned when assembling a DriverCatalog from config/driver files.
@@ -24,7 +28,8 @@ struct CatalogLoadError {
     const domain::DriverSettings& settings);
 
 /// Shared driver-gateway options for daemon and `config test` sessions.
-[[nodiscard]] plugin::DriverGateway::Options make_gateway_options(const http::Options& options);
+[[nodiscard]] plugin::DriverGateway::Options make_gateway_options(const http::Options& options,
+                                                                  http::ConnectionPool* pool = nullptr);
 
 }  // namespace composition::detail
 

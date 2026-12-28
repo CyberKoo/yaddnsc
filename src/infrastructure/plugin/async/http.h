@@ -14,6 +14,10 @@
 #include "infrastructure/plugin/async/event_packet.h"
 #include "infrastructure/plugin/async/services.h"
 
+namespace http {
+class ConnectionPool;
+}  // namespace http
+
 namespace plugin {
 
 struct AsyncHttpCompletion {
@@ -53,8 +57,9 @@ public:
         AsyncHttpPump* pump_{nullptr};
     };
 
-    AsyncHttpPump(std::shared_ptr<const http::Options> options, std::chrono::milliseconds budget);
-    AsyncHttpPump(http::Options options, std::chrono::milliseconds budget);
+    AsyncHttpPump(std::shared_ptr<const http::Options> options, std::chrono::milliseconds budget,
+                  http::ConnectionPool* http_pool = nullptr);
+    AsyncHttpPump(http::Options options, std::chrono::milliseconds budget, http::ConnectionPool* http_pool = nullptr);
     ~AsyncHttpPump();
 
     AsyncHttpPump(const AsyncHttpPump&) = delete;

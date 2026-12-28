@@ -1,11 +1,14 @@
 //
-// http — connection policy for a persistent session.
+// http — connection policy for an HTTP/1.x connection.
 //
 
 #include "session_policy.h"
 
 #include <algorithm>
 #include <chrono>
+
+#include "infrastructure/http/detail/pooled_connection.h"
+#include "infrastructure/http/error.h"
 
 namespace http {
 namespace {
@@ -53,6 +56,12 @@ bool SessionPolicy::expired(const coro::TimePoint now) const noexcept {
 void SessionPolicy::reset() noexcept {
     remaining_.reset();
     deadline_.reset();
+}
+
+bool should_retry_exchange(const detail::ExchangeFailure& failure, const Method method, const bool replay_safe,
+                           const bool reused, const int attempt) noexcept {
+    return attempt == 0 && (failure.definitely_unprocessed || (failure.error.code == ErrorCode::CONNECTION_LOST &&
+                                                               SessionPolicy::may_replay(method, replay_safe, reused)));
 }
 
 }  // namespace http

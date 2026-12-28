@@ -55,7 +55,8 @@
 #include "infrastructure/dns/transport/exchange.h"
 #include "infrastructure/http/detail/transport.h"
 #include "infrastructure/http/error.h"
-#include "infrastructure/http/persistent_client.h"
+#include "infrastructure/http/connection_pool.h"
+#include "infrastructure/http/exchange.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/datagram.h"
@@ -309,15 +310,16 @@ private:
 // HTTP over a real TCP connection
 // ---------------------------------------------------------------------------
 
-TEST(NetCoroHttp, persistentClient_twoExchanges_reuseOneConnection) {
+TEST(NetCoroHttp, pooledExchange_twoExchanges_reuseOneConnection) {
     LoopbackHttpServer server{2};
     http::Options options;
-    http::PersistentClient client{fmt::format("http://127.0.0.1:{}", server.port()), options};
+    http::ConnectionPool pool;
+    const std::string base = fmt::format("http://127.0.0.1:{}", server.port());
 
     auto sent = [&]() -> coro::Task<std::pair<std::string, std::string>> {
         http::Request request;
-        const auto first = co_await client.exchange("/first", request);
-        const auto second = co_await client.exchange("/second", request);
+        const auto first = co_await http::exchange(base + "/first", request, options, &pool);
+        const auto second = co_await http::exchange(base + "/second", request, options, &pool);
         co_return std::pair{first ? std::string(first->text()) : std::string{"<error>"},
                             second ? std::string(second->text()) : std::string{"<error>"}};
     };

@@ -39,7 +39,8 @@ namespace {
 
 }  // namespace
 
-IpSourceAdapter::IpSourceAdapter(http::Options http_options) : options_(std::move(http_options)) {}
+IpSourceAdapter::IpSourceAdapter(http::Options http_options, http::ConnectionPool* pool)
+    : options_(std::move(http_options)), pool_(pool) {}
 
 coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSourceError>> IpSourceAdapter::resolve(
     app::IpSourceQuery query) {
@@ -51,7 +52,7 @@ coro::Task<std::expected<std::vector<domain::AddressCandidate>, domain::IpSource
                 co_return co_await source.resolve();
             }
             case domain::IpSource::HTTP: {
-                HttpIpSource source{std::move(query.param), family, std::move(query.interface), options_};
+                HttpIpSource source{std::move(query.param), family, std::move(query.interface), options_, pool_};
                 co_return co_await source.resolve();
             }
             case domain::IpSource::MDNS: {

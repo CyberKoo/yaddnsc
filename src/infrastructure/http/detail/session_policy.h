@@ -1,5 +1,5 @@
 //
-// http — connection policy for a persistent session.
+// http — connection policy for an HTTP/1.x connection.
 //
 
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_DETAIL_SESSION_POLICY_H
@@ -12,6 +12,10 @@
 
 namespace http {
 
+namespace detail {
+struct ExchangeFailure;
+}  // namespace detail
+
 /// One connection's keep-alive budget and its lost-connection replay rule.
 ///
 /// The protocol layer reports what the peer did (ResponseFraming); this unit is
@@ -20,8 +24,8 @@ namespace http {
 ///
 /// Failure: none — every decision here is a predicate over framing facts, the
 /// request's own policy and the accumulated budget.
-/// Thread safety: not thread-safe on its own; it is owned by a Session and used
-/// under that session's lock.
+/// Thread safety: not thread-safe on its own; owned by H1Connection on the loop
+/// thread (no locking required).
 class SessionPolicy {
 public:
     /// Whether a lost connection may be recovered from by sending the request
@@ -50,6 +54,12 @@ private:
     /// Idle window the peer granted; checked on reuse, never by a timer.
     std::optional<coro::TimePoint> deadline_;
 };
+
+/// Whether a failed exchange attempt should be retried once on a fresh
+/// connection (`attempt == 0`, guaranteed unprocessed, or `CONNECTION_LOST`
+/// permitted by `SessionPolicy::may_replay`).
+[[nodiscard]] bool should_retry_exchange(const detail::ExchangeFailure& failure, Method method, bool replay_safe,
+                                         bool reused, int attempt) noexcept;
 
 }  // namespace http
 

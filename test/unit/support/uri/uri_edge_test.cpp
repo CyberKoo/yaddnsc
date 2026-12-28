@@ -325,3 +325,9 @@ TEST(UriEdgeTest, ErrorMessage_CoversAllValues) {
         EXPECT_FALSE(error_message(err).empty()) << static_cast<int>(err);
     }
 }
+
+TEST(UriEdgeTest, MakeAbsoluteUrl_BracketsIpv6AndKeepsPort) {
+    EXPECT_EQ(support::make_absolute_url("https", "2001:db8::1", 443, "/query?x=1"),
+              "https://[2001:db8::1]:443/query?x=1");
+    EXPECT_EQ(support::make_absolute_url("http", "example.test", 8080, "/"), "http://example.test:8080/");
+}

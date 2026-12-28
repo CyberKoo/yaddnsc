@@ -112,7 +112,6 @@ TEST(CompositionAssembly, MakeCoroHttpOptions_LeavesTheTransportDefaultsAlone) {
     EXPECT_EQ(options.follow_redirects, defaults.follow_redirects);
     EXPECT_EQ(options.max_redirects, defaults.max_redirects);
     EXPECT_EQ(options.connect_timeout, defaults.connect_timeout);
-    EXPECT_EQ(options.queue_timeout, defaults.queue_timeout);
     EXPECT_EQ(options.address_family, defaults.address_family);
     EXPECT_EQ(options.factory, defaults.factory);
 }

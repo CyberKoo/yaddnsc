@@ -8,28 +8,23 @@
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/types.h"
 
-namespace support {
-class Uri;
-}  // namespace support
-
 namespace http {
-class Session;
+class ConnectionPool;
 
 namespace detail {
-/// One logical exchange owns the redirect budget, even when it leaves a
-/// persistent origin. Borrows options/session through completion. Cancellation
-/// propagates; HTTP failures are values. Loop-thread only.
+
+/// Execute one logical HTTP exchange (including redirect hops).
+///
+/// When `pool` is non-null, every hop goes through `pool` so same-origin and
+/// cross-origin redirects reuse and populate pooled connections seamlessly.
+/// When `pool` is null, every hop opens and closes its own connection directly
+/// without constructing any pool state.
+/// Lifetime: borrows `options` and `pool` through completion.
+/// Thread safety: loop thread only.
 [[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(std::string url, const Request& request,
                                                                             const Options& options,
-                                                                            Session* initial_session = nullptr,
-                                                                            bool session_locked = false);
+                                                                            ConnectionPool* pool = nullptr);
 
-/// Overload for callers that already hold a validated parsed Uri (such as
-/// PersistentClient), avoiding any URL serialize -> re-parse round trip.
-[[nodiscard]] coro::Task<std::expected<Response, Error>> exchange_redirects(support::Uri uri, const Request& request,
-                                                                            const Options& options,
-                                                                            Session* initial_session = nullptr,
-                                                                            bool session_locked = false);
 }  // namespace detail
 }  // namespace http
 

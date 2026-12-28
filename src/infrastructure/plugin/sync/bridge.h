@@ -13,7 +13,7 @@
 //          loop.post(spawn serve)
 //          future.wait_until(deadline)    serve(call)  [structured child of
 //          future.get()  <---- set_value <---            the bound Nursery]
-//                                            http::Client::exchange
+//                                            http::exchange
 //
 // Why a promise is allowed here (the third synchronization boundary in the
 // system, after Loop::post and the pool's submit queue): the plugin C ABI is
@@ -61,6 +61,10 @@
 #include "coro/notification.hpp"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
 #include "coro/task.hpp"
 #include "infrastructure/http/types.h"
+
+namespace http {
+class ConnectionPool;
+}  // namespace http
 
 namespace plugin {
 
@@ -165,6 +169,7 @@ struct BridgeState {
     std::shared_ptr<const http::Options> options;
     std::chrono::milliseconds wait_budget{0};
     SteadyNowFn steady_now = &std::chrono::steady_clock::now;
+    http::ConnectionPool* http_pool{nullptr};
 };
 
 /// Loop side: perform the exchange and fulfil the promise on every path.
@@ -195,15 +200,17 @@ struct BridgeState {
 class Bridge {
 public:
     /// @param poster        Loop posting handle (acquired via coro::loop_poster).
-    /// @param options       Shared immutable HTTP policy for the loop-side client.
+    /// @param options       Shared immutable HTTP policy for the loop-side exchange.
     /// @param wait_budget   Real-time budget for admission and I/O. The loop
     ///                      translates the remaining budget to its own clock;
     ///                      worker expiry cancels the loop-side request.
-    Bridge(coro::LoopPoster poster, std::shared_ptr<const http::Options> options,
-           std::chrono::milliseconds wait_budget);
+    /// @param http_pool     Optional borrowed connection pool (must outlive every call).
+    Bridge(coro::LoopPoster poster, std::shared_ptr<const http::Options> options, std::chrono::milliseconds wait_budget,
+           http::ConnectionPool* http_pool = nullptr);
 
     /// Convenience overload wrapping value HTTP options for standalone callers.
-    Bridge(coro::LoopPoster poster, http::Options options, std::chrono::milliseconds wait_budget);
+    Bridge(coro::LoopPoster poster, http::Options options, std::chrono::milliseconds wait_budget,
+           http::ConnectionPool* http_pool = nullptr);
 
     ~Bridge();
 

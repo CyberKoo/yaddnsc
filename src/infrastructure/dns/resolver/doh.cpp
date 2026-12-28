@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <coroutine>  // IWYU pragma: keep — coroutine lowering
 #include <expected>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,8 +20,9 @@
 #include "infrastructure/dns/codec/util.hpp"
 #include "infrastructure/dns/codec/validator.h"
 #include "infrastructure/dns/resolver/query_budget.hpp"
+#include "infrastructure/http/connection_pool.h"
 #include "infrastructure/http/error.h"
-#include "infrastructure/http/persistent_client.h"
+#include "infrastructure/http/exchange.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/options.h"
 #include "support/fmt.hpp"
@@ -40,8 +41,6 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
         case http::ErrorCode::INVALID_REQUEST:
         case http::ErrorCode::REDIRECT_LIMIT_EXCEEDED:
             return {domain::DnsError::PARSE, std::move(error.message)};
-        case http::ErrorCode::QUEUE_TIMEOUT:
-            return {domain::DnsError::RETRY, std::move(error.message)};
         case http::ErrorCode::INVALID_URL:
             return {domain::DnsError::CONFIG, std::move(error.message)};
         default:
@@ -50,8 +49,8 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
 }
 
 [[nodiscard]] coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query_once(
-    http::PersistentClient::Lease& lease, const std::string& target, [[maybe_unused]] const std::uint64_t resolver_id,
-    std::string host, const domain::RecordKind kind) {
+    const http::Options& options, http::ConnectionPool& pool, const std::string& url,
+    [[maybe_unused]] const std::uint64_t resolver_id, std::string host, const domain::RecordKind kind) {
     // RFC 8484 §4.1: Message ID SHOULD be 0 to maximize HTTP cacheability.
     auto query_bytes = dns::build_padded_query(host, to_record_type(kind), std::uint16_t{0});
     if (!query_bytes) {
@@ -64,7 +63,7 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
     request.headers.emplace("Accept", "application/dns-message");
     request.set_body(*query_bytes);
 
-    auto response = co_await lease.exchange(target, request);
+    auto response = co_await http::exchange(url, request, options, &pool);
     if (!response) {
         co_return std::unexpected(map_http_error(std::move(response.error())));
     }
@@ -95,32 +94,36 @@ DohResolver::DohResolver(const DohEndpoint& endpoint, http::Options options, Pol
     : DohResolver(endpoint.uri, std::move(options), policy) {}
 
 DohResolver::DohResolver(const support::Uri& endpoint, http::Options options, Policy policy)
-    : target_(endpoint.target()), policy_(policy) {
+    : url_(support::make_absolute_url(
+          endpoint.get_schema(), endpoint.get_host(),
+          static_cast<std::uint16_t>(endpoint.get_port() > 0 ? endpoint.get_port()
+                                                             : (endpoint.get_schema() == "https" ? 443 : 80)),
+          endpoint.target())),
+      policy_(policy) {
+    if ((endpoint.get_schema() != "http" && endpoint.get_schema() != "https") || endpoint.get_host().empty()) {
+        throw std::invalid_argument(fmt::format(R"(invalid DoH endpoint URL: "{}")", http::redacted_url(url_)));
+    }
     options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
     options.follow_redirects = false;
     options.limits.max_body_bytes = std::min(options.limits.max_body_bytes, MAX_RESPONSE_SIZE);
     if (options.connect_timeout.count() <= 0 || options.connect_timeout > policy_.connect_budget) {
         options.connect_timeout = policy_.connect_budget;
     }
-    options.queue_timeout = std::chrono::milliseconds::zero();
-    client_ = std::make_unique<http::PersistentClient>(endpoint.get_origin(), std::move(options));
+    options_ = std::make_unique<http::Options>(std::move(options));
+    pool_ = std::make_unique<http::ConnectionPool>();
 }
 
 DohResolver::~DohResolver() = default;
 
 coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DohResolver::query(
     std::string host, const domain::RecordKind kind) {
-    auto lease = co_await client_->acquire();
-    if (!lease) {
-        co_return std::unexpected(map_http_error(std::move(lease.error())));
-    }
     co_return co_await detail::bounded_query(
-        [this, &lease, &host, kind]() { return query_once(*lease, target_, id(), std::move(host), kind); }, policy_);
+        [this, &host, kind]() { return query_once(*options_, *pool_, url_, id(), std::move(host), kind); }, policy_);
 }
 
 void DohResolver::close() noexcept {
-    if (client_ != nullptr) {
-        client_->close();
+    if (pool_ != nullptr) {
+        pool_->close();
     }
 }
 

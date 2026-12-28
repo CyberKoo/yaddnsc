@@ -11,6 +11,10 @@
 #include "coro/host.h"
 #include "infrastructure/http/types.h"
 
+namespace http {
+class ConnectionPool;
+}  // namespace http
+
 namespace logging {
 class ExternalLogger;
 }  // namespace logging
@@ -26,6 +30,8 @@ class DriverGateway final : public app::GatewayPort {
 public:
     struct Options {
         http::Options http{};
+        /// Optional borrowed connection pool; must outlive every session drain.
+        http::ConnectionPool* pool{nullptr};
         std::chrono::milliseconds exchange_budget{5000};
     };
 

@@ -42,8 +42,9 @@ struct AsyncOp {
 struct AsyncHttpPump::State {
     enum class Phase { RUNNING, STOPPING, CANCELLED, FINISHING, DONE };
 
-    State(std::shared_ptr<const http::Options> client_options, const std::chrono::milliseconds exchange_budget)
-        : options(std::move(client_options)), budget(exchange_budget) {}
+    State(std::shared_ptr<const http::Options> client_options, const std::chrono::milliseconds exchange_budget,
+          http::ConnectionPool* pool)
+        : options(std::move(client_options)), http_pool(pool), budget(exchange_budget) {}
 
     [[nodiscard]] AsyncOp* find_op(const std::uint64_t op_id) noexcept {
         for (const auto& op : ops) {
@@ -108,7 +109,8 @@ struct AsyncHttpPump::State {
                     }
                     scope.throw_if_cancelled();
                     const auto deadline = co_await coro::current_time() + state->budget;
-                    co_return co_await detail::execute_driver_http(*state->options, deadline, op->url, op->request);
+                    co_return co_await detail::execute_driver_http(*state->options, state->http_pool, deadline, op->url,
+                                                                   op->request);
                 });
 
             if (scoped.cancelled) {
@@ -203,6 +205,7 @@ struct AsyncHttpPump::State {
     }
 
     std::shared_ptr<const http::Options> options;
+    http::ConnectionPool* http_pool{nullptr};
     std::chrono::milliseconds budget;
     coro::Nursery* group{nullptr};
     std::deque<AsyncHttpCompletion> completions;
@@ -225,11 +228,13 @@ AsyncHttpPump::NurseryBinding::~NurseryBinding() noexcept {
     }
 }
 
-AsyncHttpPump::AsyncHttpPump(std::shared_ptr<const http::Options> options, const std::chrono::milliseconds budget)
-    : state_(std::make_shared<State>(std::move(options), budget)) {}
+AsyncHttpPump::AsyncHttpPump(std::shared_ptr<const http::Options> options, const std::chrono::milliseconds budget,
+                             http::ConnectionPool* http_pool)
+    : state_(std::make_shared<State>(std::move(options), budget, http_pool)) {}
 
-AsyncHttpPump::AsyncHttpPump(http::Options options, const std::chrono::milliseconds budget)
-    : AsyncHttpPump(std::make_shared<const http::Options>(std::move(options)), budget) {}
+AsyncHttpPump::AsyncHttpPump(http::Options options, const std::chrono::milliseconds budget,
+                             http::ConnectionPool* http_pool)
+    : AsyncHttpPump(std::make_shared<const http::Options>(std::move(options)), budget, http_pool) {}
 
 AsyncHttpPump::~AsyncHttpPump() = default;
 

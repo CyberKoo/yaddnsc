@@ -178,6 +178,10 @@ private:
     std::string host_bracketed_;  ///< "[host]" spelling of an IPv6 host; empty otherwise
 };
 
+/// Reassemble an origin and target into an absolute URI, bracketing IPv6 hosts.
+[[nodiscard]] std::string make_absolute_url(std::string_view scheme, std::string_view host, std::uint16_t port,
+                                            std::string_view target);
+
 }  // namespace support
 
 #endif  // YADDNSC_SUPPORT_URI_URI_H
