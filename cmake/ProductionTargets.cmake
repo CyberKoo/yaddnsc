@@ -81,6 +81,8 @@ add_library(yaddnsc_net STATIC
     src/infrastructure/network/tls/trust_store.cpp
     src/infrastructure/network/tls/session_config.cpp
     src/infrastructure/network/transport/udp_socket.cpp
+    src/infrastructure/network/transport/quic_stream.cpp
+    src/infrastructure/network/transport/quic_connection.cpp
     src/infrastructure/network/tls/cert_util.cpp
     src/infrastructure/network/factory/default_stream_factory.cpp
 )
@@ -90,7 +92,7 @@ if (YADDNSC_HAS_QUIC)
         src/infrastructure/network/quic/error_classifier.cpp
         src/infrastructure/network/quic/io_pump.cpp
         src/infrastructure/network/quic/connection.cpp
-        src/infrastructure/network/quic/stream_exchange.cpp
+        src/infrastructure/network/quic/stream.cpp
         src/infrastructure/network/factory/default_quic_factory.cpp
     )
 endif ()

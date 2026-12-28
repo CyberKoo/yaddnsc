@@ -50,6 +50,7 @@
 #include "infrastructure/network/tls/context.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/quic_connection.h"
+#include "infrastructure/network/transport/quic_options.h"
 #include "infrastructure/network/transport/socket_ops.h"
 #include "support/bytes.hpp"
 #include "support/platform/fd.hpp"
@@ -156,6 +157,16 @@ int select_doq_alpn(SSL*, const unsigned char** out, unsigned char* outlen, cons
     return SSL_TLSEXT_ERR_ALERT_FATAL;
 }
 
+int select_non_doq_alpn(SSL*, const unsigned char** out, unsigned char* outlen, const unsigned char* in,
+                        const unsigned int inlen, void*) noexcept {
+    static constexpr unsigned char H3_ALPN[] = {2, 'h', '3'};
+    if (SSL_select_next_proto(const_cast<unsigned char**>(out), outlen, H3_ALPN, sizeof(H3_ALPN), in, inlen) ==
+        OPENSSL_NPN_NEGOTIATED) {
+        return SSL_TLSEXT_ERR_OK;
+    }
+    return SSL_TLSEXT_ERR_ALERT_FATAL;
+}
+
 [[nodiscard]] std::vector<std::uint8_t> build_a_response(const std::span<const std::uint8_t> query,
                                                          const std::array<std::uint8_t, 4> ip) {
     std::size_t pos = 12;
@@ -229,13 +240,13 @@ public:
     using ActionHook = std::function<ServerAction(std::string_view qname, int request_index)>;
 
     LoopbackDoqServer(const EphemeralCert& cert, const std::array<std::uint8_t, 4> answer_ip,
-                      ActionHook action_hook = {})
+                      ActionHook action_hook = {}, const SSL_CTX_alpn_select_cb_func alpn_cb = &select_doq_alpn)
         : answer_ip_(answer_ip), action_hook_(std::move(action_hook)) {
         ctx_.reset(SSL_CTX_new(OSSL_QUIC_server_method()));
         EXPECT_NE(ctx_, nullptr);
         EXPECT_EQ(SSL_CTX_use_certificate(ctx_.get(), cert.cert.get()), 1);
         EXPECT_EQ(SSL_CTX_use_PrivateKey(ctx_.get(), cert.key.get()), 1);
-        SSL_CTX_set_alpn_select_cb(ctx_.get(), &select_doq_alpn, nullptr);
+        SSL_CTX_set_alpn_select_cb(ctx_.get(), alpn_cb, nullptr);
 
         auto opened = net::detail::open_udp_socket(domain::AddressFamily::IPV4);
         EXPECT_TRUE(opened.has_value());
@@ -296,6 +307,8 @@ private:
 
     struct ActiveConn {
         SslPtr conn;
+        bool closing{false};
+        std::uint64_t close_error_code{0};
         std::vector<PendingStream> streams;
     };
 
@@ -344,7 +357,6 @@ private:
                 }
 
                 bool close_conn = false;
-                std::uint64_t close_error_code = 0;
                 for (auto it = active.streams.begin(); it != active.streams.end();) {
                     if (!it->read_done) {
                         std::array<std::uint8_t, 4096> buf{};
@@ -440,7 +452,7 @@ private:
 
                         if (it->action.kind == StreamActionKind::CLOSE_CONN) {
                             close_conn = true;
-                            close_error_code = it->action.error_code;
+                            active.close_error_code = it->action.error_code;
                             break;
                         }
 
@@ -480,14 +492,25 @@ private:
                     }
                 }
 
-                if (close_conn) {
-                    active.streams.clear();
-                    const SSL_SHUTDOWN_EX_ARGS shutdown_args{.quic_error_code = close_error_code,
+                if (close_conn || active.closing) {
+                    // Close the connection without waiting to flush stream data
+                    // before tearing down stream objects so OpenSSL emits
+                    // CONNECTION_CLOSE immediately instead of preceding it with
+                    // per-stream resets.
+                    active.closing = true;
+                    const SSL_SHUTDOWN_EX_ARGS shutdown_args{.quic_error_code = active.close_error_code,
                                                              .quic_reason = nullptr};
-                    [[maybe_unused]] const int shutdown_ok =
-                        SSL_shutdown_ex(active.conn.get(), SSL_SHUTDOWN_FLAG_RAPID | SSL_SHUTDOWN_FLAG_NO_BLOCK,
-                                        &shutdown_args, sizeof(shutdown_args));
+                    const int shutdown_ok = SSL_shutdown_ex(
+                        active.conn.get(),
+                        SSL_SHUTDOWN_FLAG_RAPID | SSL_SHUTDOWN_FLAG_NO_STREAM_FLUSH | SSL_SHUTDOWN_FLAG_NO_BLOCK,
+                        &shutdown_args, sizeof(shutdown_args));
                     SSL_handle_events(active.conn.get());
+                    SSL_CONN_CLOSE_INFO close_info{};
+                    if (shutdown_ok == 1 ||
+                        SSL_get_conn_close_info(active.conn.get(), &close_info, sizeof(close_info)) == 1) {
+                        active.closing = false;
+                        active.streams.clear();
+                    }
                 }
             }
         }
@@ -568,6 +591,27 @@ TEST(DoqComponentTest, FailsClosedWhenHostnameDoesNotMatchCertificate) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, domain::DnsError::CONNECTION);
     EXPECT_NE(result.error().message.find("TLS handshake"), std::string::npos);
+}
+
+TEST(DoqComponentTest, FailsClosedWhenServerAlpnDoesNotMatchDoq) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    LoopbackDoqServer server(cert, {203, 0, 113, 99}, {}, &select_non_doq_alpn);
+
+    auto tls_ctx =
+        net::TlsContext::create(net::TlsTrustOptions{.verify_peer = true, .ca_bundle = cert.pem_path.string()});
+    ASSERT_TRUE(tls_ctx.has_value());
+    auto quic_ctx = net::QuicContext::create_from(**tls_ctx);
+    ASSERT_TRUE(quic_ctx.has_value());
+
+    dns::DoqOptions options;
+    options.quic_context = *quic_ctx;
+    options.resolve = loopback_resolver();
+    dns::DoqResolver resolver("doq.test", server.port(), std::move(options));
+
+    coro::Loop loop;
+    const auto result = coro::run(loop, resolver.query("a.example.com", domain::RecordKind::A));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, domain::DnsError::CONNECTION);
 }
 
 TEST(DoqComponentTest, TimesOutCleanlyAgainstUnresponsiveUdpPort) {
@@ -951,10 +995,10 @@ TEST(DoqComponentTest, ConnectionFailureAndCloseWakeSiblingParkedInIoPump) {
                                                              const net::ConnectOptions& options,
                                                              const net::TlsOptions& tls_options,
                                                              std::shared_ptr<const net::QuicContext> quic_context,
-                                                             const net::QuicAppErrorCodes app_errors) override {
+                                                             const net::QuicOptions& quic_options) override {
                 ++created_count;
                 auto conn =
-                    inner_.create_quic(address, port, options, tls_options, std::move(quic_context), app_errors);
+                    inner_.create_quic(address, port, options, tls_options, std::move(quic_context), quic_options);
                 last_connection = conn.get();
                 return conn;
             }

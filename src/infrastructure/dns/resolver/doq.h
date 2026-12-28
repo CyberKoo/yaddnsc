@@ -62,9 +62,10 @@ struct DoqOptions : TransportEndpointOptions {
 /// connection setup happens under caller admission, outside the attempt budget
 /// (consistent with DoT and DoH). Each admitted attempt bounds bootstrap and
 /// I/O via the injected policy. Cancelling one query resets only its stream
-/// and propagates without dropping sibling queries; peer stream resets and
-/// stream-limit refusals are isolated to the failing query without dropping the
-/// shared connection, and RFC 9250 §4.3 error codes are mapped by category
+/// and propagates without dropping sibling queries; peer stream resets are
+/// isolated to the failing query without dropping the shared connection (while
+/// stream-limit backpressure waits for MAX_STREAMS credit within the attempt
+/// budget), and RFC 9250 §4.3 error codes are mapped by category
 /// (DOQ_PROTOCOL_ERROR -> PARSE; DOQ_EXCESSIVE_LOAD / DOQ_INTERNAL_ERROR /
 /// DOQ_REQUEST_CANCELLED -> RETRY). Malformed, oversized, or truncated replies
 /// become PARSE; transport/bootstrap/TLS failures become CONNECTION. A lost

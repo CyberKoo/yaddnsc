@@ -25,6 +25,8 @@
 #include "infrastructure/dns/transport/dial.hpp"
 #include "infrastructure/network/factory/default_quic_factory.h"
 #include "infrastructure/network/transport/quic_connection.h"
+#include "infrastructure/network/transport/quic_options.h"
+#include "infrastructure/network/transport/quic_stream.h"
 #include "support/fmt.hpp"
 
 namespace dns {
@@ -44,6 +46,12 @@ constexpr std::uint64_t DOQ_UNSPECIFIED_ERROR = 0x05;
 constexpr net::QuicAppErrorCodes DOQ_APP_ERRORS{
     .graceful_close = DOQ_NO_ERROR,
     .stream_cancel = DOQ_REQUEST_CANCELLED,
+};
+
+constexpr net::QuicOptions DOQ_QUIC_OPTIONS{
+    .app_errors = DOQ_APP_ERRORS,
+    .incoming_streams = net::QuicIncomingStreamPolicy::REJECT,
+    .incoming_stream_reject_code = DOQ_PROTOCOL_ERROR,
 };
 
 [[nodiscard]] std::string format_doq_app_error(const std::uint64_t code) {
@@ -86,9 +94,6 @@ constexpr net::QuicAppErrorCodes DOQ_APP_ERRORS{
         case net::QuicStreamErrorCode::RESPONSE_TOO_LARGE:
             return {.error = {domain::DnsError::PARSE, "DoQ server response exceeded framing limit"},
                     .action = Action::KEEP};
-        case net::QuicStreamErrorCode::STREAM_LIMIT:
-            return {.error = {domain::DnsError::RETRY, "DoQ connection reached peer stream concurrency limit"},
-                    .action = Action::KEEP};
         case net::QuicStreamErrorCode::STREAM_RESET: {
             if (!error.app_error_code()) {
                 return {.error = {domain::DnsError::RETRY, "DoQ stream reset by peer"}, .action = Action::KEEP};
@@ -109,6 +114,12 @@ constexpr net::QuicAppErrorCodes DOQ_APP_ERRORS{
                               fmt::format("DoQ server closed connection with {}", format_doq_app_error(app_code))},
                     .action = action};
         }
+        case net::QuicStreamErrorCode::END_OF_STREAM:
+        case net::QuicStreamErrorCode::CLOSED:
+        case net::QuicStreamErrorCode::INVALID_STATE:
+        case net::QuicStreamErrorCode::INCOMING_STREAMS_DISABLED:
+            return {.error = {domain::DnsError::CONNECTION, "DoQ stream exchange failed"},
+                    .action = Action::DROP_AND_REPAIR};
     }
     return {.error = {domain::DnsError::CONNECTION, "DoQ stream exchange failed"}, .action = Action::DROP_AND_REPAIR};
 }
@@ -244,10 +255,15 @@ coro::Task<std::expected<DoqResolver::AcquiredConnection, domain::DnsErrorInfo>>
     auto dialed = co_await detail::dial_endpoint(
         options_.resolve, host_, "DoQ", options_.policy.connect_budget, [&](const domain::InetAddress& address) {
             return std::shared_ptr<net::QuicConnection>(factory.create_quic(
-                address, port_, options_.connect, options_.tls, options_.quic_context, DOQ_APP_ERRORS));
+                address, port_, options_.connect, options_.tls, options_.quic_context, DOQ_QUIC_OPTIONS));
         });
     if (!dialed) {
         co_return std::unexpected(std::move(dialed.error()));
+    }
+    if ((*dialed)->selected_alpn() != "doq") {
+        (*dialed)->close();
+        co_return std::unexpected(
+            domain::DnsErrorInfo{domain::DnsError::CONNECTION, "DoQ server did not negotiate ALPN 'doq'"});
     }
     ++connection_epoch_;
     connection_ = std::move(*dialed);

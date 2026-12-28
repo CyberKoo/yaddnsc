@@ -7,6 +7,7 @@
 #include "domain/network/inet_address.h"
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/quic_connection.h"
+#include "infrastructure/network/transport/quic_options.h"
 
 #include "config_cmake.h"
 
@@ -24,7 +25,7 @@ public:
                                                               const ConnectOptions& options,
                                                               const TlsOptions& tls_options,
                                                               std::shared_ptr<const QuicContext> quic_context,
-                                                              QuicAppErrorCodes app_errors = {}) override;
+                                                              const QuicOptions& quic_options = {}) override;
 };
 
 #endif  // YADDNSC_HAS_QUIC

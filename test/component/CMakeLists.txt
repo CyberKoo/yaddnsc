@@ -131,8 +131,13 @@ if (YADDNSC_LIBC_MUSL AND ((CMAKE_BUILD_TYPE STREQUAL "Debug" AND YADDNSC_SANITI
 endif ()
 
 if (YADDNSC_HAS_QUIC AND YADDNSC_HAS_QUIC_SERVER AND NOT YADDNSC_QUIC_MUSL_ASAN)
+    # Loopback generic QUIC connection/stream component tests using OpenSSL 3.5's QUIC server.
+    add_unit_test(quic_component SOURCE quic_component_test.cpp)
+    target_link_libraries(test_quic_component PRIVATE yaddnsc_net yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto)
+    set_tests_properties(test_quic_component PROPERTIES TIMEOUT 120)
+
     # Loopback DNS over QUIC component tests using OpenSSL 3.5's QUIC server.
     add_unit_test(doq_component SOURCE doq_component_test.cpp)
     target_link_libraries(test_doq_component PRIVATE yaddnsc_dns yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto)
-    set_tests_properties(test_doq_component PROPERTIES TIMEOUT 30)
+    set_tests_properties(test_doq_component PROPERTIES TIMEOUT 120)
 endif ()

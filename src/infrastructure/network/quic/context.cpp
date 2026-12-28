@@ -33,6 +33,11 @@ std::expected<std::shared_ptr<const QuicContext>, IoError> QuicContext::create_f
         return std::unexpected(IoError::CONNECTION_FAILED);
     }
 
+    // Enable partial writes so non-blocking SSL_write_ex/SSL_write_ex2 calls
+    // return short progress or WANT_WRITE with zero bytes buffered, avoiding
+    // stale OpenSSL all-or-nothing retry state if a blocked write is cancelled.
+    SSL_CTX_set_mode(context.get(), SSL_MODE_ENABLE_PARTIAL_WRITE);
+
     return std::make_shared<QuicContext>(ConstructionKey{}, std::move(context));
 }
 

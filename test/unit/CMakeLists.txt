@@ -394,6 +394,13 @@ target_link_libraries(test_net_socket_paths PRIVATE yaddnsc_net yaddnsc_ip_sourc
 add_unit_test(net_stream_paths SOURCE infrastructure/network/net_stream_paths_test.cpp)
 target_link_libraries(test_net_stream_paths PRIVATE yaddnsc_net OpenSSL::SSL OpenSSL::Crypto)
 
+# quic_stream — generic QuicConnection / QuicStream contracts, half-close,
+# reset, concurrency guards, stream limit waiting, accept policy and
+# exchange_quic_stream() helper over in-memory fakes.
+add_unit_test(quic_stream SOURCE infrastructure/network/quic_stream_test.cpp)
+target_link_libraries(test_quic_stream PRIVATE yaddnsc_net yaddnsc_coro)
+set_tests_properties(test_quic_stream PROPERTIES TIMEOUT 120)
+
 # ============================================================================
 #  infrastructure/http/  —  coroutine HTTP protocol layer
 # ============================================================================
