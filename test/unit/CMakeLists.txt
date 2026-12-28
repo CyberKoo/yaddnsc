@@ -351,7 +351,7 @@ target_link_libraries(test_dns_coro_doh_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 add_unit_test(dns_coro_dot_paths SOURCE infrastructure/dns/dot_paths_test.cpp)
 target_link_libraries(test_dns_coro_dot_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 
-if (YADDNSC_HAS_DOQ)
+if (YADDNSC_HAS_QUIC)
     # dns_coro_doq_paths — DoQ RFC 9250 framing (ID=0, 128B padding), ALPN/SNI,
     # connection reuse, reconnect repair and malformed response handling.
     add_unit_test(dns_coro_doq_paths SOURCE infrastructure/dns/doq_paths_test.cpp)

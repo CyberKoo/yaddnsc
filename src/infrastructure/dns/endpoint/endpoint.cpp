@@ -93,7 +93,7 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
         return ResolverEndpoint{DohEndpoint{.uri = std::move(*uri)}};
     }
     if (scheme == "quic") {
-#if !YADDNSC_HAS_DOQ
+#if !YADDNSC_HAS_QUIC
         errors.push_back(fmt::format(
             R"(DoQ resolver address "{}" is not supported by this build (requires OpenSSL >= 3.2 with QUIC))",
             address));
@@ -112,7 +112,7 @@ std::expected<ResolverEndpoint, std::vector<std::string>> parse_resolver_endpoin
     }
     if (!scheme.empty()) {
         errors.push_back(fmt::format(R"(Resolver address "{}" has unsupported scheme "{}"; )"
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
                                      R"(use "https", "tls", "quic" or a bare IP literal)",
 #else
                                      R"(use "https", "tls" or a bare IP literal)",

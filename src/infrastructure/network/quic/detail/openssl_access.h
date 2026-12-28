@@ -15,7 +15,7 @@
 
 namespace net::detail {
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 struct QuicOpenSslAccess {
     [[nodiscard]] static SslPtr create_ssl(const QuicContext& context) noexcept {
@@ -23,7 +23,7 @@ struct QuicOpenSslAccess {
     }
 };
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace net::detail
 

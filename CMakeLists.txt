@@ -32,10 +32,10 @@ else ()
 endif ()
 
 message(STATUS "Default DNS server: ${YADDNSC_DEFAULT_DNS_SERVER}:${YADDNSC_DEFAULT_DNS_PORT}")
-if (YADDNSC_HAS_DOQ)
-  message(STATUS "DNS over QUIC (DoQ): enabled (OpenSSL ${OPENSSL_VERSION})")
+if (YADDNSC_HAS_QUIC)
+  message(STATUS "QUIC transport: enabled (OpenSSL ${OPENSSL_VERSION})")
 else ()
-  message(STATUS "DNS over QUIC (DoQ): disabled (requires OpenSSL >= 3.2 with QUIC)")
+  message(STATUS "QUIC transport: disabled (requires OpenSSL >= 3.2 with QUIC)")
 endif ()
 
 # Documentation.

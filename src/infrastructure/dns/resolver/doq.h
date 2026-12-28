@@ -52,7 +52,7 @@ struct DoqOptions : TransportEndpointOptions {
     std::shared_ptr<net::QuicConnectionFactory> factory{};
 };
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 /// DNS over QUIC (RFC 9250).
 ///
@@ -123,7 +123,7 @@ private:
     bool close_requested_{false};
 };
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace dns
 

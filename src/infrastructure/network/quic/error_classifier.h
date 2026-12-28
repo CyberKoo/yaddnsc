@@ -16,7 +16,7 @@ struct ssl_st;
 
 namespace net::quic {
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 enum class StreamDirection { READ, WRITE };
 
@@ -40,7 +40,7 @@ struct StreamFailureClassification {
 /// Reset the send side of a QUIC stream and clear any residual OpenSSL error.
 void reset_stream_send_side(ssl_st* stream, std::uint64_t error_code) noexcept;
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace net::quic
 

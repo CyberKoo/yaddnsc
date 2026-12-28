@@ -14,7 +14,7 @@ namespace net {
 
 class QuicContext;
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 /// Production QUIC factory returning OpenSslQuicConnection instances.
 /// Loop-thread only, like QuicConnectionFactory.
@@ -27,7 +27,7 @@ public:
                                                               QuicAppErrorCodes app_errors = {}) override;
 };
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace net
 

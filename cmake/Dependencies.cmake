@@ -6,7 +6,7 @@ include(CPM)
 find_package(OpenSSL 3.0 REQUIRED)
 
 # ---------------------------------------------------------------------------
-# OpenSSL QUIC capability detection (DoQ client: 3.2+, test server: 3.5+)
+# OpenSSL QUIC capability detection (QUIC client: 3.2+, test server: 3.5+)
 # ---------------------------------------------------------------------------
 include(CheckCXXSourceCompiles)
 include(CMakePushCheckState)
@@ -22,7 +22,7 @@ int main() {
     const SSL_METHOD* m = OSSL_QUIC_client_method();
     return m != nullptr ? 0 : 1;
 }
-" YADDNSC_HAS_DOQ)
+" YADDNSC_HAS_QUIC)
 check_cxx_source_compiles("
 #include <openssl/opensslv.h>
 #include <openssl/ssl.h>

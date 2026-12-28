@@ -23,7 +23,7 @@ class CancelScope;
 
 namespace net::quic {
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 /// Coordinates a single UDP+timer poll leader and parked follower streams for
 /// one multiplexed QUIC connection. Loop-thread only.
@@ -61,7 +61,7 @@ private:
     std::vector<coro::Notification*> waiters_;
 };
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace net::quic
 

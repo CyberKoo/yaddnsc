@@ -29,7 +29,7 @@ namespace net {
 
 class QuicContext;
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 /// Non-blocking OpenSSL QUIC client connection backed by a UDP socket.
 ///
@@ -112,7 +112,7 @@ private:
     quic::IoPump io_pump_;
 };
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace net
 

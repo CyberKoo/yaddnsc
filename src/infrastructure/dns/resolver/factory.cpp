@@ -58,7 +58,7 @@ struct BackendBuilder {
     }
 
     [[nodiscard]] BackendResult operator()([[maybe_unused]] const DoqEndpoint& ep) const {
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
         DoqOptions options;
         options.policy = policy;
         options.resolve = deps.resolve;

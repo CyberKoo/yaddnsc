@@ -67,7 +67,7 @@ std::expected<std::unique_ptr<dns::Dispatcher>, domain::ConfigError> make_dispat
     deps.tls_context = resources.tls_context;
     deps.resolve = resources.resolve;
     deps.user_agent = resources.user_agent;
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
     if (resources.tls_context != nullptr && std::ranges::any_of(*endpoints, [](const dns::ResolverEndpoint& endpoint) {
             return std::holds_alternative<dns::DoqEndpoint>(endpoint);
         })) {

@@ -71,7 +71,7 @@ TEST(DnsFactoryTest, ParsedEndpointOwnsItsTransportAndEffectivePort) {
     EXPECT_EQ(doh_ep->uri.get_raw_uri(), url);
     EXPECT_EQ(dns::endpoint_kind_label(*doh), "DoH");
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
     const auto doq = dns::parse_resolver_endpoint({"quic://dns.test", 53});
     ASSERT_TRUE(doq.has_value());
     const auto* doq_ep = std::get_if<dns::DoqEndpoint>(&*doq);

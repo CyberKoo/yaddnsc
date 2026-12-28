@@ -25,7 +25,7 @@ namespace detail {
 struct QuicOpenSslAccess;
 }  // namespace detail
 
-#if YADDNSC_HAS_DOQ
+#if YADDNSC_HAS_QUIC
 
 /// Immutable OpenSSL QUIC client context derived from a pre-built TlsContext.
 ///
@@ -59,7 +59,7 @@ private:
     detail::SslCtxPtr context_;
 };
 
-#endif  // YADDNSC_HAS_DOQ
+#endif  // YADDNSC_HAS_QUIC
 
 }  // namespace net
 

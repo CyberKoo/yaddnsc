@@ -84,7 +84,7 @@ add_library(yaddnsc_net STATIC
     src/infrastructure/network/tls/cert_util.cpp
     src/infrastructure/network/factory/default_stream_factory.cpp
 )
-if (YADDNSC_HAS_DOQ)
+if (YADDNSC_HAS_QUIC)
     target_sources(yaddnsc_net PRIVATE
         src/infrastructure/network/quic/context.cpp
         src/infrastructure/network/quic/error_classifier.cpp
@@ -161,7 +161,7 @@ add_library(yaddnsc_dns STATIC
     src/infrastructure/dns/resolver/dispatcher.cpp
     src/infrastructure/dns/resolver/factory.cpp
 )
-if (YADDNSC_HAS_DOQ)
+if (YADDNSC_HAS_QUIC)
     target_sources(yaddnsc_dns PRIVATE src/infrastructure/dns/resolver/doq.cpp)
 endif ()
 yaddnsc_production_module(yaddnsc_dns)
