@@ -7,6 +7,8 @@
 
 #include <cstddef>
 #include <expected>
+#include <optional>
+#include <utility>
 
 #include "coro/task.hpp"
 #include "coro/time.h"
@@ -27,19 +29,58 @@ namespace detail {
 struct ExchangeFailure {
     Error error;
     /// True when no request bytes were processed by the peer (e.g. a failed
-    /// pre-send HTTP/1.x health probe, or HTTP/2 GOAWAY last_stream_id /
-    /// RST_STREAM REFUSED_STREAM).
+    /// pre-send HTTP/1.x health probe).
     bool definitely_unprocessed{false};
 };
 
 /// Connection slot managed by ConnectionPool.
 ///
-/// HTTP/1.x connections serve one exchange at a time (`multiplexed() == false`)
-/// and are checked out exclusively from the pool's idle list. Future HTTP/2
-/// connections implement this interface with `multiplexed() == true` so
-/// concurrent exchanges share one live entry without exclusive checkout.
+/// Each HTTP/1.x connection serves one exchange at a time and is checked out
+/// exclusively from the pool's idle list via an RAII `Lease`.
 class PooledConnection {
 public:
+    /// Move-only RAII lease keeping one exchange registered against this connection.
+    class Lease {
+    public:
+        Lease() noexcept = default;
+
+        Lease(Lease&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+
+        Lease& operator=(Lease&& other) noexcept {
+            if (this != &other) {
+                [[maybe_unused]] const bool released = release();
+                owner_ = std::exchange(other.owner_, nullptr);
+            }
+            return *this;
+        }
+
+        ~Lease() noexcept { [[maybe_unused]] const bool released = release(); }
+
+        Lease(const Lease&) = delete;
+        Lease& operator=(const Lease&) = delete;
+
+        [[nodiscard]] explicit operator bool() const noexcept { return owner_ != nullptr; }
+
+        [[nodiscard]] PooledConnection& connection() const noexcept { return *owner_; }
+
+        /// Release this lease idempotently; returns true if this call released it.
+        bool release() noexcept {
+            if (owner_ == nullptr) {
+                return false;
+            }
+            PooledConnection* conn = std::exchange(owner_, nullptr);
+            conn->on_lease_released();
+            return true;
+        }
+
+    private:
+        friend class PooledConnection;
+
+        explicit Lease(PooledConnection& owner) noexcept : owner_(&owner) {}
+
+        PooledConnection* owner_{nullptr};
+    };
+
     virtual ~PooledConnection() = default;
 
     PooledConnection(const PooledConnection&) = delete;
@@ -47,26 +88,20 @@ public:
     PooledConnection(PooledConnection&&) = delete;
     PooledConnection& operator=(PooledConnection&&) = delete;
 
-    /// True for multiplexed protocols (e.g. HTTP/2) that accept concurrent exchanges.
-    [[nodiscard]] virtual bool multiplexed() const noexcept = 0;
-
     /// True while a new exchange may be started (not closed, broken, or draining).
     [[nodiscard]] virtual bool can_accept_exchange() const noexcept = 0;
 
-    /// True when zero exchanges are in flight (eligible for LRU eviction or close).
-    [[nodiscard]] virtual bool idle() const noexcept = 0;
-
-    /// Number of in-flight exchanges currently bound to this connection.
-    [[nodiscard]] virtual std::size_t active_exchanges() const noexcept = 0;
+    /// Next idle expiration deadline in loop time, or std::nullopt if unbounded.
+    [[nodiscard]] virtual std::optional<coro::TimePoint> idle_deadline() const noexcept = 0;
 
     /// True when past the peer keep-alive deadline or client-side idle deadline.
     [[nodiscard]] virtual bool expired(coro::TimePoint now) const noexcept = 0;
 
-    /// Register one exchange lease before suspending on I/O.
-    virtual void begin_exchange() noexcept = 0;
-
-    /// Release one exchange lease on all exit paths, including cancellation.
-    virtual void end_exchange() noexcept = 0;
+    /// Acquire one RAII exchange lease before suspending on I/O.
+    [[nodiscard]] Lease acquire_lease() noexcept {
+        on_lease_acquired();
+        return Lease{*this};
+    }
 
     /// Run one validated request/response exchange on this connection.
     /// When `reused` is true, implementations verify connection health before
@@ -83,6 +118,12 @@ public:
 
 protected:
     PooledConnection() = default;
+
+    /// Register the active exchange lease.
+    virtual void on_lease_acquired() noexcept = 0;
+
+    /// Release the active exchange lease.
+    virtual void on_lease_released() noexcept = 0;
 };
 
 /// Run one validated request/response hop through `pool` (internal seam used

@@ -5,6 +5,7 @@
 #include "h1_connection.h"
 
 #include <cassert>
+#include <exception>
 #include <expected>
 #include <utility>
 
@@ -20,52 +21,59 @@ namespace http::detail {
 
 H1Connection::H1Connection(std::unique_ptr<net::Stream> stream, std::shared_ptr<const net::TlsContext> tls_context,
                            const std::chrono::seconds idle_timeout) noexcept
-    : stream_(std::move(stream)), tls_context_(std::move(tls_context)), idle_timeout_(idle_timeout) {}
+    : stream_(std::move(stream)), tls_context_(std::move(tls_context)), policy_(idle_timeout),
+      state_(stream_ != nullptr ? State::IDLE : State::CLOSED) {}
 
 H1Connection::~H1Connection() noexcept {
-    assert(!active_ && "H1Connection destroyed while an exchange is active");
+    const bool in_flight = !is_idle();
+    assert(!in_flight && "H1Connection destroyed while an exchange is active");
+    if (in_flight) {
+        std::terminate();
+    }
     drop_stream();
 }
 
 bool H1Connection::can_accept_exchange() const noexcept {
-    return !active_ && !closed_ && !broken_ && !close_requested_ && stream_ != nullptr && stream_->connected();
+    return state_ == State::IDLE && stream_ != nullptr && stream_->connected();
+}
+
+std::optional<coro::TimePoint> H1Connection::idle_deadline() const noexcept {
+    return policy_.deadline();
 }
 
 bool H1Connection::expired(const coro::TimePoint now) const noexcept {
-    if (policy_.expired(now)) {
-        return true;
-    }
-    return idle_deadline_.has_value() && now >= *idle_deadline_;
+    return policy_.expired(now);
 }
 
-void H1Connection::begin_exchange() noexcept {
-    assert(!active_);
-    active_ = true;
+void H1Connection::on_lease_acquired() noexcept {
+    assert(is_idle());
+    state_ = (state_ == State::IDLE) ? State::ACTIVE : State::DRAINING;
 }
 
-void H1Connection::end_exchange() noexcept {
-    assert(active_);
-    active_ = false;
-    if (close_requested_ || closed_ || broken_) {
-        close_requested_ = false;
+void H1Connection::on_lease_released() noexcept {
+    assert(!is_idle());
+    if (state_ == State::DRAINING) {
+        state_ = State::CLOSED;
         drop_stream();
+        return;
     }
+    state_ = State::IDLE;
 }
 
 coro::Task<std::expected<protocol::RawResponse, ExchangeFailure>> H1Connection::exchange(
     const protocol::WireRequest& wire, const Options& options, const bool force_close, const bool reused) {
-    assert(active_);
+    assert(!is_idle());
     try {
         if (stream_ == nullptr) {
-            broken_ = true;
-            co_return std::unexpected(
-                ExchangeFailure{Error{ErrorCode::CONNECTION_LOST, "connection is closed"}, false});
+            state_ = State::DRAINING;
+            co_return std::unexpected(ExchangeFailure{Error{ErrorCode::CONNECTION_LOST, "connection is closed"},
+                                                      /*definitely_unprocessed=*/true});
         }
         if (reused) {
             if (auto ready = co_await stream_->ensure_connected(); !ready) {
                 // No request byte was sent, so retrying once on a fresh
                 // connection is safe even for non-idempotent methods.
-                broken_ = true;
+                state_ = State::DRAINING;
                 drop_stream();
                 const auto code = ready.error() == net::IoError::TLS_HANDSHAKE_FAILED ? ErrorCode::TLS_HANDSHAKE_FAILED
                                                                                       : ErrorCode::CONNECT_FAILED;
@@ -76,41 +84,36 @@ coro::Task<std::expected<protocol::RawResponse, ExchangeFailure>> H1Connection::
 
         auto raw = co_await protocol::exchange(*stream_, wire, options.limits, pending_);
         if (!raw) {
-            broken_ = true;
+            state_ = State::DRAINING;
             drop_stream();
             co_return std::unexpected(ExchangeFailure{std::move(raw.error()), false});
         }
 
         const auto now = co_await coro::current_time();
         policy_.record(raw->framing, now);
-        if (idle_timeout_.count() > 0) {
-            idle_deadline_ = now + idle_timeout_;
-        } else {
-            idle_deadline_.reset();
-        }
 
         if (force_close || !policy_.reusable(raw->framing, closes_connection(options))) {
-            broken_ = true;
+            state_ = State::DRAINING;
             drop_stream();
         }
         co_return std::move(*raw);
     } catch (const coro::Cancelled&) {
-        broken_ = true;
+        state_ = State::DRAINING;
         drop_stream();
         throw;
     } catch (...) {
-        broken_ = true;
+        state_ = State::DRAINING;
         drop_stream();
         throw;
     }
 }
 
 void H1Connection::close() noexcept {
-    closed_ = true;
-    if (active_) {
-        close_requested_ = true;
+    if (!is_idle()) {
+        state_ = State::DRAINING;
         return;
     }
+    state_ = State::CLOSED;
     drop_stream();
 }
 
@@ -121,7 +124,6 @@ void H1Connection::drop_stream() noexcept {
     }
     pending_.clear();
     policy_.reset();
-    idle_deadline_.reset();
 }
 
 }  // namespace http::detail

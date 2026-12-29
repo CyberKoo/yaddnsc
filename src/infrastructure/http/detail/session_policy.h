@@ -5,6 +5,7 @@
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_DETAIL_SESSION_POLICY_H
 #define YADDNSC_INFRASTRUCTURE_HTTP_DETAIL_SESSION_POLICY_H
 
+#include <chrono>
 #include <optional>
 
 #include "coro/time.h"
@@ -28,31 +29,39 @@ struct ExchangeFailure;
 /// thread (no locking required).
 class SessionPolicy {
 public:
+    explicit SessionPolicy(std::chrono::seconds client_idle_timeout = std::chrono::seconds{0}) noexcept;
+
     /// Whether a lost connection may be recovered from by sending the request
     /// again. An idempotent method (RFC 9110 §9.2.2) may always be replayed on a
     /// rebuilt connection; an explicitly replay-safe request also when the peer
     /// may already have processed it on the reused one.
     [[nodiscard]] static bool may_replay(Method method, bool replay_safe, bool reused) noexcept;
 
-    /// Fold a response's keep-alive parameters into the budget and extend its
-    /// deadline from the loop clock reading at `now`.
+    /// Fold a response's keep-alive parameters into the budget and update both
+    /// the peer keep-alive and client-side idle deadlines from `now`.
     void record(const ResponseFraming& framing, coro::TimePoint now) noexcept;
 
     /// Whether the connection may carry another request: the peer's framing
     /// permits it, the request did not ask to close, and the budget is not spent.
     [[nodiscard]] bool reusable(const ResponseFraming& framing, bool request_closes) const noexcept;
 
-    /// Whether the keep-alive deadline has passed at `now` (loop time).
+    /// Whether the effective idle deadline (earlier of peer and client) has passed at `now`.
     [[nodiscard]] bool expired(coro::TimePoint now) const noexcept;
 
-    /// Forget the budget and deadline of a connection that is being dropped.
+    /// Effective idle deadline in loop time, if bounded by peer or client policy.
+    [[nodiscard]] std::optional<coro::TimePoint> deadline() const noexcept;
+
+    /// Forget the budget and active deadlines of a connection that is being dropped.
     void reset() noexcept;
 
 private:
+    std::chrono::seconds client_idle_timeout_{std::chrono::seconds{0}};
     /// Requests the peer still allows on this connection; absent when unbounded.
     std::optional<unsigned> remaining_;
     /// Idle window the peer granted; checked on reuse, never by a timer.
-    std::optional<coro::TimePoint> deadline_;
+    std::optional<coro::TimePoint> peer_deadline_;
+    /// Client-side idle lifetime cap applied after each completed exchange.
+    std::optional<coro::TimePoint> client_deadline_;
 };
 
 /// Whether a failed exchange attempt should be retried once on a fresh

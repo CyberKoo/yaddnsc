@@ -30,12 +30,6 @@ coro::Task<std::expected<protocol::RawResponse, Error>> exchange_unpooled_hop(co
                                                                               const protocol::WireRequest& wire,
                                                                               const bool replay_safe,
                                                                               const Options& options) {
-    struct LeaseEnd {
-        H1Connection& conn;
-
-        ~LeaseEnd() noexcept { conn.end_exchange(); }
-    };
-
     for (int attempt = 0; attempt < 2; ++attempt) {
         auto addresses = co_await resolve_host(origin.host, options);
         if (!addresses) {
@@ -47,11 +41,10 @@ coro::Task<std::expected<protocol::RawResponse, Error>> exchange_unpooled_hop(co
         }
 
         H1Connection conn{std::move(*stream), options.tls_context};
-        conn.begin_exchange();
         std::expected<protocol::RawResponse, ExchangeFailure> result;
         {
-            const LeaseEnd end{conn};
-            result = co_await conn.exchange(wire, options, /*force_close=*/true, /*reused=*/false);
+            auto lease = conn.acquire_lease();
+            result = co_await lease.connection().exchange(wire, options, /*force_close=*/true, /*reused=*/false);
         }
         conn.close();
         if (result) {

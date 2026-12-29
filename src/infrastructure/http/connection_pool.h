@@ -22,7 +22,10 @@ struct PoolOptions {
     std::size_t max_idle_connections{16};
     /// Client-side idle lifetime cap; the earlier of this and any peer
     /// Keep-Alive timeout retires the connection. Zero disables the client-side
-    /// idle deadline.
+    /// idle deadline. Expiration is enforced lazily on subsequent acquisitions
+    /// or `close()` (there is no background timer), so idle sockets may remain
+    /// open past `idle_timeout` during quiet periods until the next request or
+    /// `close()`.
     std::chrono::seconds idle_timeout{std::chrono::seconds{60}};
 };
 
@@ -32,7 +35,7 @@ struct PoolOptions {
 /// removes all entries immediately, closes idle transports synchronously, and
 /// defers closing active ones until their in-flight exchanges finish.
 /// Destruction requires that all in-flight exchanges have already unwound
-/// (asserted in Debug).
+/// (violating this terminates in production, with an assertion in Debug).
 /// Keying assumption: `HostResolver` and `StreamFactory` are intentionally not
 /// part of the pool key — requests sharing one pool for the same origin are
 /// assumed to use equivalent resolution and transport policies. Callers with
@@ -65,7 +68,7 @@ public:
 private:
     friend struct detail::ConnectionPoolAccess;
 
-    struct Impl;
+    class Impl;
     std::unique_ptr<Impl> impl_;
 };
 

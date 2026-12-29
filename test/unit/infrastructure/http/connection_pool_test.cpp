@@ -634,4 +634,314 @@ TEST(HttpConnectionPoolFailure, close_DropsIdleConnectionsForTheNextExchange) {
     EXPECT_EQ(factory->tcp_calls, 2);
 }
 
+TEST(HttpConnectionPoolLru, bucketLookup_SelectsMruForKeyAndSweepsOnlyExpiredEntries) {
+    auto factory = factory_for({});
+    // 1. Two concurrent connections for host A: conn 0 finishes first, conn 1 finishes second (MRU).
+    factory->queue(Behaviour{.incoming = OK + OK, .read_stall = 10ms});
+    factory->queue(Behaviour{.incoming = OK + OK, .read_stall = 20ms});
+    // 2. Host B gets a short peer Keep-Alive timeout (2s); 20 other origins get default 30s idle TTL.
+    factory->queue(Behaviour{.incoming = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nKeep-Alive: timeout=2\r\n\r\n"});
+    for (int i = 0; i < 20; ++i) {
+        factory->queue(Behaviour{.incoming = OK + OK});
+    }
+
+    const Options options = options_for(factory);
+    ConnectionPool pool{PoolOptions{.max_idle_connections = 64, .idle_timeout = 30s}};
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    coro::run(loop, [&]() -> coro::Task<void> {
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            auto a0 = group.spawn(http::exchange("http://203.0.113.1:8080/a0", NO_REQUEST, options, &pool));
+            auto a1 = group.spawn(http::exchange("http://203.0.113.1:8080/a1", NO_REQUEST, options, &pool));
+            EXPECT_TRUE((co_await a0).has_value());
+            EXPECT_TRUE((co_await a1).has_value());
+        });
+
+        EXPECT_TRUE((co_await http::exchange("http://203.0.113.2:8080/b", NO_REQUEST, options, &pool)).has_value());
+        for (int i = 0; i < 20; ++i) {
+            const std::string url = "http://203.0.113." + std::to_string(10 + i) + ":8080/k";
+            EXPECT_TRUE((co_await http::exchange(url, NO_REQUEST, options, &pool)).has_value());
+        }
+        EXPECT_EQ(pool.idle_connection_count(), 23U);
+
+        // Advance past host B's 2s timeout (but well before host A/others' 30s TTL).
+        clock.advance(3s);
+
+        // Acquiring for host A sweeps host B's expired entry and reuses host A's MRU connection (conn 1).
+        EXPECT_TRUE(
+            (co_await http::exchange("http://203.0.113.1:8080/a-reuse", NO_REQUEST, options, &pool)).has_value());
+        EXPECT_EQ(factory->tcp_calls, 23);
+        EXPECT_TRUE(factory->closed(2));
+        EXPECT_FALSE(factory->closed(0));
+        EXPECT_FALSE(factory->closed(1));
+        EXPECT_NE(factory->sent_on(1).find("GET /a-reuse "), std::string::npos);
+        EXPECT_EQ(factory->sent_on(0).find("GET /a-reuse "), std::string::npos);
+        EXPECT_EQ(pool.idle_connection_count(), 22U);
+    }());
+}
+
+void destroy_pool_during_active_lease() {
+    class NotifyingStream final : public net::Stream {
+    public:
+        explicit NotifyingStream(coro::Notification& entered) noexcept : entered_(entered) {}
+
+        [[nodiscard]] coro::Task<std::expected<void, net::IoError>> ensure_connected() override { co_return {}; }
+
+        [[nodiscard]] coro::Task<std::expected<std::size_t, net::IoError>> read_some(std::span<std::uint8_t>) override {
+            entered_.notify();
+            co_await coro::sleep_for(1h);
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
+        }
+
+        [[nodiscard]] coro::Task<std::expected<void, net::IoError>> read_exact(std::span<std::uint8_t>) override {
+            co_return std::unexpected(net::IoError::END_OF_STREAM);
+        }
+
+        [[nodiscard]] coro::Task<std::expected<void, net::IoError>> send_all(std::span<const std::uint8_t>) override {
+            co_return {};
+        }
+
+        void close() noexcept override {}
+
+        [[nodiscard]] bool connected() const noexcept override { return true; }
+
+    private:
+        coro::Notification& entered_;
+    };
+
+    class NotifyingFactory final : public net::StreamFactory {
+    public:
+        explicit NotifyingFactory(coro::Notification& entered) noexcept : entered_(entered) {}
+
+        [[nodiscard]] std::unique_ptr<net::Stream> create_tls(domain::InetAddress, std::uint16_t,
+                                                              const net::ConnectOptions&, const net::TlsOptions&,
+                                                              std::shared_ptr<const net::TlsContext>) override {
+            return std::make_unique<NotifyingStream>(entered_);
+        }
+
+        [[nodiscard]] std::unique_ptr<net::Stream> create_tcp(domain::InetAddress, std::uint16_t,
+                                                              const net::ConnectOptions&) override {
+            return std::make_unique<NotifyingStream>(entered_);
+        }
+
+    private:
+        coro::Notification& entered_;
+    };
+
+    coro::Notification read_entered;
+    Options options;
+    options.factory = std::make_shared<NotifyingFactory>(read_entered);
+    options.connect_timeout = 0ms;
+    auto pool = std::make_unique<ConnectionPool>();
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    coro::run(loop, [&]() -> coro::Task<void> {
+        auto run_exchange = [&]() -> coro::Task<void> {
+            [[maybe_unused]] const auto res = co_await http::exchange(BASE_URL + "/x", NO_REQUEST, options, pool.get());
+        };
+        auto destroy_early = [&]() -> coro::Task<void> {
+            co_await read_entered.wait();
+            pool.reset();
+        };
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_exchange());
+            group.spawn(destroy_early());
+            co_return;
+        });
+    }());
+}
+
+void destroy_pool_during_resolve() {
+    coro::Notification resolve_entered;
+    auto factory = factory_for({});
+    Options options = options_for(factory);
+    options.resolve = [&resolve_entered](std::string, std::optional<domain::AddressFamily>)
+        -> coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>> {
+        resolve_entered.notify();
+        co_await coro::sleep_for(1h);
+        co_return std::vector<domain::InetAddress>{*domain::InetAddress::parse("203.0.113.10")};
+    };
+    auto pool = std::make_unique<ConnectionPool>();
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    coro::run(loop, [&]() -> coro::Task<void> {
+        auto run_exchange = [&]() -> coro::Task<void> {
+            [[maybe_unused]] const auto res =
+                co_await http::exchange("http://example.test/x", NO_REQUEST, options, pool.get());
+        };
+        auto destroy_early = [&]() -> coro::Task<void> {
+            co_await resolve_entered.wait();
+            pool.reset();
+        };
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_exchange());
+            group.spawn(destroy_early());
+            co_return;
+        });
+    }());
+}
+
+TEST(HttpConnectionPoolDeathTest, Destructor_WithActiveExchange_Terminates) {
+    // 1. Destroying ConnectionPool while a leased exchange is parked terminates.
+    EXPECT_DEATH(destroy_pool_during_active_lease(), "");
+
+    // 2. Destroying ConnectionPool while dial/resolve is parked (before LeaseGuard) terminates.
+    EXPECT_DEATH(destroy_pool_during_resolve(), "");
+}
+
+TEST(HttpConnectionPoolKeepAlive, extremeIdleTimeout_SaturatesWithoutOverflow) {
+    auto factory = factory_for({Behaviour{.incoming = OK + OK}});
+    const Options options = options_for(factory);
+    ConnectionPool pool{PoolOptions{.idle_timeout = std::chrono::seconds::max()}};
+    coro::ManualClock clock;
+    coro::Loop loop{clock};
+
+    coro::run(loop, [&]() -> coro::Task<void> {
+        EXPECT_TRUE((co_await http::exchange(BASE_URL + "/first", NO_REQUEST, options, &pool)).has_value());
+        EXPECT_EQ(pool.idle_connection_count(), 1U);
+        clock.advance(24h);
+        EXPECT_TRUE((co_await http::exchange(BASE_URL + "/second", NO_REQUEST, options, &pool)).has_value());
+        EXPECT_EQ(factory->tcp_calls, 1);
+        EXPECT_EQ(pool.idle_connection_count(), 1U);
+    }());
+}
+
+TEST(HttpConnectionPoolFailure, close_DuringAcquireOrDialWindow_NeverFailsPostWithConnectionLost) {
+    class NotifyOnConnectStream final : public ScriptedStream {
+    public:
+        NotifyOnConnectStream(Behaviour behaviour, std::shared_ptr<ConnectionRecord> record,
+                              coro::Notification& connected_note)
+            : ScriptedStream(std::move(behaviour), std::move(record)), connected_note_(connected_note) {}
+
+        [[nodiscard]] coro::Task<std::expected<void, net::IoError>> ensure_connected() override {
+            connected_note_.notify();
+            co_return co_await ScriptedStream::ensure_connected();
+        }
+
+    private:
+        coro::Notification& connected_note_;
+    };
+
+    class NotifyOnConnectFactory final : public net::StreamFactory {
+    public:
+        NotifyOnConnectFactory(coro::Notification& note, std::string incoming)
+            : note_(note), incoming_(std::move(incoming)) {}
+
+        [[nodiscard]] std::unique_ptr<net::Stream> create_tls(domain::InetAddress, std::uint16_t,
+                                                              const net::ConnectOptions&, const net::TlsOptions&,
+                                                              std::shared_ptr<const net::TlsContext>) override {
+            return make();
+        }
+
+        [[nodiscard]] std::unique_ptr<net::Stream> create_tcp(domain::InetAddress, std::uint16_t,
+                                                              const net::ConnectOptions&) override {
+            return make();
+        }
+
+        [[nodiscard]] bool closed(const std::size_t index) const { return records_.at(index)->closed.load(); }
+
+    private:
+        [[nodiscard]] std::unique_ptr<net::Stream> make() {
+            auto record = std::make_shared<ConnectionRecord>();
+            records_.push_back(record);
+            return std::make_unique<NotifyOnConnectStream>(Behaviour{.incoming = incoming_}, std::move(record), note_);
+        }
+
+        coro::Notification& note_;
+        std::string incoming_;
+        std::vector<std::shared_ptr<ConnectionRecord>> records_;
+    };
+
+    Request post;
+    post.method = http::Method::POST;
+
+    // 1. Sweep close() across ready-queue turns around dial() returning a fresh LeaseGuard.
+    for (int checkpoints = 0; checkpoints <= 5; ++checkpoints) {
+        SCOPED_TRACE(checkpoints);
+        coro::Notification connected_note;
+        auto factory = std::make_shared<NotifyOnConnectFactory>(connected_note, OK);
+        Options options;
+        options.factory = factory;
+        options.connect_timeout = 0ms;
+        ConnectionPool pool;
+        coro::ManualClock clock;
+        coro::Loop loop{clock};
+        std::optional<std::expected<http::Response, Error>> res;
+
+        auto run_post = [](ConnectionPool& p, const Options& opts, const Request& req,
+                           std::optional<std::expected<http::Response, Error>>& out) -> coro::Task<void> {
+            out = co_await http::exchange(BASE_URL + "/post", req, opts, &p);
+        };
+        auto run_close = [](ConnectionPool& p, coro::Notification& note, const int n) -> coro::Task<void> {
+            co_await note.wait();
+            for (int i = 0; i < n; ++i) {
+                co_await coro::checkpoint();
+            }
+            p.close();
+        };
+
+        coro::run(loop, [&]() -> coro::Task<void> {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn(run_post(pool, options, post, res));
+                group.spawn(run_close(pool, connected_note, checkpoints));
+                co_return;
+            });
+        }());
+
+        ASSERT_TRUE(res.has_value());
+        ASSERT_TRUE(res->has_value()) << res->error().message;
+        EXPECT_EQ((*res)->status(), 200);
+        EXPECT_EQ(pool.idle_connection_count(), 0U);
+        EXPECT_EQ(pool.active_connection_count(), 0U);
+        EXPECT_TRUE(factory->closed(0));
+    }
+
+    // 2. Sweep close() across ready-queue turns around acquire() returning a reused idle LeaseGuard.
+    for (int checkpoints = 0; checkpoints <= 3; ++checkpoints) {
+        SCOPED_TRACE(checkpoints);
+        auto factory = factory_for({Behaviour{.incoming = OK + OK}, Behaviour{.incoming = OK}});
+        const Options options = options_for(factory);
+        ConnectionPool pool;
+        coro::ManualClock clock;
+        coro::Loop loop{clock};
+        std::optional<std::expected<http::Response, Error>> res;
+
+        auto run_post = [](ConnectionPool& p, const Options& opts, const Request& req,
+                           std::optional<std::expected<http::Response, Error>>& out) -> coro::Task<void> {
+            out = co_await http::exchange(BASE_URL + "/post", req, opts, &p);
+        };
+        auto run_close = [](ConnectionPool& p, const int n) -> coro::Task<void> {
+            for (int i = 0; i < n; ++i) {
+                co_await coro::checkpoint();
+            }
+            p.close();
+        };
+
+        coro::run(loop, [&]() -> coro::Task<void> {
+            EXPECT_TRUE((co_await http::exchange(BASE_URL + "/warm", NO_REQUEST, options, &pool)).has_value());
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                group.spawn(run_post(pool, options, post, res));
+                group.spawn(run_close(pool, checkpoints));
+                co_return;
+            });
+        }());
+
+        ASSERT_TRUE(res.has_value());
+        ASSERT_TRUE(res->has_value()) << res->error().message;
+        EXPECT_EQ((*res)->status(), 200);
+        EXPECT_EQ(pool.active_connection_count(), 0U);
+        EXPECT_TRUE(factory->closed(0));
+        if (factory->tcp_calls == 1) {
+            EXPECT_EQ(pool.idle_connection_count(), 0U);
+        } else {
+            EXPECT_EQ(factory->tcp_calls, 2);
+            EXPECT_EQ(pool.idle_connection_count(), 1U);
+            EXPECT_FALSE(factory->closed(1));
+        }
+    }
+}
+
 }  // namespace

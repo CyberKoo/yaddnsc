@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -43,39 +44,38 @@ public:
     H1Connection(H1Connection&&) = delete;
     H1Connection& operator=(H1Connection&&) = delete;
 
-    [[nodiscard]] bool multiplexed() const noexcept override { return false; }
-
     [[nodiscard]] bool can_accept_exchange() const noexcept override;
 
-    [[nodiscard]] bool idle() const noexcept override { return !active_; }
-
-    [[nodiscard]] std::size_t active_exchanges() const noexcept override { return active_ ? 1U : 0U; }
+    [[nodiscard]] std::optional<coro::TimePoint> idle_deadline() const noexcept override;
 
     [[nodiscard]] bool expired(coro::TimePoint now) const noexcept override;
-
-    void begin_exchange() noexcept override;
-    void end_exchange() noexcept override;
 
     [[nodiscard]] coro::Task<std::expected<protocol::RawResponse, ExchangeFailure>> exchange(
         const protocol::WireRequest& wire, const Options& options, bool force_close, bool reused) override;
 
     void close() noexcept override;
 
+protected:
+    void on_lease_acquired() noexcept override;
+    void on_lease_released() noexcept override;
+
 private:
+    enum class State : std::uint8_t {
+        IDLE,      ///< Stream open and available for a new exchange.
+        ACTIVE,    ///< Exchange currently in flight.
+        DRAINING,  ///< Exchange in flight; stream will be dropped on release.
+        CLOSED,    ///< Permanently non-reusable; stream already dropped.
+    };
+
+    [[nodiscard]] bool is_idle() const noexcept { return state_ != State::ACTIVE && state_ != State::DRAINING; }
+
     void drop_stream() noexcept;
 
     std::unique_ptr<net::Stream> stream_;
     std::shared_ptr<const net::TlsContext> tls_context_;
-    std::chrono::seconds idle_timeout_{std::chrono::seconds{0}};
     std::string pending_;
     SessionPolicy policy_;
-    std::optional<coro::TimePoint> idle_deadline_{};
-    /// Lifecycle invariants (loop thread only): `broken_` and `closed_` are
-    /// monotonic, and `close_requested_` implies `closed_ && active_`.
-    bool active_{false};
-    bool broken_{false};
-    bool closed_{false};
-    bool close_requested_{false};
+    State state_{State::CLOSED};
 };
 
 }  // namespace http::detail
