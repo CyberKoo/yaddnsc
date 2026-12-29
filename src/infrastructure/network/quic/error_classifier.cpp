@@ -138,14 +138,4 @@ std::optional<QuicStreamError> classify_accept_stream_failure(ssl_st* conn, cons
     return QuicStreamError::connection_failed(conn_app_code);
 }
 
-void reset_stream_send_side(ssl_st* stream, const std::uint64_t error_code) noexcept {
-    if (stream == nullptr) {
-        return;
-    }
-    const SSL_STREAM_RESET_ARGS reset_args{.quic_error_code = error_code};
-    if (SSL_stream_reset(stream, &reset_args, sizeof(reset_args)) != 1) {
-        ERR_clear_error();
-    }
-}
-
 }  // namespace net::quic

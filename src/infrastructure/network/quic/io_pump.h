@@ -56,6 +56,7 @@ private:
                                                                      UsableFn is_usable, const void* context);
 
     bool active_{false};
+    bool leader_want_write_{false};
     std::uint64_t generation_{0};
     coro::CancelScope* pump_scope_{nullptr};
     std::vector<coro::Notification*> waiters_;

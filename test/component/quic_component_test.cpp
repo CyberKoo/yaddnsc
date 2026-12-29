@@ -2514,4 +2514,110 @@ TEST(QuicConnectionComponentDeathTest, Destructor_WithPendingOperation_Terminate
         "");
 }
 
+TEST(QuicConnectionComponentTest, SendAllAndFinish_WithConcurrentReadOnlyLeader_CompletesWithoutStall) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    LoopbackQuicServer server(cert, ServerMode::ECHO);
+    auto quic_ctx = make_quic_context(cert);
+
+    const auto loopback = *domain::InetAddress::parse("127.0.0.1");
+    net::OpenSslQuicConnection conn(loopback, server.port(), std::move(quic_ctx), {}, make_test_tls_options());
+
+    constexpr std::size_t LARGE_BYTES = 512U * 1024U;
+    std::vector<std::uint8_t> tx_data(LARGE_BYTES);
+    for (std::size_t i = 0; i < LARGE_BYTES; ++i) {
+        tx_data[i] = static_cast<std::uint8_t>((i * 29U + 11U) & 0xFFU);
+    }
+
+    coro::Loop loop;
+    coro::run(loop, [&]() -> coro::Task<void> {
+        const auto connected = co_await conn.ensure_connected();
+        EXPECT_TRUE(connected.has_value());
+        if (!connected) {
+            co_return;
+        }
+        auto opened = co_await conn.open_stream(net::QuicStreamType::BIDI);
+        EXPECT_TRUE(opened.has_value());
+        if (!opened) {
+            co_return;
+        }
+        auto& stream = **opened;
+
+        std::vector<std::uint8_t> rx_data(LARGE_BYTES);
+        std::expected<void, net::QuicStreamError> write_res;
+        std::expected<void, net::QuicStreamError> read_res;
+        coro::Notification reader_started;
+
+        auto run_read = [](net::QuicStream& st, std::span<std::uint8_t> out, coro::Notification& started,
+                           std::expected<void, net::QuicStreamError>& r_res) -> coro::Task<void> {
+            started.notify();
+            r_res = co_await st.read_exact(out);
+        };
+        auto run_write = [](net::QuicStream& st, std::span<const std::uint8_t> data, coro::Notification& started,
+                            std::expected<void, net::QuicStreamError>& w_res) -> coro::Task<void> {
+            co_await started.wait();
+            co_await coro::checkpoint();
+            co_await coro::checkpoint();
+            w_res = co_await st.send_all_and_finish(data);
+        };
+
+        const auto outcome = co_await coro::with_timeout(std::chrono::seconds{10}, [&]() -> coro::Task<void> {
+            co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+                // Start the reader first so it parks as a read-only IoPump leader.
+                group.spawn(run_read(stream, rx_data, reader_started, read_res));
+                group.spawn(run_write(stream, tx_data, reader_started, write_res));
+                co_return;
+            });
+        });
+
+        EXPECT_FALSE(outcome.timed_out);
+        EXPECT_TRUE(write_res.has_value());
+        EXPECT_TRUE(read_res.has_value());
+        if (write_res && read_res) {
+            EXPECT_EQ(rx_data, tx_data);
+        }
+        stream.close();
+        conn.close();
+    }());
+}
+
+TEST(QuicConnectionComponentTest, EnsureConnected_CloseDuringStartup_FailsWithoutEstablishing) {
+    const EphemeralCert cert = generate_self_signed_cert();
+    LoopbackQuicServer server(cert, ServerMode::ECHO);
+    auto quic_ctx = make_quic_context(cert);
+
+    const auto loopback = *domain::InetAddress::parse("127.0.0.1");
+    net::OpenSslQuicConnection conn(loopback, server.port(), std::move(quic_ctx), {}, make_test_tls_options());
+
+    coro::Loop loop;
+    coro::run(loop, [&]() -> coro::Task<void> {
+        coro::Notification started;
+        std::expected<void, net::IoError> connect_res;
+
+        auto run_connect = [](net::OpenSslQuicConnection& c, coro::Notification& st,
+                              std::expected<void, net::IoError>& out) -> coro::Task<void> {
+            st.notify();
+            out = co_await c.ensure_connected();
+        };
+        auto run_close = [](net::OpenSslQuicConnection& c, coro::Notification& st) -> coro::Task<void> {
+            co_await st.wait();
+            // Land inside ensure_connected() / run_quic_handshake()'s startup checkpoints.
+            co_await coro::checkpoint();
+            co_await coro::checkpoint();
+            c.close();
+        };
+
+        co_await coro::with_nursery([&](coro::Nursery& group) -> coro::Task<void> {
+            group.spawn(run_connect(conn, started, connect_res));
+            group.spawn(run_close(conn, started));
+            co_return;
+        });
+
+        EXPECT_FALSE(connect_res.has_value());
+        if (!connect_res) {
+            EXPECT_EQ(connect_res.error(), net::IoError::CONNECTION_FAILED);
+        }
+        EXPECT_FALSE(conn.connected());
+    }());
+}
+
 }  // namespace

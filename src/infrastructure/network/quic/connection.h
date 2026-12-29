@@ -12,11 +12,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "coro/async_mutex.hpp"
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"
+#include "infrastructure/network/quic/detail/ssl_setup.h"
+#include "infrastructure/network/quic/detail/stream_registry.h"
+#include "infrastructure/network/quic/error_classifier.h"
 #include "infrastructure/network/quic/io_pump.h"
 #include "infrastructure/network/tls/ssl_handle.h"
 #include "infrastructure/network/transport/io_error.h"
@@ -24,7 +26,6 @@
 #include "infrastructure/network/transport/quic_connection.h"
 #include "infrastructure/network/transport/quic_options.h"
 #include "infrastructure/network/transport/quic_stream.h"
-#include "support/platform/fd.hpp"
 
 #include "config_cmake.h"
 
@@ -78,7 +79,7 @@ public:
     [[nodiscard]] std::size_t pending_incoming_stream_count() const noexcept;
 
     /// Number of currently active (registered, open) streams on this connection.
-    [[nodiscard]] std::size_t active_stream_count() const noexcept { return streams_.size(); }
+    [[nodiscard]] std::size_t active_stream_count() const noexcept { return registry_.active_count(); }
 
     /// Remaining locally initiable streams permitted by the peer's current
     /// MAX_STREAMS limit, or std::nullopt when disconnected or unsupported by
@@ -88,7 +89,7 @@ public:
 private:
     friend class OpenSslQuicStream;
 
-    enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, CLOSING, FAILED };
+    enum class ConnectionState : std::uint8_t { CLOSED, HANDSHAKING, ESTABLISHED, CLOSING, FAILED };
 
     /// Tracks an active handshake, open, accept, or stream I/O operation so
     /// `close()` defers teardown until every in-flight operation unwinds.
@@ -107,19 +108,21 @@ private:
         OpenSslQuicConnection& self_;
     };
 
-    [[nodiscard]] std::expected<void, IoError> open_and_prepare();
-    [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_for_io();
+    [[nodiscard]] coro::Task<std::expected<void, IoError>> drive_handshake(std::string_view peer_label);
     [[nodiscard]] std::unique_ptr<QuicStream> wrap_stream(detail::SslPtr raw_stream, bool is_local);
+    [[nodiscard]] std::optional<std::uint64_t> close_app_error() const noexcept;
     [[nodiscard]] QuicStreamError connection_failed_error(
         std::optional<std::uint64_t> stream_id = std::nullopt) const noexcept;
-
-    [[nodiscard]] ssl_st* raw_conn() const noexcept { return conn_.get(); }
+    [[nodiscard]] QuicStreamError classify_stream_failure(ssl_st* stream, quic::StreamDirection dir,
+                                                          std::uint64_t stream_id) const noexcept;
+    [[nodiscard]] QuicStreamError classify_conclude_failure(ssl_st* stream, std::uint64_t stream_id) const noexcept;
 
     [[nodiscard]] const QuicAppErrorCodes& app_errors() const noexcept { return quic_options_.app_errors; }
 
     [[nodiscard]] static bool is_connection_usable(const void* context) noexcept;
     void drive_events() noexcept;
+    void flush_if_write_desired() noexcept;
     void wake_io() noexcept;
     void finish_operation() noexcept;
     void teardown_now() noexcept;
@@ -127,12 +130,10 @@ private:
     void mark_connection_failed(std::optional<std::uint64_t> app_code) noexcept;
     [[nodiscard]] bool observe_connection_closed() noexcept;
     [[nodiscard]] bool check_connected() noexcept;
-    void notify_streams_connection_failed(std::optional<std::uint64_t> app_error_code) noexcept;
 
-    void on_stream_constructed() noexcept { ++live_streams_; }
-
+    void attach_stream(std::uint64_t id, quic::detail::ManagedStream& stream);
     void on_stream_destroyed() noexcept;
-    void unregister_stream(std::uint64_t id, OpenSslQuicStream* stream) noexcept;
+    void unregister_stream(std::uint64_t id, const quic::detail::ManagedStream& stream) noexcept;
     void release_stale_failed_stream() noexcept;
     [[nodiscard]] std::string peer_label() const;
 
@@ -143,18 +144,15 @@ private:
     QuicOptions quic_options_;
     std::shared_ptr<const QuicContext> context_;
     // Declaration order guarantees reverse destruction: io_pump_ unregisters
-    // poll before conn_ frees SSL, which precedes closing the borrowed fd_.
-    support::UniqueFd fd_;
-    detail::SslPtr conn_;
+    // poll before registry_ and transport_ release SSL/UDP handles.
+    quic::detail::QuicTransportHandle transport_;
     ConnectionState state_{ConnectionState::CLOSED};
     std::optional<std::uint64_t> last_close_app_error_{};
     coro::AsyncMutex connect_mutex_;
     std::uint64_t close_epoch_{0};
     std::size_t pending_connects_{0};
     std::size_t active_ops_{0};
-    std::size_t live_streams_{0};
-    std::size_t stale_failed_streams_{0};
-    std::unordered_map<std::uint64_t, OpenSslQuicStream*> streams_;
+    quic::detail::StreamRegistry registry_;
     quic::IoPump io_pump_;
 };
 

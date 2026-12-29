@@ -18,7 +18,7 @@ namespace net::quic {
 
 #if YADDNSC_HAS_QUIC
 
-enum class StreamDirection { READ, WRITE };
+enum class StreamDirection : std::uint8_t { READ, WRITE };
 
 /// Return true if the QUIC connection has terminated. When the peer closed it
 /// with an application-level CONNECTION_CLOSE frame, populate @p app_error_code.
@@ -44,9 +44,6 @@ enum class StreamDirection { READ, WRITE };
 /// should wait for more I/O events.
 [[nodiscard]] std::optional<QuicStreamError> classify_accept_stream_failure(ssl_st* conn,
                                                                             unsigned long ssl_err) noexcept;
-
-/// Reset the send side of a QUIC stream and clear any residual OpenSSL error.
-void reset_stream_send_side(ssl_st* stream, std::uint64_t error_code) noexcept;
 
 #endif  // YADDNSC_HAS_QUIC
 

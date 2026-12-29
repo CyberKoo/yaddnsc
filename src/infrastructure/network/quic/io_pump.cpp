@@ -54,6 +54,7 @@ void IoPump::wake_all() noexcept {
 
 void IoPump::reset() noexcept {
     active_ = false;
+    leader_want_write_ = false;
     wake_all();
 }
 
@@ -62,6 +63,7 @@ coro::Task<std::expected<void, IoError>> IoPump::pump_once(ssl_st* conn, const i
     assert(conn != nullptr && fd >= 0);
     const bool want_write = SSL_net_write_desired(conn) != 0;
     const bool want_read = SSL_net_read_desired(conn) != 0;
+    leader_want_write_ = want_write;
     timeval tv{};
     int is_infinite = 0;
     if (SSL_get_event_timeout(conn, &tv, &is_infinite) != 1) {
@@ -159,6 +161,7 @@ coro::Task<std::expected<void, IoError>> IoPump::wait(ssl_st* conn, const int fd
             ~ActiveGuard() noexcept {
                 self.pump_scope_ = nullptr;
                 self.active_ = false;
+                self.leader_want_write_ = false;
                 self.notify_waiters();
             }
         };
@@ -173,6 +176,13 @@ coro::Task<std::expected<void, IoError>> IoPump::wait(ssl_st* conn, const int fd
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
         co_return {};
+    }
+
+    if (!leader_want_write_ && SSL_net_write_desired(conn) != 0) {
+        // Cancel the current read-only leader round so the next turn flushes
+        // queued QUIC frames (STREAM / *_BLOCKED) without waiting for peer input.
+        leader_want_write_ = true;
+        wake_all();
     }
 
     coro::Notification note;

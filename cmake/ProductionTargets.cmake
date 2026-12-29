@@ -91,6 +91,10 @@ if (YADDNSC_HAS_QUIC)
         src/infrastructure/network/quic/context.cpp
         src/infrastructure/network/quic/error_classifier.cpp
         src/infrastructure/network/quic/io_pump.cpp
+        src/infrastructure/network/quic/detail/ssl_error_log.cpp
+        src/infrastructure/network/quic/detail/ssl_setup.cpp
+        src/infrastructure/network/quic/detail/stream_registry.cpp
+        src/infrastructure/network/quic/detail/stream_state.cpp
         src/infrastructure/network/quic/connection.cpp
         src/infrastructure/network/quic/stream.cpp
         src/infrastructure/network/factory/default_quic_factory.cpp

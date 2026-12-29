@@ -395,10 +395,16 @@ add_unit_test(net_stream_paths SOURCE infrastructure/network/net_stream_paths_te
 target_link_libraries(test_net_stream_paths PRIVATE yaddnsc_net OpenSSL::SSL OpenSSL::Crypto)
 
 # quic_stream — generic QuicConnection / QuicStream contracts, half-close,
-# reset, concurrency guards, stream limit waiting, accept policy and
-# exchange_quic_stream() helper over in-memory fakes.
-add_unit_test(quic_stream SOURCE infrastructure/network/quic_stream_test.cpp)
-target_link_libraries(test_quic_stream PRIVATE yaddnsc_net yaddnsc_coro)
+# reset, concurrency guards, stream limit waiting, accept policy,
+# exchange_quic_stream() helper over in-memory fakes, pure StreamState
+# transitions, StreamRegistry bookkeeping, and QUIC SSL setup/error-log helpers.
+add_unit_test(quic_stream
+    SOURCE infrastructure/network/quic_stream_test.cpp
+           infrastructure/network/quic_stream_state_test.cpp
+           infrastructure/network/quic_stream_registry_test.cpp
+           infrastructure/network/quic_ssl_detail_test.cpp
+)
+target_link_libraries(test_quic_stream PRIVATE yaddnsc_net yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto spdlog::spdlog)
 set_tests_properties(test_quic_stream PROPERTIES TIMEOUT 120)
 
 # ============================================================================
