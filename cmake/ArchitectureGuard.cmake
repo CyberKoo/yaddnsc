@@ -776,10 +776,53 @@ guard_check("public headers under include/yaddnsc/ must use angle brackets (<yad
     ${PROJECT_SOURCE_DIR}/test/*.cpp)
 
 # ------------------------------------------------------------------------------
+# 18. Cross-platform POSIX portability: Linux/GNU-only socket flags, syscalls,
+#     and headers (missing or incompatible on macOS/Darwin) are forbidden across
+#     src/, include/, driver/, and test/ outside the designated platform adapter
+#     files that guard them properly.
+# ------------------------------------------------------------------------------
+file(GLOB_RECURSE portability_check_files RELATIVE ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/*.h
+    ${PROJECT_SOURCE_DIR}/src/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/*.cpp
+    ${PROJECT_SOURCE_DIR}/include/*.h
+    ${PROJECT_SOURCE_DIR}/include/*.hpp
+    ${PROJECT_SOURCE_DIR}/driver/*.h
+    ${PROJECT_SOURCE_DIR}/driver/*.hpp
+    ${PROJECT_SOURCE_DIR}/driver/*.cpp
+    ${PROJECT_SOURCE_DIR}/test/*.h
+    ${PROJECT_SOURCE_DIR}/test/*.hpp
+    ${PROJECT_SOURCE_DIR}/test/*.cpp)
+list(FILTER portability_check_files EXCLUDE REGEX
+    "^(src/coro/detail/pipe\\.cpp|src/infrastructure/network/transport/(socket_ops|multicast)\\.cpp|src/infrastructure/network/tls/stream\\.cpp|src/infrastructure/ip_source/system/ipv6_flags\\.cpp|test/unit/coro/stop_signals_test\\.cpp|test/unit/infrastructure/ip_source/mdns_query_test\\.cpp|test/component/architecture_guard_test\\.cpp|test/plugin/abi_baseline/)")
+set(LINUX_ONLY_HEADER_RE
+    "${INC_RE}[<\"](linux/|sys/(epoll|eventfd|timerfd|signalfd|inotify|prctl|sendfile)\\.h)")
+set(LINUX_ONLY_API_RE
+    "(^|[^A-Za-z_0-9])(SOCK_NONBLOCK|SOCK_CLOEXEC|MSG_NOSIGNAL|SO_BINDTODEVICE|AF_NETLINK|IN_CLOEXEC|IN_NONBLOCK)([^A-Za-z_0-9]|$)|(^|[^A-Za-z_0-9])(accept4|pipe2|dup3|ppoll|recvmmsg|sendmmsg|epoll_create|epoll_create1|epoll_ctl|epoll_wait|epoll_pwait|eventfd|timerfd_create|timerfd_settime|timerfd_gettime|signalfd|inotify_init|inotify_init1|inotify_add_watch|prctl|sigtimedwait|clock_nanosleep|memrchr|strchrnul|explicit_bzero|pthread_setname_np)[ \t]*\\(")
+foreach (f ${portability_check_files})
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} linux_hdr_lines ENCODING UTF-8 REGEX "${LINUX_ONLY_HEADER_RE}")
+    foreach (line ${linux_hdr_lines})
+        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
+            continue()
+        endif ()
+        string(STRIP "${line}" stripped)
+        set(violations "${violations}\n  ${f}: Linux-only header is forbidden outside platform adapters (breaks macOS)\n      ${stripped}")
+    endforeach ()
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} linux_api_lines ENCODING UTF-8 REGEX "${LINUX_ONLY_API_RE}")
+    foreach (line ${linux_api_lines})
+        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
+            continue()
+        endif ()
+        string(STRIP "${line}" stripped)
+        set(violations "${violations}\n  ${f}: Linux/GNU-only POSIX extension is forbidden outside platform adapters (breaks macOS; use portable POSIX or socket_ops/loopback helpers)\n      ${stripped}")
+    endforeach ()
+endforeach ()
+
+# ------------------------------------------------------------------------------
 # Verdict
 # ------------------------------------------------------------------------------
 if (violations)
     message(FATAL_ERROR "Architecture guard violations:${violations}\n")
 endif ()
 
-message(STATUS "Architecture guard: OK (domain/coro/application/plugin/SDK/layering/concurrency/token/rules/logging/deprecated-C-header/cli-boundary/plugin-config/public-include checks passed)")
+message(STATUS "Architecture guard: OK (domain/coro/application/plugin/SDK/layering/concurrency/token/rules/logging/deprecated-C-header/cli-boundary/plugin-config/public-include/portability checks passed)")

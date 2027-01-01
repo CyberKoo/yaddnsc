@@ -51,9 +51,10 @@
 #include "infrastructure/network/transport/options.h"
 #include "infrastructure/network/transport/quic_connection.h"
 #include "infrastructure/network/transport/quic_options.h"
-#include "infrastructure/network/transport/socket_ops.h"
 #include "support/bytes.hpp"
 #include "support/platform/fd.hpp"
+
+#include "loopback_listener.hpp"
 
 namespace {
 
@@ -248,19 +249,11 @@ public:
         EXPECT_EQ(SSL_CTX_use_PrivateKey(ctx_.get(), cert.key.get()), 1);
         SSL_CTX_set_alpn_select_cb(ctx_.get(), alpn_cb, nullptr);
 
-        auto opened = net::detail::open_udp_socket(domain::AddressFamily::IPV4);
-        EXPECT_TRUE(opened.has_value());
-        fd_ = std::move(*opened);
-
-        const auto loopback = *domain::InetAddress::parse("127.0.0.1");
-        EXPECT_TRUE(net::detail::bind_local(fd_.get(), loopback, 0).has_value());
-        const auto bound_port = net::detail::local_port(fd_.get());
-        EXPECT_TRUE(bound_port.has_value());
-        port_ = *bound_port;
+        EXPECT_TRUE(udp_.open());
 
         listener_.reset(SSL_new_listener(ctx_.get(), 0));
         EXPECT_NE(listener_, nullptr);
-        EXPECT_EQ(SSL_set_fd(listener_.get(), fd_.get()), 1);
+        EXPECT_EQ(SSL_set_fd(listener_.get(), udp_.fd()), 1);
         EXPECT_EQ(SSL_set_blocking_mode(listener_.get(), 0), 1);
         EXPECT_EQ(SSL_listen(listener_.get()), 1);
 
@@ -281,15 +274,15 @@ public:
         if (thread_.joinable()) {
             thread_.join();
         }
-        // Release OpenSSL handles before closing fd_.
+        // Release OpenSSL handles before closing udp_.
         listener_.reset();
         ctx_.reset();
-        fd_.reset();
+        udp_.close();
         wake_read_.reset();
         wake_write_.reset();
     }
 
-    [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+    [[nodiscard]] std::uint16_t port() const noexcept { return udp_.port(); }
 
     [[nodiscard]] int connection_count() const noexcept { return connection_count_.load(); }
 
@@ -332,7 +325,7 @@ private:
                 }
             }
             std::array<pollfd, 2> pfds{{
-                {.fd = fd_.get(), .events = POLLIN, .revents = 0},
+                {.fd = udp_.fd(), .events = POLLIN, .revents = 0},
                 {.fd = wake_read_.get(), .events = POLLIN, .revents = 0},
             }};
             (void) ::poll(pfds.data(), pfds.size(), timeout_ms);
@@ -518,10 +511,9 @@ private:
 
     std::array<std::uint8_t, 4> answer_ip_;
     ActionHook action_hook_;
-    support::UniqueFd fd_;
+    test_net::LoopbackUdpListener udp_;
     support::UniqueFd wake_read_;
     support::UniqueFd wake_write_;
-    std::uint16_t port_{0};
     SslCtxPtr ctx_;
     SslPtr listener_;
     std::atomic<int> connection_count_{0};

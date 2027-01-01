@@ -431,7 +431,22 @@ auto note = "net::Stream; class NetworkInterfaces;";
         GuardCase{"AnglePublicUtilInclude", "#include <yaddnsc/util/format.hpp>\n", true,
                   "src/infrastructure/http/probe.cpp"},
         GuardCase{"QuotedPublicSdkInclude", "#include \"yaddnsc/sdk/driver_abi.h\"\n", false, "test/unit/probe.cpp",
-                  "must use angle brackets"}),
+                  "must use angle brackets"},
+        // Linux/GNU-only POSIX extensions are confined to designated platform
+        // adapters so Darwin/macOS builds do not break in CI.
+        GuardCase{"TestUsesSockNonblock", "int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);\n", false,
+                  "test/component/probe.cpp", "Linux/GNU-only POSIX extension"},
+        GuardCase{"TestUsesAccept4", "int c = ::accept4(fd, nullptr, nullptr, SOCK_CLOEXEC);\n", false,
+                  "test/component/probe.cpp", "Linux/GNU-only POSIX extension"},
+        GuardCase{"SrcUsesMsgNosignal", "int flags = MSG_NOSIGNAL;\n", false, "src/infrastructure/http/probe.cpp",
+                  "Linux/GNU-only POSIX extension"},
+        GuardCase{"SrcIncludesLinuxEpoll", "#include <sys/epoll.h>\n", false, "src/infrastructure/network/probe.cpp",
+                  "Linux-only header"},
+        GuardCase{"SanctionedSocketOpsAllowed", "#ifdef SOCK_CLOEXEC\nint f = SOCK_CLOEXEC;\n#endif\n", true,
+                  "src/infrastructure/network/transport/socket_ops.cpp"},
+        GuardCase{"PortableFcntlAllowed",
+                  "int fd = ::socket(AF_INET, SOCK_STREAM, 0);\n::fcntl(fd, F_SETFD, FD_CLOEXEC);\n", true,
+                  "test/component/probe.cpp"}),
     [](const ::testing::TestParamInfo<GuardCase>& case_info) { return case_info.param.name; });
 
 // A normative rule states a discipline and links the owner document. Naming a

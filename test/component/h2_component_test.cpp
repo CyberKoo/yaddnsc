@@ -6,15 +6,10 @@
 // and concurrent DoH A/AAAA queries over one HTTP/2 connection.
 //
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <expected>
 #include <filesystem>
@@ -28,6 +23,7 @@
 #include <variant>
 #include <vector>
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -36,12 +32,13 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
+#include <poll.h>
+#include <unistd.h>
 
 #include "../unit/infrastructure/http/h2_test_peer.hpp"
 #include "coro/coro.h"
 #include "domain/dns/record_kind.h"
 #include "infrastructure/dns/codec/parser.h"
-#include "support/uri/uri.h"
 #include "infrastructure/dns/resolver/doh.h"
 #include "infrastructure/http/connection_pool.h"
 #include "infrastructure/http/error.h"
@@ -49,18 +46,25 @@
 #include "infrastructure/http/h2_runtime.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/tls/context.h"
+#include "support/platform/fd.hpp"
+#include "support/uri/uri.h"
+
+#include "loopback_listener.hpp"
 
 namespace {
 
 struct SslCtxDeleter {
     void operator()(SSL_CTX* p) const noexcept { SSL_CTX_free(p); }
 };
+
 struct SslDeleter {
     void operator()(SSL* p) const noexcept { SSL_free(p); }
 };
+
 struct EvpPkeyDeleter {
     void operator()(EVP_PKEY* p) const noexcept { EVP_PKEY_free(p); }
 };
+
 struct X509Deleter {
     void operator()(X509* p) const noexcept { X509_free(p); }
 };
@@ -78,9 +82,8 @@ std::string build_doh_answer(const std::string& query) {
         return {};
     }
     const std::size_t qend = off + 5;
-    const std::uint16_t qtype =
-        static_cast<std::uint16_t>((static_cast<unsigned char>(query[off + 1]) << 8U) |
-                                   static_cast<unsigned char>(query[off + 2]));
+    const std::uint16_t qtype = static_cast<std::uint16_t>((static_cast<unsigned char>(query[off + 1]) << 8U) |
+                                                           static_cast<unsigned char>(query[off + 2]));
 
     std::string resp;
     resp.reserve(qend + 32);
@@ -143,16 +146,15 @@ public:
             worker.request_stop();
         }
         workers_.clear();
-        if (listen_fd_ >= 0) {
-            ::close(listen_fd_);
-            listen_fd_ = -1;
-        }
+        listener_.close();
         std::error_code ec;
         std::filesystem::remove(cert_path_, ec);
     }
 
-    [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+    [[nodiscard]] std::uint16_t port() const noexcept { return listener_.port(); }
+
     [[nodiscard]] const std::string& cert_path() const noexcept { return cert_path_; }
+
     [[nodiscard]] int accepted_connections() const noexcept { return accepted_.load(); }
 
 private:
@@ -176,15 +178,19 @@ private:
         X509V3_CTX v3ctx{};
         X509V3_set_ctx_nodb(&v3ctx);
         X509V3_set_ctx(&v3ctx, cert.get(), cert.get(), nullptr, nullptr, 0);
-        X509_EXTENSION* ext = X509V3_EXT_conf_nid(nullptr, &v3ctx, NID_subject_alt_name, "IP:127.0.0.1");
-        ASSERT_NE(ext, nullptr);
-        X509_add_ext(cert.get(), ext, -1);
-        X509_EXTENSION_free(ext);
+        auto add_ext = [&](const int nid, const char* value) {
+            X509_EXTENSION* ext = X509V3_EXT_conf_nid(nullptr, &v3ctx, nid, value);
+            ASSERT_NE(ext, nullptr);
+            X509_add_ext(cert.get(), ext, -1);
+            X509_EXTENSION_free(ext);
+        };
+        add_ext(NID_basic_constraints, "critical,CA:TRUE");
+        add_ext(NID_subject_alt_name, "IP:127.0.0.1");
         ASSERT_GT(X509_sign(cert.get(), key.get(), EVP_sha256()), 0);
 
-        auto tmp = std::filesystem::temp_directory_path() /
-                   ("yaddnsc_h2_cert_" + std::to_string(::getpid()) + "_" +
-                    std::to_string(reinterpret_cast<std::uintptr_t>(this)) + ".pem");
+        auto tmp =
+            std::filesystem::temp_directory_path() / ("yaddnsc_h2_cert_" + std::to_string(::getpid()) + "_" +
+                                                      std::to_string(reinterpret_cast<std::uintptr_t>(this)) + ".pem");
         cert_path_ = tmp.string();
         FILE* fp = std::fopen(cert_path_.c_str(), "wb");
         ASSERT_NE(fp, nullptr);
@@ -198,43 +204,27 @@ private:
         SSL_CTX_set_alpn_select_cb(ctx_.get(), &alpn_select_h2_or_h1, &offer_h2_);
     }
 
-    void init_socket() {
-        listen_fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-        ASSERT_GE(listen_fd_, 0);
-        int reuse = 1;
-        ::setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        addr.sin_port = 0;
-        ASSERT_EQ(::bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
-        socklen_t len = sizeof(addr);
-        ASSERT_EQ(::getsockname(listen_fd_, reinterpret_cast<sockaddr*>(&addr), &len), 0);
-        port_ = ntohs(addr.sin_port);
-        ASSERT_EQ(::listen(listen_fd_, 16), 0);
-    }
+    void init_socket() { ASSERT_TRUE(listener_.open()); }
 
     void accept_loop(std::stop_token st) {
         while (!st.stop_requested()) {
-            pollfd pfd{.fd = listen_fd_, .events = POLLIN, .revents = 0};
-            const int pr = ::poll(&pfd, 1, 20);
-            if (pr <= 0) {
-                continue;
-            }
-            const int client_fd = ::accept4(listen_fd_, nullptr, nullptr, SOCK_CLOEXEC);
-            if (client_fd < 0) {
+            auto client_fd = listener_.poll_accept(20);
+            if (!client_fd) {
                 continue;
             }
             accepted_.fetch_add(1);
-            workers_.emplace_back([this, client_fd](std::stop_token wst) { handle_client(client_fd, wst); });
+            workers_.emplace_back(
+                [this, fd = std::move(client_fd)](std::stop_token wst) mutable { handle_client(std::move(fd), wst); });
         }
     }
 
-    void handle_client(const int fd, std::stop_token st) {
+    void handle_client(support::UniqueFd fd, std::stop_token st) {
+        const int fd_flags = ::fcntl(fd.get(), F_GETFL, 0);
+        EXPECT_GE(fd_flags, 0);
+        EXPECT_EQ(fd_flags & O_NONBLOCK, 0);
         std::unique_ptr<SSL, SslDeleter> ssl{SSL_new(ctx_.get())};
-        SSL_set_fd(ssl.get(), fd);
+        SSL_set_fd(ssl.get(), fd.get());
         if (SSL_accept(ssl.get()) != 1) {
-            ::close(fd);
             return;
         }
         const unsigned char* alpn = nullptr;
@@ -244,12 +234,11 @@ private:
             (alpn != nullptr) ? std::string_view{reinterpret_cast<const char*>(alpn), alpn_len} : std::string_view{};
 
         if (proto == "h2") {
-            serve_h2(ssl.get(), fd, st);
+            serve_h2(ssl.get(), fd.get(), st);
         } else {
             serve_h1(ssl.get());
         }
         SSL_shutdown(ssl.get());
-        ::close(fd);
     }
 
     void serve_h1(SSL* ssl) {
@@ -336,8 +325,7 @@ private:
     bool offer_h2_{true};
     std::string cert_path_;
     std::unique_ptr<SSL_CTX, SslCtxDeleter> ctx_;
-    int listen_fd_{-1};
-    std::uint16_t port_{0};
+    test_net::LoopbackTcpListener listener_;
     std::atomic<int> accepted_{0};
     std::jthread thread_;
     std::vector<std::jthread> workers_;
