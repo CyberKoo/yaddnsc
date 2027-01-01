@@ -2,6 +2,8 @@
 
 All notable user-visible changes are recorded here, newest first; breaking changes come first within a version. Detailed migration guidance lives in [docs/custom-drivers.md](docs/custom-drivers.md) — entries link to it rather than repeat it. The plugin C ABI stability promise is defined in that same document. Release bodies on GitHub Releases are copied from the matching section here.
 
+## [Unreleased]
+
 ## [1.3.0] - 2027-01-01
 
 ### Breaking
