@@ -187,7 +187,7 @@ protocol::WireRequest build_wire_request(const Request& request, const std::stri
                                          const bool force_close) {
     protocol::WireRequest wire{
         .method = request.method,
-        .version = options.version,
+        .version = options.version == HttpVersion::V1_0 ? HttpVersion::V1_0 : HttpVersion::V1_1,
         .target = {},
         .headers = {},
         .body = request.body,

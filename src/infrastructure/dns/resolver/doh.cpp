@@ -104,7 +104,9 @@ DohResolver::DohResolver(const support::Uri& endpoint, http::Options options, Po
     if ((endpoint.get_schema() != "http" && endpoint.get_schema() != "https") || endpoint.get_host().empty()) {
         throw std::invalid_argument(fmt::format(R"(invalid DoH endpoint URL: "{}")", support::redacted_url(url_)));
     }
-    options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
+    if (options.h2_runtime == nullptr && options.tls.alpn_proto.empty()) {
+        options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
+    }
     options.follow_redirects = false;
     options.limits.max_body_bytes = std::min(options.limits.max_body_bytes, MAX_RESPONSE_SIZE);
     if (options.connect_timeout.count() <= 0 || options.connect_timeout > policy_.connect_budget) {

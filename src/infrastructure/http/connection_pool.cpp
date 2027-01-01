@@ -9,25 +9,19 @@
 #include <cstdint>
 #include <exception>
 #include <expected>
-#include <iterator>
-#include <list>
-#include <map>
 #include <memory>
-#include <optional>
-#include <ranges>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
 #include "coro/now.hpp"
 #include "coro/task.hpp"
-#include "coro/time.h"
-#include "infrastructure/http/detail/h1_connection.h"
 #include "infrastructure/http/detail/hop_exchange.h"
+#include "infrastructure/http/detail/pool_entry_index.h"
 #include "infrastructure/http/detail/pool_key.h"
 #include "infrastructure/http/detail/pooled_connection.h"
+#include "infrastructure/http/detail/protocol_negotiation.h"
 #include "infrastructure/http/detail/retry_policy.h"
 #include "infrastructure/http/detail/transport.h"
 #include "infrastructure/http/detail/wire_request.h"
@@ -42,202 +36,6 @@
 namespace http {
 namespace {
 
-enum class EntryState : std::uint8_t {
-    IDLE,     ///< Parked in `lru_idle_`, its key bucket's `idle` list, and optionally `expiry_index_`.
-    ACTIVE,   ///< Registered in its key bucket's `active` list with at least one active lease.
-    RETIRED,  ///< Removed from all pool indexes; permanently non-reusable.
-};
-
-class EntryIndex;
-
-class Entry {
-public:
-    Entry(detail::PoolKey key, std::shared_ptr<detail::PooledConnection> conn) noexcept
-        : key_(std::move(key)), conn_(std::move(conn)) {}
-
-    [[nodiscard]] const detail::PoolKey& key() const noexcept { return key_; }
-
-    [[nodiscard]] detail::PooledConnection& conn() const noexcept { return *conn_; }
-
-private:
-    friend class EntryIndex;
-
-    detail::PoolKey key_;
-    std::shared_ptr<detail::PooledConnection> conn_;
-    EntryState state_{EntryState::RETIRED};
-    std::list<std::shared_ptr<Entry>>::iterator lru_it_{};
-    std::list<std::shared_ptr<Entry>>::iterator bucket_it_{};
-    std::optional<std::multimap<coro::TimePoint, std::shared_ptr<Entry>>::iterator> expiry_it_{};
-};
-
-/// Owns and maintains the three synchronized pool indexes (`by_key_`,
-/// `lru_idle_`, and `expiry_index_`) so no external caller mutates entry state
-/// or list iterators directly.
-class EntryIndex {
-public:
-    void register_active(const std::shared_ptr<Entry>& entry) {
-        const auto [it, inserted] = by_key_.try_emplace(entry->key_);
-        try {
-            entry->bucket_it_ = it->second.active.insert(it->second.active.end(), entry);
-        } catch (...) {
-            if (inserted) {
-                by_key_.erase(it);
-            }
-            throw;
-        }
-        entry->state_ = EntryState::ACTIVE;
-    }
-
-    [[nodiscard]] std::shared_ptr<Entry> checkout(const detail::PoolKey& key, const coro::TimePoint now) noexcept {
-        const auto it = by_key_.find(key);
-        if (it == by_key_.end()) {
-            return nullptr;
-        }
-        auto& bucket = it->second;
-
-        if (auto selected = pick_idle(bucket, now); selected != nullptr) {
-            mark_active(bucket, *selected);
-            return selected;
-        }
-        if (bucket.empty()) {
-            by_key_.erase(it);
-        }
-        return nullptr;
-    }
-
-    void return_to_idle(const std::shared_ptr<Entry>& entry, const std::size_t max_idle) noexcept {
-        assert(entry->state_ == EntryState::ACTIVE);
-        const auto it = by_key_.find(entry->key_);
-        assert(it != by_key_.end());
-        bool pushed_lru = false;
-        try {
-            lru_idle_.push_front(entry);
-            pushed_lru = true;
-            entry->lru_it_ = lru_idle_.begin();
-            if (const auto deadline = entry->conn_->idle_deadline(); deadline.has_value()) {
-                entry->expiry_it_ = expiry_index_.emplace(*deadline, entry);
-            }
-        } catch (...) {
-            if (pushed_lru) {
-                lru_idle_.pop_front();
-            }
-            entry->expiry_it_.reset();
-            retire(entry);
-            return;
-        }
-        it->second.idle.splice(it->second.idle.begin(), it->second.active, entry->bucket_it_);
-        entry->state_ = EntryState::IDLE;
-        evict_over_limit(max_idle);
-    }
-
-    void retire(const std::shared_ptr<Entry>& entry) noexcept {
-        if (entry->state_ == EntryState::RETIRED) {
-            entry->conn_->close();
-            return;
-        }
-        if (const auto it = by_key_.find(entry->key_); it != by_key_.end()) {
-            unlink_entry(it->second, *entry);
-            if (it->second.empty()) {
-                by_key_.erase(it);
-            }
-        } else {
-            entry->state_ = EntryState::RETIRED;
-        }
-        entry->conn_->close();
-    }
-
-    void sweep_expired(const coro::TimePoint now) noexcept {
-        while (!expiry_index_.empty() && now >= expiry_index_.begin()->first) {
-            const auto entry = expiry_index_.begin()->second;
-            retire(entry);
-        }
-    }
-
-    void clear_all() noexcept {
-        expiry_index_.clear();
-        std::unordered_map<detail::PoolKey, KeyBucket, detail::PoolKeyHash> buckets;
-        buckets.swap(by_key_);
-        std::list<std::shared_ptr<Entry>> idle;
-        idle.swap(lru_idle_);
-        const auto retire_list = [](const std::list<std::shared_ptr<Entry>>& entries) noexcept {
-            for (const auto& entry : entries) {
-                entry->state_ = EntryState::RETIRED;
-                entry->expiry_it_.reset();
-                entry->conn_->close();
-            }
-        };
-        for (const auto& bucket : buckets | std::views::values) {
-            retire_list(bucket.idle);
-            retire_list(bucket.active);
-        }
-    }
-
-    [[nodiscard]] bool is_active(const Entry& entry) const noexcept { return entry.state_ == EntryState::ACTIVE; }
-
-    [[nodiscard]] std::size_t idle_count() const noexcept { return lru_idle_.size(); }
-
-private:
-    struct KeyBucket {
-        std::list<std::shared_ptr<Entry>> idle;    ///< Front = most recently used idle entry for this key.
-        std::list<std::shared_ptr<Entry>> active;  ///< Checked-out or freshly registered entries for this key.
-
-        [[nodiscard]] bool empty() const noexcept { return idle.empty() && active.empty(); }
-    };
-
-    void unlink_from_idle_indexes(Entry& entry) noexcept {
-        lru_idle_.erase(entry.lru_it_);
-        if (entry.expiry_it_.has_value()) {
-            expiry_index_.erase(*entry.expiry_it_);
-            entry.expiry_it_.reset();
-        }
-    }
-
-    void unlink_entry(KeyBucket& bucket, Entry& entry) noexcept {
-        assert(entry.state_ != EntryState::RETIRED);
-        if (entry.state_ == EntryState::IDLE) {
-            unlink_from_idle_indexes(entry);
-            bucket.idle.erase(entry.bucket_it_);
-        } else {
-            bucket.active.erase(entry.bucket_it_);
-        }
-        entry.state_ = EntryState::RETIRED;
-    }
-
-    void mark_active(KeyBucket& bucket, Entry& entry) noexcept {
-        assert(entry.state_ == EntryState::IDLE);
-        unlink_from_idle_indexes(entry);
-        bucket.active.splice(bucket.active.end(), bucket.idle, entry.bucket_it_);
-        entry.state_ = EntryState::ACTIVE;
-    }
-
-    [[nodiscard]] std::shared_ptr<Entry> pick_idle(KeyBucket& bucket, const coro::TimePoint now) noexcept {
-        for (auto cur = bucket.idle.begin(); cur != bucket.idle.end();) {
-            const auto next = std::next(cur);
-            std::shared_ptr<Entry> candidate = *cur;
-            if (candidate->conn_->can_accept_exchange() && !candidate->conn_->expired(now)) {
-                return candidate;
-            }
-            unlink_entry(bucket, *candidate);
-            candidate->conn_->close();
-            cur = next;
-        }
-        return nullptr;
-    }
-
-    void evict_over_limit(const std::size_t max_idle) noexcept {
-        while (lru_idle_.size() > max_idle) {
-            const auto evicted = lru_idle_.back();
-            retire(evicted);
-        }
-    }
-
-    std::unordered_map<detail::PoolKey, KeyBucket, detail::PoolKeyHash> by_key_;
-    /// Front = most recently used idle entry; back = eviction candidate.
-    std::list<std::shared_ptr<Entry>> lru_idle_;
-    /// Idle entries with bounded keep-alive / idle TTL, ordered by earliest expiry.
-    std::multimap<coro::TimePoint, std::shared_ptr<Entry>> expiry_index_;
-};
-
 [[nodiscard]] detail::PoolKey make_key(const Origin& origin, const Options& options) {
     return detail::PoolKey{
         .scheme = origin.scheme,
@@ -247,16 +45,10 @@ private:
         .address_family = options.address_family,
         .sni_hostname = options.tls.sni_hostname,
         .tls_context = options.tls_context.get(),
+        .h2_runtime = options.h2_runtime.get(),
         .version = options.version,
         .alpn_proto = options.tls.alpn_proto,
     };
-}
-
-/// Protocol dispatch seam: construct the concrete PooledConnection for a newly
-/// connected stream.
-[[nodiscard]] std::shared_ptr<detail::PooledConnection> make_pooled_connection(
-    std::unique_ptr<net::Stream> stream, const Options& options, const std::chrono::seconds idle_timeout) {
-    return std::make_shared<detail::H1Connection>(std::move(stream), options.tls_context, idle_timeout);
 }
 
 }  // namespace
@@ -266,9 +58,9 @@ public:
     explicit Impl(const PoolOptions pool_policy) noexcept : policy_(pool_policy) {}
 
     ~Impl() noexcept {
-        assert(in_flight_exchanges_ == 0 && active_entries_ == 0 &&
+        assert(in_flight_exchanges_ == 0 && active_connections_ == 0 &&
                "ConnectionPool destroyed while exchanges are active");
-        if (in_flight_exchanges_ > 0 || active_entries_ > 0) {
+        if (in_flight_exchanges_ > 0 || active_connections_ > 0) {
             std::terminate();
         }
         close();
@@ -288,7 +80,7 @@ public:
 
     [[nodiscard]] std::size_t idle_count() const noexcept { return index_.idle_count(); }
 
-    [[nodiscard]] std::size_t active_count() const noexcept { return active_entries_; }
+    [[nodiscard]] std::size_t active_count() const noexcept { return active_connections_; }
 
     coro::Task<std::expected<protocol::RawResponse, Error>> exchange_hop(const Origin& origin,
                                                                          const protocol::WireRequest& wire,
@@ -310,6 +102,13 @@ public:
                 result = co_await acquired->lease.connection().exchange(wire, options, force_close, reused);
             }
             if (result) {
+                if (logging::level_enabled(spdlog::level::debug)) {
+                    SPDLOG_DEBUG(R"({} {} "{}://{}{}" -> {}, {} bytes{})", http_version_label(result->framing.version),
+                                 protocol::method_name(wire.method), origin.scheme,
+                                 make_host_header(origin.scheme, origin.host, origin.port),
+                                 support::redacted_url(wire.target), result->status, result->body.size(),
+                                 reused ? ", reused" : "");
+                }
                 co_return std::move(*result);
             }
 
@@ -349,9 +148,11 @@ private:
     public:
         LeaseGuard() noexcept = default;
 
-        LeaseGuard(Impl& owner, std::shared_ptr<Entry> entry) noexcept
+        LeaseGuard(Impl& owner, std::shared_ptr<detail::PoolEntry> entry) noexcept
             : impl_(&owner), entry_(std::move(entry)), conn_lease_(entry_->conn().acquire_lease()) {
-            ++impl_->active_entries_;
+            if (entry_->acquire_lease_ref()) {
+                ++impl_->active_connections_;
+            }
         }
 
         LeaseGuard(LeaseGuard&& other) noexcept
@@ -387,13 +188,13 @@ private:
             // Release the connection lease while `leased` keeps PooledConnection alive.
             const bool released = conn_lease_.release();
             assert(released);
-            if (released) {
+            if (released && leased->release_lease_ref()) {
                 owner->on_entry_idle(leased);
             }
         }
 
         Impl* impl_{nullptr};
-        std::shared_ptr<Entry> entry_{};
+        std::shared_ptr<detail::PoolEntry> entry_{};
         detail::PooledConnection::Lease conn_lease_{};
     };
 
@@ -402,9 +203,9 @@ private:
         bool reused{false};
     };
 
-    void on_entry_idle(const std::shared_ptr<Entry>& entry) noexcept {
-        assert(active_entries_ > 0);
-        --active_entries_;
+    void on_entry_idle(const std::shared_ptr<detail::PoolEntry>& entry) noexcept {
+        assert(active_connections_ > 0);
+        --active_connections_;
 
         const bool keep =
             index_.is_active(*entry) && policy_.max_idle_connections > 0 && entry->conn().can_accept_exchange();
@@ -428,8 +229,11 @@ private:
             co_return std::unexpected(std::move(stream.error()));
         }
 
-        auto connection = make_pooled_connection(std::move(*stream), options, policy_.idle_timeout);
-        auto entry = std::make_shared<Entry>(key, std::move(connection));
+        auto connection = detail::make_negotiated_connection(std::move(*stream), origin, options, policy_.idle_timeout);
+        if (!connection.has_value()) {
+            co_return std::unexpected(std::move(connection.error()));
+        }
+        auto entry = std::make_shared<detail::PoolEntry>(key, std::move(*connection));
 
         if (epoch_ != start_epoch || policy_.max_idle_connections == 0 || force_close) {
             co_return LeaseGuard{*this, std::move(entry)};
@@ -460,12 +264,10 @@ private:
     PoolOptions policy_{};
     std::uint64_t epoch_{0};
     std::size_t in_flight_exchanges_{0};
-    /// Counts all currently leased connections, including unindexed ones
-    /// (`max_idle_connections == 0`, `force_close`, or epoch-changed dials) and
-    /// active leases draining after `close()` clears `index_`. Distinct from
-    /// `EntryIndex`'s `ACTIVE` entries; backs `active_connection_count()` and `~Impl()`.
-    std::size_t active_entries_{0};
-    EntryIndex index_;
+    /// Counts distinct connections with at least one active lease (including
+    /// unindexed ones and connections draining after `close()`).
+    std::size_t active_connections_{0};
+    detail::PoolEntryIndex index_;
 };
 
 namespace detail {

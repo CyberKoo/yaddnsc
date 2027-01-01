@@ -1,7 +1,9 @@
 #include "commands.h"
 
 #include <expected>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "application/diagnostics.h"
@@ -10,6 +12,7 @@
 #include "composition/shared/driver_assembly.h"
 #include "domain/error/error.h"
 #include "infrastructure/config/loader.h"
+#include "infrastructure/http/h2_runtime.h"
 #include "infrastructure/ip_source/system_network_interfaces.h"
 #include "infrastructure/plugin/driver_catalog.h"
 
@@ -55,7 +58,8 @@ int run_interface_ip(const app::InterfaceIpRequest& request) {
 }
 
 int run_info(const app::InfoRequest&) {
-    return cli::present_info();
+    const auto h2 = http::H2Runtime::load_default();
+    return cli::present_info(h2 ? std::optional<std::string_view>{h2->version()} : std::nullopt);
 }
 
 }  // namespace composition::detail

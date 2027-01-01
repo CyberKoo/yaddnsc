@@ -85,6 +85,8 @@ Transport EOF regressions use only in-memory scripted streams and loopback peers
 
 `test_async_http_pump` exercises pump shutdown directly on a manual clock: the already-created finish task completes without allocating, an in-flight request is cancelled and drained without advancing to its deadline, batches applied after stop or cancellation are discarded without starting HTTP, and batches applied after finishing are rejected. The allocation measurement excludes coroutine-frame creation; it does not claim that calling `finish()` itself can never allocate.
 
+HTTP/2 unit tests (`test_net_coro_http`, `test_h2_runtime`, `test_h2_stream_table`, `test_h2_session`, `test_h2_connection`, and `test_h2_pool`) run deterministically on `ManualClock` and in-memory `nghttp2` peers without sockets or wall-clock waits, covering header normalization, dynamic ABI 14 loading/rejection fixtures, per-stream limits, `WANT_WRITE` buffer stability, single-stream timeout cancellation, `GOAWAY`/`REFUSED_STREAM` replay, and multiplexed pool leasing. `test_h2_component` exercises real loopback OpenSSL TLS with ALPN `{h2, http/1.1}` negotiation, HTTP/1.1 fallback, explicit `HttpVersion::V2` rejection, and concurrent DoH A/AAAA multiplexing over one TLS+H2 connection (skipping only when `libnghttp2` ABI 14 is absent).
+
 ### Benchmarks
 
 `bench_coro_offload` includes `BM_metadata_snapshot/0` (synchronous lookup baseline) and `/1` (offload round trip). Run benchmarks in Release without sanitizers; these compare cost, not a guaranteed kernel-call latency or throughput improvement. Existing loopback, TLS and multicast test environment requirements still apply.

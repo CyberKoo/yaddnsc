@@ -33,10 +33,19 @@ std::shared_ptr<const net::TlsContext> make_default_tls_context() {
     return std::move(*created);
 }
 
+std::shared_ptr<const http::H2Runtime> make_default_h2_runtime() {
+    auto runtime = http::H2Runtime::load_default();
+    if (runtime) {
+        SPDLOG_INFO("HTTP/2 support enabled with libnghttp2 {}", runtime->version());
+    }
+    return runtime;
+}
+
 SharedNetworkResources make_shared_network_resources(const domain::ResolverSettings& resolver,
                                                      std::shared_ptr<const net::TlsContext> tls_context) {
     return SharedNetworkResources{
         .tls_context = std::move(tls_context),
+        .h2_runtime = make_default_h2_runtime(),
         .resolve = dns::make_bootstrap_resolver(resolver.bootstrap_servers, DNS_POLICY),
         .user_agent = std::string{yaddnsc::get_full_version()},
     };
@@ -47,6 +56,7 @@ http::Options make_coro_http_options(const SharedNetworkResources& resources) {
     opts.user_agent = resources.user_agent;
     opts.resolve = resources.resolve;
     opts.tls_context = resources.tls_context;
+    opts.h2_runtime = resources.h2_runtime;
     return opts;
 }
 
@@ -65,6 +75,7 @@ std::expected<std::unique_ptr<dns::Dispatcher>, domain::ConfigError> make_dispat
 
     dns::DispatcherDependencies deps;
     deps.tls_context = resources.tls_context;
+    deps.h2_runtime = resources.h2_runtime;
     deps.resolve = resources.resolve;
     deps.user_agent = resources.user_agent;
 #if YADDNSC_HAS_QUIC

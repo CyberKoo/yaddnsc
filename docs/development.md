@@ -13,7 +13,7 @@ Use `-DCMAKE_BUILD_TYPE=Release` for production builds.
 
 Trace-level logging (`SPDLOG_TRACE` and the coroutine loop trace sink, selectable at runtime via `yaddnsc --log-level=trace run`) is compiled out by default; compile it in with `-DYADDNSC_ENABLE_TRACE=ON`. Passing `--log-level=trace` to a build without `YADDNSC_ENABLE_TRACE=ON` emits a runtime warning. See [Logging Standard](logging.md) for severity ownership and per-layer conventions.
 
-Supported current toolchains are CMake 3.28+, a 64-bit target, C++23-capable GCC 14+, Clang 19+, or Apple Clang 15+, and OpenSSL 3.0+ (3.2+ with QUIC enabled for DNS-over-QUIC).
+Supported current toolchains are CMake 3.28+, a 64-bit target, C++23-capable GCC 14+, Clang 19+, or Apple Clang 15+, and OpenSSL 3.0+ (3.2+ with QUIC enabled for DNS-over-QUIC). HTTP/2 uses pinned `nghttp2` headers fetched via CPM at configure time and loads `libnghttp2` ABI 14 (>= 1.41.0) dynamically at runtime when present; no build-time `-lnghttp2` link dependency is required.
 
 ### Build options
 

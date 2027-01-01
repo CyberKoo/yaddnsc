@@ -1,7 +1,8 @@
 //
 // Unit tests for the DoH resolver's remaining local paths (src/infrastructure/
-// dns/resolver/doh.cpp): the close() contract and the HTTP-to-DNS mapping of an
-// endpoint whose host the client cannot reassemble into a URL.
+// dns/resolver/doh.cpp): the close() contract, ALPN fallback, and the
+// HTTP-to-DNS mapping of an endpoint whose host the client cannot reassemble
+// into a URL.
 //
 // Everything runs on an injected in-memory stream factory: no socket is opened
 // and no name is resolved.
@@ -111,9 +112,11 @@ private:
 class EchoFactory final : public net::StreamFactory {
 public:
     [[nodiscard]] std::unique_ptr<net::Stream> create_tls(domain::InetAddress, std::uint16_t,
-                                                          const net::ConnectOptions&, const net::TlsOptions&,
+                                                          const net::ConnectOptions&,
+                                                          const net::TlsOptions& tls_options,
                                                           std::shared_ptr<const net::TlsContext>) override {
         ++tls_calls;
+        last_alpn = tls_options.alpn_proto;
         return std::make_unique<DoHEchoStream>(closed);
     }
 
@@ -124,6 +127,7 @@ public:
 
     int tls_calls{0};
     int closed{0};
+    std::vector<unsigned char> last_alpn;
 };
 
 // ---------------------------------------------------------------------------
@@ -172,6 +176,20 @@ TEST(DohResolver, close_AfterKeptAliveAnswer_DropsTheConnectionAndTheNextQueryRe
     EXPECT_EQ(factory->closed, 1);
     EXPECT_EQ(answered_after_close, 1);
     EXPECT_EQ(factory->tls_calls, 2);
+}
+
+TEST(DohResolver, query_WithoutH2Runtime_OffersHttp11Alpn) {
+    auto factory = std::make_shared<EchoFactory>();
+    http::Options options;
+    options.h2_runtime = nullptr;
+    options.factory = factory;
+    dns::DohResolver resolver{DOH_ENDPOINT, std::move(options)};
+
+    const auto result = coro::run(resolver.query("x.test", domain::RecordKind::A));
+
+    ASSERT_TRUE(result.has_value());
+    const std::vector<unsigned char> expected_h1_alpn = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
+    EXPECT_EQ(factory->last_alpn, expected_h1_alpn);
 }
 
 // ---------------------------------------------------------------------------

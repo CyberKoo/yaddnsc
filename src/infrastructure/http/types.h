@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "domain/network/address_family.h"
+#include "infrastructure/http/h2_runtime.h"
 #include "infrastructure/http/protocol/types.h"
 #include "infrastructure/network/address/host_resolver.h"
 #include "infrastructure/network/transport/options.h"
@@ -87,7 +88,7 @@ private:
 
 /// Client-level options.
 struct Options {
-    HttpVersion version{HttpVersion::V1_1};
+    HttpVersion version{HttpVersion::AUTO};
     bool keep_alive{true};
     std::string user_agent{};
     bool follow_redirects{true};
@@ -97,6 +98,7 @@ struct Options {
     net::ConnectOptions connect{};
     net::TlsOptions tls{};
     std::shared_ptr<const net::TlsContext> tls_context{};
+    std::shared_ptr<const H2Runtime> h2_runtime{};
     net::HostResolver resolve{};
     std::optional<domain::AddressFamily> address_family{};
     std::shared_ptr<net::StreamFactory> factory{};

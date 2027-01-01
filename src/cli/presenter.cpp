@@ -197,7 +197,7 @@ int cli::present_config_test(const ConfigTestOutcome& outcome) {
     return EXIT_FAILURE;
 }
 
-int cli::present_info() {
+int cli::present_info(const std::optional<std::string_view> http2_version) {
     std::println("Build configuration:");
     std::println("  {:<20} {}", "Version:", yaddnsc::get_full_version());
     std::println("  {:<20} {}", "Build ID:", BuildId::full_id());
@@ -216,6 +216,12 @@ int cli::present_info() {
     std::println("  {:<20} {}:{}", "Default DNS:", YADDNSC_DEFAULT_DNS_SERVER, YADDNSC_DEFAULT_DNS_PORT);
 
     std::println("  {:<20} {}s", "Min update interval:", YADDNSC_MIN_UPDATE_INTERVAL);
+
+    if (http2_version.has_value()) {
+        std::println("  {:<20} enabled (libnghttp2 {})", "HTTP/2:", *http2_version);
+    } else {
+        std::println("  {:<20} disabled (libnghttp2 not found)", "HTTP/2:");
+    }
 
 #ifdef YADDNSC_USE_STD_FORMAT
     std::println("  {:<20} {}", "Format library:", "std::format");

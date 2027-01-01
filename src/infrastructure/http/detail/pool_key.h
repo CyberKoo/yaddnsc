@@ -20,6 +20,10 @@ namespace net {
 class TlsContext;
 }  // namespace net
 
+namespace http {
+class H2Runtime;
+}  // namespace http
+
 namespace http::detail {
 
 /// Everything that makes two connections non-interchangeable.
@@ -39,7 +43,8 @@ struct PoolKey {
     std::optional<domain::AddressFamily> address_family{};
     std::optional<std::string> sni_hostname{};
     const net::TlsContext* tls_context{nullptr};
-    HttpVersion version{HttpVersion::V1_1};
+    const H2Runtime* h2_runtime{nullptr};
+    HttpVersion version{HttpVersion::AUTO};
     std::vector<unsigned char> alpn_proto{};
 
     [[nodiscard]] bool operator==(const PoolKey&) const noexcept = default;
@@ -59,6 +64,7 @@ struct PoolKeyHash {
                                    : std::size_t{0});
         combine(key.sni_hostname ? std::hash<std::string>{}(*key.sni_hostname) : std::size_t{0});
         combine(std::hash<const net::TlsContext*>{}(key.tls_context));
+        combine(std::hash<const H2Runtime*>{}(key.h2_runtime));
         combine(std::hash<int>{}(std::to_underlying(key.version)));
         for (const unsigned char byte : key.alpn_proto) {
             combine(static_cast<std::size_t>(byte));

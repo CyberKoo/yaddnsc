@@ -94,6 +94,9 @@ target_compile_definitions(test_net_coro_io_component PRIVATE
     TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/component/servers"
 )
 
+add_unit_test(h2_component SOURCE h2_component_test.cpp)
+target_link_libraries(test_h2_component PRIVATE yaddnsc_http yaddnsc_dns yaddnsc_nghttp2_headers yaddnsc_support_dl OpenSSL::SSL OpenSSL::Crypto)
+
 # ============================================================================
 #  mDNS — coroutine source over loopback multicast
 #

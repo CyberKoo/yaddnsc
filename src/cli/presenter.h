@@ -90,7 +90,7 @@ struct DnsServerView {
 [[nodiscard]] int present_config_test(const ConfigTestOutcome& outcome);
 
 /// `info` — build configuration block.
-[[nodiscard]] int present_info();
+[[nodiscard]] int present_info(std::optional<std::string_view> http2_version = std::nullopt);
 
 /// Shared catch-all for CLI and diagnostic commands: "Error: <message>" on stderr.
 [[nodiscard]] int present_error(std::string_view message);

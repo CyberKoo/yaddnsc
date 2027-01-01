@@ -4,6 +4,10 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 
 ## [Unreleased]
 
+### Added
+
+- Runtime-loaded HTTP/2 (`libnghttp2` ABI 14, >= 1.41.0) support for HTTPS requests and DNS-over-HTTPS with single-connection stream multiplexing, automatic fallback to HTTP/1.1 when unavailable or not negotiated via ALPN, and status reporting in `yaddnsc info`.
+
 ## [1.3.0] - 2027-01-01
 
 ### Breaking

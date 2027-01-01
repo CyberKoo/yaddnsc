@@ -9,10 +9,11 @@
 
 #include <spdlog/spdlog.h>
 
-#include "infrastructure/http/detail/h1_connection.h"
 #include "infrastructure/http/detail/pooled_connection.h"
+#include "infrastructure/http/detail/protocol_negotiation.h"
 #include "infrastructure/http/detail/retry_policy.h"
 #include "infrastructure/http/detail/transport.h"
+#include "infrastructure/http/detail/wire_request.h"
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/stream.h"
@@ -34,14 +35,23 @@ coro::Task<std::expected<protocol::RawResponse, Error>> exchange_unpooled_hop(co
             co_return std::unexpected(std::move(stream.error()));
         }
 
-        H1Connection conn{std::move(*stream), options.tls_context};
+        auto conn = make_negotiated_connection(std::move(*stream), origin, options);
+        if (!conn.has_value()) {
+            co_return std::unexpected(std::move(conn.error()));
+        }
         std::expected<protocol::RawResponse, ExchangeFailure> result;
         {
-            auto lease = conn.acquire_lease();
+            auto lease = (*conn)->acquire_lease();
             result = co_await lease.connection().exchange(wire, options, /*force_close=*/true, /*reused=*/false);
         }
-        conn.close();
+        (*conn)->close();
         if (result) {
+            if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG(R"({} {} "{}://{}{}" -> {}, {} bytes)", http_version_label(result->framing.version),
+                             protocol::method_name(wire.method), origin.scheme,
+                             make_host_header(origin.scheme, origin.host, origin.port),
+                             support::redacted_url(wire.target), result->status, result->body.size());
+            }
             co_return std::move(*result);
         }
 

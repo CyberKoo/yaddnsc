@@ -1,5 +1,6 @@
 //
-// http/protocol — pure HTTP wire vocabulary (zero network or coroutine deps).
+// http/protocol — pure HTTP wire vocabulary shared by HTTP/1.x and HTTP/2
+// (zero network or coroutine deps).
 //
 
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_TYPES_H
@@ -18,6 +19,7 @@ namespace http {
 
 /// HTTP versions this client emits.
 enum class HttpVersion {
+    AUTO,
     V1_0,
     V1_1,
     V2,
@@ -32,6 +34,8 @@ enum class HttpVersion {
             return "HTTP/1.1";
         case HttpVersion::V2:
             return "HTTP/2";
+        case HttpVersion::AUTO:
+            return "HTTP";
     }
     std::unreachable();
 }
@@ -66,8 +70,8 @@ struct Limits {
 
 namespace protocol {
 
-/// A decoded HTTP response: status, framing facts, headers (original casing),
-/// trailers and body.
+/// A decoded HTTP response shared by HTTP/1.x and HTTP/2: status, framing
+/// facts, headers (original casing), trailers and body.
 ///
 /// Ownership: owns the body; text()/bytes() are views into it, valid for the
 /// lifetime of this value.

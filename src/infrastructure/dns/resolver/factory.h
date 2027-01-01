@@ -20,6 +20,10 @@ namespace domain {
 struct ResolverSettings;
 }  // namespace domain
 
+namespace http {
+class H2Runtime;
+}  // namespace http
+
 namespace net {
 class QuicContext;
 class TlsContext;
@@ -32,6 +36,7 @@ namespace dns {
 struct DispatcherDependencies {
     std::shared_ptr<const net::TlsContext> tls_context{};
     std::shared_ptr<const net::QuicContext> quic_context{};
+    std::shared_ptr<const http::H2Runtime> h2_runtime{};
     /// Shared bootstrap hostname resolver. When empty in the settings overload,
     /// `make_dispatcher` builds one from `settings.bootstrap_servers`.
     net::HostResolver resolve{};

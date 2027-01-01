@@ -54,6 +54,7 @@ struct BackendBuilder {
         options.user_agent = deps.user_agent;
         options.resolve = deps.resolve;
         options.tls_context = deps.tls_context;
+        options.h2_runtime = deps.h2_runtime;
         return std::make_unique<DohResolver>(ep, std::move(options), policy);
     }
 

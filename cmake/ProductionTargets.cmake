@@ -126,7 +126,7 @@ add_library(yaddnsc_dns_transport STATIC
 yaddnsc_production_module(yaddnsc_dns_transport)
 target_link_libraries(yaddnsc_dns_transport
     PUBLIC yaddnsc_net yaddnsc_domain yaddnsc_dns_endpoint
-    PRIVATE yaddnsc_dns_codec yaddnsc_fmt
+    PRIVATE yaddnsc_dns_codec spdlog::spdlog yaddnsc_logging_level yaddnsc_fmt
 )
 
 # Bootstrap hostname lookup and /etc/resolv.conf discovery.
@@ -158,6 +158,8 @@ add_library(yaddnsc_http STATIC
     src/infrastructure/http/detail/retry_policy.cpp
     src/infrastructure/http/detail/session_policy.cpp
     src/infrastructure/http/detail/h1_connection.cpp
+    src/infrastructure/http/detail/pool_entry_index.cpp
+    src/infrastructure/http/detail/protocol_negotiation.cpp
     src/infrastructure/http/h2_runtime.cpp
     src/infrastructure/http/h2/headers.cpp
     src/infrastructure/http/h2/stream_table.cpp

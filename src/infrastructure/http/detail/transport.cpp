@@ -11,6 +11,7 @@
 
 #include "coro/task.hpp"
 #include "domain/error/dns_error_info.h"
+#include "infrastructure/http/detail/protocol_negotiation.h"
 #include "infrastructure/http/error.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/factory/default_stream_factory.h"
@@ -58,10 +59,13 @@ coro::Task<std::expected<std::unique_ptr<net::Stream>, Error>> connect_stream(
     const bool tls = scheme == "https";
     net::DefaultStreamFactory fallback;
     net::StreamFactory& factory = options.factory != nullptr ? *options.factory : fallback;
-    const net::TlsOptions tls_options = tls ? net::resolve_sni(options.tls, host) : net::TlsOptions{};
+    auto tls_options = detail::effective_tls_options(scheme, host, options);
+    if (!tls_options.has_value()) {
+        co_return std::unexpected(std::move(tls_options.error()));
+    }
 
     auto dialed = co_await net::dial_first(addresses, options.connect_timeout, [&](const domain::InetAddress& address) {
-        return tls ? factory.create_tls(address, port, options.connect, tls_options, options.tls_context)
+        return tls ? factory.create_tls(address, port, options.connect, *tls_options, options.tls_context)
                    : factory.create_tcp(address, port, options.connect);
     });
     if (!dialed) {

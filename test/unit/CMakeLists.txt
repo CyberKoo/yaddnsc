@@ -341,8 +341,8 @@ target_link_libraries(test_dns_factory PRIVATE yaddnsc_dns yaddnsc_config_infras
 add_unit_test(dns_coro_resolver SOURCE infrastructure/dns/resolver_coro_test.cpp)
 target_link_libraries(test_dns_coro_resolver PRIVATE yaddnsc_dns yaddnsc_coro)
 
-# dns_coro_doh_paths — DoH close() idempotence / keep-alive release and the
-# INVALID_URL → CONFIG error mapping, on an injected in-memory StreamFactory
+# dns_coro_doh_paths — DoH close() idempotence / keep-alive release, ALPN
+# fallback, and INVALID_URL -> CONFIG error mapping on an in-memory StreamFactory
 add_unit_test(dns_coro_doh_paths SOURCE infrastructure/dns/doh_paths_test.cpp)
 target_link_libraries(test_dns_coro_doh_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 
@@ -462,6 +462,9 @@ target_link_libraries(test_h2_session PRIVATE yaddnsc_http yaddnsc_nghttp2_heade
 
 add_unit_test(h2_connection SOURCE infrastructure/http/h2_connection_test.cpp)
 target_link_libraries(test_h2_connection PRIVATE yaddnsc_http yaddnsc_nghttp2_headers yaddnsc_support_dl yaddnsc_coro)
+
+add_unit_test(h2_pool SOURCE infrastructure/http/h2_pool_test.cpp)
+target_link_libraries(test_h2_pool PRIVATE yaddnsc_http yaddnsc_nghttp2_headers yaddnsc_support_dl yaddnsc_coro)
 
 # ============================================================================
 #  infrastructure/logging/  —  the Logger port implementation on spdlog
