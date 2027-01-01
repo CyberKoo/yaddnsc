@@ -129,3 +129,33 @@ if (thread-pool_ADDED)
   add_library(BS_thread_pool INTERFACE)
   target_include_directories(BS_thread_pool INTERFACE ${thread-pool_SOURCE_DIR}/include)
 endif ()
+
+# ---------------------------------------------------------------------------
+# nghttp2 – C headers only (runtime-loaded via dlopen, never linked)
+# ---------------------------------------------------------------------------
+set(YADDNSC_NGHTTP2_VERSION "1.68.0")
+set(YADDNSC_NGHTTP2_VERSION_NUM "0x014400")
+CPMAddPackage(
+    NAME nghttp2
+    VERSION ${YADDNSC_NGHTTP2_VERSION}
+    URL https://github.com/nghttp2/nghttp2/releases/download/v${YADDNSC_NGHTTP2_VERSION}/nghttp2-${YADDNSC_NGHTTP2_VERSION}.tar.xz
+    URL_HASH SHA256=5511d3128850e01b5b26ec92bf39df15381c767a63441438b25ad6235def902c
+    DOWNLOAD_ONLY YES
+)
+if (nghttp2_ADDED)
+  set(PACKAGE_VERSION "${YADDNSC_NGHTTP2_VERSION}")
+  set(PACKAGE_VERSION_NUM "${YADDNSC_NGHTTP2_VERSION_NUM}")
+  configure_file(
+      "${nghttp2_SOURCE_DIR}/lib/includes/nghttp2/nghttp2ver.h.in"
+      "${CMAKE_BINARY_DIR}/generated/nghttp2/include/nghttp2/nghttp2ver.h"
+      @ONLY
+  )
+  unset(PACKAGE_VERSION)
+  unset(PACKAGE_VERSION_NUM)
+
+  add_library(yaddnsc_nghttp2_headers INTERFACE)
+  target_include_directories(yaddnsc_nghttp2_headers SYSTEM INTERFACE
+      "${nghttp2_SOURCE_DIR}/lib/includes"
+      "${CMAKE_BINARY_DIR}/generated/nghttp2/include"
+  )
+endif ()

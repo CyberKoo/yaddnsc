@@ -103,26 +103,48 @@ guard_check("HTTP must not include concrete DNS implementations (inject HostReso
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.cpp)
 guard_check("HTTP protocol sub-layer must not depend on parent HTTP exchange/pool/types"
-    "${INC_RE}[<\"]infrastructure/http/(types|exchange|connection_pool|detail/|pool_key|pooled_connection|h1_connection|session_policy|retry_policy|hop_exchange|redirect|redirect_exchange|transport|wire_request)"
+    "${INC_RE}[<\"]infrastructure/http/(types|exchange|connection_pool|h2_runtime|detail/|h2/|pool_key|pooled_connection|h1_connection|session_policy|retry_policy|hop_exchange|redirect|redirect_exchange|transport|wire_request)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.cpp)
 
-# HTTP detail headers are private to the HTTP module; external modules consume
-# only the public headers under src/infrastructure/http/.
+# HTTP internal headers (detail/ and h2/) are private to the HTTP module;
+# external modules consume only the public headers under src/infrastructure/http/.
 file(GLOB_RECURSE non_http_src_files RELATIVE ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src/*.h
     ${PROJECT_SOURCE_DIR}/src/*.hpp
     ${PROJECT_SOURCE_DIR}/src/*.cpp)
 list(FILTER non_http_src_files EXCLUDE REGEX "^src/infrastructure/http/")
 foreach (f ${non_http_src_files})
-    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}[<\"]infrastructure/http/detail/")
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}[<\"]infrastructure/http/(detail|h2)/")
     foreach (line ${lines})
         if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
             continue()
         endif ()
         string(STRIP "${line}" stripped)
-        set(violations "${violations}\n  ${f}: HTTP detail headers are private to src/infrastructure/http/\n      ${stripped}")
+        set(violations "${violations}\n  ${f}: HTTP internal headers are private to src/infrastructure/http/\n      ${stripped}")
+    endforeach ()
+endforeach ()
+
+# nghttp2 headers are private to the runtime loader and HTTP/2 session files
+# inside src/infrastructure/http/; nothing else in src/ or include/yaddnsc/ may
+# include them.
+file(GLOB_RECURSE nghttp2_guard_files RELATIVE ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/*.h
+    ${PROJECT_SOURCE_DIR}/src/*.hpp
+    ${PROJECT_SOURCE_DIR}/src/*.cpp
+    ${PROJECT_SOURCE_DIR}/include/yaddnsc/*.h
+    ${PROJECT_SOURCE_DIR}/include/yaddnsc/*.hpp)
+list(FILTER nghttp2_guard_files EXCLUDE REGEX
+    "^src/infrastructure/http/(h2_runtime\\.cpp|h2/(api\\.h|session\\.h|session\\.cpp))$")
+foreach (f ${nghttp2_guard_files})
+    file(STRINGS ${PROJECT_SOURCE_DIR}/${f} lines REGEX "${INC_RE}[<\"]nghttp2/")
+    foreach (line ${lines})
+        if (line MATCHES "^[ \t]*(//|/\\*|\\*)")
+            continue()
+        endif ()
+        string(STRIP "${line}" stripped)
+        set(violations "${violations}\n  ${f}: <nghttp2/...> is private to HTTP/2 runtime and session files\n      ${stripped}")
     endforeach ()
 endforeach ()
 

@@ -433,8 +433,26 @@ add_unit_test(net_coro_http
            infrastructure/http/client_redirect_test.cpp
            infrastructure/http/connection_pool_test.cpp
            infrastructure/http/field_chars_test.cpp
+           infrastructure/http/h2_headers_test.cpp
 )
 target_link_libraries(test_net_coro_http PRIVATE yaddnsc_http)
+
+# Minimal dlopen fixtures for H2Runtime version/symbol rejection tests.
+add_library(yaddnsc_fixture_nghttp2_old_version MODULE infrastructure/http/fixtures/nghttp2_old_version.cpp)
+set_target_properties(yaddnsc_fixture_nghttp2_old_version PROPERTIES PREFIX "" OUTPUT_NAME "nghttp2_old_version")
+target_link_libraries(yaddnsc_fixture_nghttp2_old_version PRIVATE yaddnsc_nghttp2_headers)
+
+add_library(yaddnsc_fixture_nghttp2_missing_symbols MODULE infrastructure/http/fixtures/nghttp2_missing_symbols.cpp)
+set_target_properties(yaddnsc_fixture_nghttp2_missing_symbols PROPERTIES PREFIX "" OUTPUT_NAME "nghttp2_missing_symbols")
+target_link_libraries(yaddnsc_fixture_nghttp2_missing_symbols PRIVATE yaddnsc_nghttp2_headers)
+
+add_unit_test(h2_runtime SOURCE infrastructure/http/h2_runtime_test.cpp)
+target_link_libraries(test_h2_runtime PRIVATE yaddnsc_http yaddnsc_nghttp2_headers)
+add_dependencies(test_h2_runtime yaddnsc_fixture_nghttp2_old_version yaddnsc_fixture_nghttp2_missing_symbols)
+target_compile_definitions(test_h2_runtime PRIVATE
+    YADDNSC_NGHTTP2_OLD_VERSION_FIXTURE="$<TARGET_FILE:yaddnsc_fixture_nghttp2_old_version>"
+    YADDNSC_NGHTTP2_MISSING_SYMBOLS_FIXTURE="$<TARGET_FILE:yaddnsc_fixture_nghttp2_missing_symbols>"
+)
 
 # ============================================================================
 #  infrastructure/logging/  —  the Logger port implementation on spdlog

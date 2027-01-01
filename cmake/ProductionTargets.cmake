@@ -158,13 +158,15 @@ add_library(yaddnsc_http STATIC
     src/infrastructure/http/detail/retry_policy.cpp
     src/infrastructure/http/detail/session_policy.cpp
     src/infrastructure/http/detail/h1_connection.cpp
+    src/infrastructure/http/h2_runtime.cpp
+    src/infrastructure/http/h2/headers.cpp
     src/infrastructure/http/connection_pool.cpp
     src/infrastructure/http/exchange.cpp
 )
 yaddnsc_production_module(yaddnsc_http)
 target_link_libraries(yaddnsc_http
     PUBLIC yaddnsc_net yaddnsc_domain
-    PRIVATE yaddnsc_uri picohttpparser spdlog::spdlog yaddnsc_fmt
+    PRIVATE yaddnsc_uri yaddnsc_nghttp2_headers yaddnsc_support_dl picohttpparser spdlog::spdlog yaddnsc_fmt
 )
 
 # Full DNS resolvers (classic, DoT, DoH on yaddnsc_http, DoQ on OpenSSL >= 3.2),

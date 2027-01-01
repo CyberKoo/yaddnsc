@@ -33,6 +33,9 @@ The following libraries are licensed under the MIT License:
     Copyright (C) 1998-2012 Daniel Veillard. All Rights Reserved.
     Copyright (C) The Libxml2 Contributors.
 
+  - nghttp2 1.68.0 (headers only; optional runtime-loaded system library)  https://nghttp2.org/
+    Copyright (c) 2012, 2013 Tatsuhiro Tsujikawa
+
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
 the Software without restriction, including without limitation the rights to

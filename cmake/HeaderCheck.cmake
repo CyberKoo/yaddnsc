@@ -43,7 +43,7 @@ target_link_libraries(yaddnsc_header_checks PRIVATE
     $<$<BOOL:${YADDNSC_HAS_SDK_XML_COMPONENT}>:yaddnsc_plugin_sdk_xml>
 )
 # Third-party headers referenced from first-party headers.
-foreach(dep IN ITEMS BS_thread_pool spdlog::spdlog fmt::fmt)
+foreach(dep IN ITEMS BS_thread_pool spdlog::spdlog fmt::fmt yaddnsc_nghttp2_headers)
     if(TARGET ${dep})
         target_link_libraries(yaddnsc_header_checks PRIVATE ${dep})
     endif()
