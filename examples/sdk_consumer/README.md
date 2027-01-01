@@ -12,4 +12,4 @@ The C11 example links `yaddnsc::plugin_abi`; C++ HTTP uses `plugin_sdk`; signing
 
 Each module exports its C ABI entry points with default visibility; other symbols are hidden. The output matches its descriptor name (for example `consumer_http.so`); copy it into the directory configured as `driver_dir` (normally `<prefix>/lib/yaddnsc/drivers`), and use that descriptor name in your driver configuration. The loader program supplies fake services and runs a create/update/validate/destroy cycle without contacting providers.
 
-CMake is the supported consumption entry point. Headers under `yaddnsc/sdk` and `yaddnsc/util` are supported source APIs; the C ABI alone is a binary compatibility contract.
+CMake is the supported consumption entry point. Installed headers under `yaddnsc/sdk` are the supported public plugin source API (`yaddnsc/util` holds shared internal backing headers re-exported through `yaddnsc/sdk` and must not be included directly); the C ABI alone is a binary compatibility contract.

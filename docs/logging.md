@@ -63,6 +63,6 @@ Every failure or state transition has **one** severity owner:
 
 Follow [Message Text](../rules/04-quality-and-process.md#message-text) and [Lazy Argument Evaluation](../rules/04-quality-and-process.md#lazy-argument-evaluation) on every call site:
 
-- Guard expensive or side-effecting `SPDLOG_*` arguments — especially `detail::ssl_errors()` (which drains OpenSSL's error queue), `peer_label()`, `http::redacted_url(...)`, `Utils::redacted_uri_credentials(...)`, `path.string()`, `fmt::join(...)`, and `std::strerror(errno)` — with `logging::level_enabled(...)`. When skipping `detail::ssl_errors()`, call `ERR_clear_error()` in the `else` branch so stale OpenSSL errors do not leak into subsequent calls.
+- Guard expensive or side-effecting `SPDLOG_*` arguments — especially `detail::ssl_errors()` (which drains OpenSSL's error queue), `peer_label()`, `http::redacted_url(...)`, `support::redacted_uri_credentials(...)`, `path.string()`, `fmt::join(...)`, and `std::strerror(errno)` — with `logging::level_enabled(...)`. When skipping `detail::ssl_errors()`, call `ERR_clear_error()` in the `else` branch so stale OpenSSL errors do not leak into subsequent calls.
 - Application `YLOG_*` macros and SDK `YADDNSC_*SDK_LOG_*` macros evaluate their arguments lazily after checking `is_enabled` / `log_enabled`.
 - Include the identifying target (`fqdn` and record type, driver `'name'`, resolver `#id`, or `host:port`) whenever a log line can interleave across concurrent subdomain tasks.

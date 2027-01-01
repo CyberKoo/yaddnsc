@@ -1,6 +1,6 @@
 # Coroutine runtime
 
-The lifecycle contract and API boundary of the project's coroutine runtime —what a change to the runtime or its consumers has to respect, stated as contracts. The code is the record of the implementation. The thread and I/O model this runtime implements is in [concurrency.md](concurrency.md); the regression suites are in [testing.md](testing.md#coroutine-regression-tests).
+The lifecycle contract and API boundary of the project's coroutine runtime — what a change to the runtime or its consumers has to respect, stated as contracts. The code is the record of the implementation. The thread and I/O model this runtime implements is in [concurrency.md](concurrency.md); the regression suites are in [testing.md](testing.md#coroutine-regression-tests).
 
 ## Coroutine lifecycle migration
 

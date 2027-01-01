@@ -34,11 +34,11 @@ The ABI 1.0 types are frozen. `test/plugin/abi_baseline/v1_0/yaddnsc/sdk/driver_
 
 ### Struct layout and `struct_size`
 
-The versioned top-level structs carry their size in bytes as the first field, `struct_size`: `yaddnsc_error`, `yaddnsc_http_request`, `yaddnsc_http_response`, `yaddnsc_update_request`, `yaddnsc_driver_descriptor`, `yaddnsc_host_services`, and the types minor 1 added —`yaddnsc_host_services_v1_1`, `yaddnsc_async_services` and `yaddnsc_event`.
+The versioned top-level structs carry their size in bytes as the first field, `struct_size`: `yaddnsc_error`, `yaddnsc_http_request`, `yaddnsc_http_response`, `yaddnsc_update_request`, `yaddnsc_driver_descriptor`, `yaddnsc_host_services`, and the types minor 1 added — `yaddnsc_host_services_v1_1`, `yaddnsc_async_services` and `yaddnsc_event`.
 
 The side that reads a struct is always the one that interprets `struct_size`, so who sets it depends on the direction of the call:
 
-- for a struct the caller passes in — `yaddnsc_http_request`, `yaddnsc_error`, `yaddnsc_http_response`, `yaddnsc_host_services`, `yaddnsc_update_request`, and in async mode `yaddnsc_async_services` and `yaddnsc_event` —the caller sets `struct_size` to the capacity it actually provides;
+- for a struct the caller passes in — `yaddnsc_http_request`, `yaddnsc_error`, `yaddnsc_http_response`, `yaddnsc_host_services`, `yaddnsc_update_request`, and in async mode `yaddnsc_async_services` and `yaddnsc_event` — the caller sets `struct_size` to the capacity it actually provides;
 - `yaddnsc_driver_descriptor` goes the other way. It is returned by the plugin from static storage, so the **provider — your plugin — sets `struct_size` to the real `sizeof(yaddnsc_driver_descriptor)`**, and every string view in it must point at static storage that outlives the call, not a temporary or a heap buffer. The SDK driver macros build it as a `constexpr` object whose views are literals or constexpr character arrays. The host only reads the size and copies the fields out; it never writes back into the descriptor.
 
 Leaf types do not have `struct_size` and are not prefix-compatible: `yaddnsc_string`, `yaddnsc_bytes`, `yaddnsc_source_location`, and `yaddnsc_http_header`. Do not append fields to them.

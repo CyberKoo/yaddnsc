@@ -2,7 +2,7 @@
 
 All notable user-visible changes are recorded here, newest first; breaking changes come first within a version. Detailed migration guidance lives in [docs/custom-drivers.md](docs/custom-drivers.md) — entries link to it rather than repeat it. The plugin C ABI stability promise is defined in that same document. Release bodies on GitHub Releases are copied from the matching section here.
 
-## [Unreleased]
+## [1.3.0] - 2027-01-01
 
 ### Breaking
 
@@ -10,20 +10,27 @@ All notable user-visible changes are recorded here, newest first; breaking chang
 
 ### Added
 
-- DNS-over-QUIC (`quic://`, RFC 9250) resolver support, automatically enabled when built against OpenSSL 3.2 or later with QUIC enabled.
+- DNS-over-QUIC (`quic://`, RFC 9250) resolver support with single-connection stream multiplexing, automatically enabled when built against OpenSSL 3.2 or later with QUIC enabled; configuring a DoQ server on UDP port 53 is rejected.
 
 ### Changed
 
 - Diagnostic logs now write to `stderr` instead of `stdout`, keeping CLI presentation output clean; one-shot diagnostic commands now default to `warn` logging (`-d`/`--log-level` still override), startup configuration and plugin-load rejections log at `error` instead of `critical`, and passing `--log-level=trace` to a build without `-DYADDNSC_ENABLE_TRACE=ON` emits a runtime warning.
 - IPv6 interface address selection now inspects kernel address flags (Linux Netlink `RTM_GETADDR` and macOS/BSD `SIOCGIFAFLAG_IN6`), excluding tentative, DAD-failed, and deprecated addresses and preferring stable addresses over RFC 4941/8981 temporary privacy addresses.
 - Subdomain update tasks now apply bounded random startup jitter to spread initial requests and exponential backoff (capped at one hour) across consecutive upstream failures when no provider `Retry-After` hint is present.
+- HTTP transport now shares a connection pool across DNS-over-HTTPS, HTTP IP discovery, and provider drivers. Concurrent requests to the same origin no longer queue behind a single connection, and idle keep-alive connections are reused with LRU eviction and idle expiration.
+- Default DNS connect and per-attempt timeouts were raised from 500 ms / 1500 ms to 2000 ms / 3000 ms for TLS and QUIC handshakes, and DNS-over-HTTPS queries now send message ID 0 with EDNS(0) padding.
+- Memory allocation failures (`std::bad_alloc`) inside update tasks now fail fast and stop the run so an external supervisor can restart cleanly, while ordinary per-subdomain runtime defects remain isolated and retried.
 
 ### Fixed
 
-- HTTP responses delimited by connection closure no longer treat transport failures as successful completion of a potentially truncated body.
+- HTTP responses delimited by connection closure no longer treat transport failures as successful completion of a potentially truncated body, cap reads against the configured body limit, and treat EOF-delimited 205 responses as not self-delimiting.
 - HTTP chunk-size metadata now observes the configured header-size limit regardless of how incoming data is split across reads.
 - Asynchronous driver cleanup no longer depends on allocating a queued stop command to cancel in-flight HTTP requests.
+- Asynchronous plugin defects during completion, resume, or cancellation are now preserved and propagated instead of being silently dropped or reported as successful updates.
+- Fixed a potential use-after-free when a synchronous plugin exchange times out after bridge teardown, and fixed XML document move assignment so dependent query contexts are released before freeing the document.
 - TLS streams no longer report an established connection after a terminal read or write failure or an orderly TLS shutdown.
+- DNS response parsing now treats EDNS(0) UDP payload sizes below 512 (including 0) as 512 and relaxes name-compression indirection limits while retaining cycle detection, avoiding false rejections of valid responses.
+- Fixed build failures under GCC 15 release builds, GCC 16 AArch64, and Clang builds with trace logging disabled.
 
 ## [1.2.0] - 2026-12-20
 
@@ -151,7 +158,7 @@ This release freezes the plugin C ABI at **1.0**.
 
 ### Breaking
 
-- Configuration: the legacy `"ip_source": "url"` spelling is rejected —spell it `"http"`.
+- Configuration: the legacy `"ip_source": "url"` spelling is rejected — spell it `"http"`.
 - Configuration: the `"txt"` record type is rejected at parse time — use `a` or `aaaa`.
 
 ### Changed

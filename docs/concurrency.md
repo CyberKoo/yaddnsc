@@ -1,6 +1,6 @@
 # Concurrency & I/O model
 
-The host runtime's thread model, cancellation rules and offload mechanism —the concurrency boundaries a change has to respect, stated as contracts. The code is the record of their implementation. See [architecture.md](architecture.md) for the layer overview, [coroutine.md](coroutine.md) for the coroutine lifecycle and API contracts, and [testing.md](testing.md) for the regression suites.
+The host runtime's thread model, cancellation rules and offload mechanism — the concurrency boundaries a change has to respect, stated as contracts. The code is the record of their implementation. See [architecture.md](architecture.md) for the layer overview, [coroutine.md](coroutine.md) for the coroutine lifecycle and API contracts, and [testing.md](testing.md) for the regression suites.
 
 Axioms:
 

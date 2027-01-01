@@ -13,7 +13,7 @@ Use `-DCMAKE_BUILD_TYPE=Release` for production builds.
 
 Trace-level logging (`SPDLOG_TRACE` and the coroutine loop trace sink, selectable at runtime via `yaddnsc --log-level=trace run`) is compiled out by default; compile it in with `-DYADDNSC_ENABLE_TRACE=ON`. Passing `--log-level=trace` to a build without `YADDNSC_ENABLE_TRACE=ON` emits a runtime warning. See [Logging Standard](logging.md) for severity ownership and per-layer conventions.
 
-Supported current toolchains are CMake 3.28+, a 64-bit target, C++23-capable GCC 14+, Clang 19+, or Apple Clang 15+, and OpenSSL 3.0+.
+Supported current toolchains are CMake 3.28+, a 64-bit target, C++23-capable GCC 14+, Clang 19+, or Apple Clang 15+, and OpenSSL 3.0+ (3.2+ with QUIC enabled for DNS-over-QUIC).
 
 ### Build options
 
@@ -73,7 +73,7 @@ The root `CMakeLists.txt` orchestrates the build. Edit the module under `cmake/`
 
 Keep the configuration summary and Doxygen setup between `Executable.cmake` and `PluginSdk.cmake`. After the SDK, retain this order: `driver/`, `HeaderCheck.cmake`, `test/`, then `InstallRules.cmake`, preserving existing conditions. The SDK must be available before its consumers.
 
-Use `include()` for these modules to preserve the root directory context; do not add `CMakeLists.txt` files under `src/`. This is an organizational refactor only: build commands, targets, and dependency versions are unchanged.
+Use `include()` for these modules to preserve the root directory context; do not add `CMakeLists.txt` files under `src/`.
 
 
 ## Documentation
