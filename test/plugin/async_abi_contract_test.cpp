@@ -21,7 +21,7 @@
 #include "infrastructure/plugin/detail/plugin_error.h"
 #include "infrastructure/plugin/detail/plugin_loader.h"
 #include "infrastructure/plugin/detail/plugin_package.h"
-#include "infrastructure/plugin/detail/shared_library.h"
+#include "support/platform/shared_library.h"
 #include "infrastructure/plugin/sync/package.h"
 
 namespace {
@@ -112,7 +112,7 @@ struct AsyncHost {
 };
 
 struct AsyncFixture {
-    plugin::SharedLibrary library;
+    support::SharedLibrary library;
     decltype(&yaddnsc_driver_get_descriptor) get_descriptor = nullptr;
     decltype(&yaddnsc_driver_async_create) create = nullptr;
     decltype(&yaddnsc_driver_async_destroy) destroy = nullptr;
@@ -123,7 +123,7 @@ struct AsyncFixture {
 
 [[nodiscard]] AsyncFixture load_fixture() {
     AsyncFixture fixture;
-    auto library = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto library = support::SharedLibrary::open(std::string(PLUGIN_PATH));
     EXPECT_TRUE(library.has_value()) << library.error();
     if (!library) {
         return fixture;

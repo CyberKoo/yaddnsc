@@ -35,7 +35,7 @@
 #include "domain/update/driver_update_command.h"
 #include "infrastructure/plugin/detail/plugin_loader.h"
 #include "infrastructure/plugin/detail/plugin_package.h"
-#include "infrastructure/plugin/detail/shared_library.h"
+#include "support/platform/shared_library.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
 #include "mocks/null_logger.h"
@@ -66,7 +66,7 @@ public:
     using GetState = void (*)(std::uint64_t*, std::uint64_t*, std::uint64_t*, std::uint64_t*);
 
     explicit MisbehaveControl(const std::string& path) {
-        auto library = plugin::SharedLibrary::open(path);
+        auto library = support::SharedLibrary::open(path);
         if (!library.has_value()) {
             return;
         }
@@ -94,7 +94,7 @@ public:
     }
 
 private:
-    plugin::SharedLibrary library_;
+    support::SharedLibrary library_;
     int (*set_mode_)(const char*) = nullptr;
     void (*reset_)() = nullptr;
     GetState get_state_ = nullptr;

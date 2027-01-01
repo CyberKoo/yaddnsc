@@ -10,9 +10,12 @@ namespace domain {
 struct DriverUpdateCommand;
 }
 
+namespace support {
+class SharedLibrary;
+}
+
 namespace plugin {
 class DriverSession;
-class SharedLibrary;
 struct SessionDependencies;
 
 /// Host-owned, domain-facing metadata for one validated driver package.
@@ -49,11 +52,11 @@ public:
         std::string driver_param_json, std::shared_ptr<const SessionDependencies> dependencies) const = 0;
 
 protected:
-    PluginPackage(std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+    PluginPackage(std::shared_ptr<support::SharedLibrary> library, PluginDescriptor descriptor,
                   domain::DriverCapabilities capabilities);
 
 private:
-    std::shared_ptr<SharedLibrary> library_;
+    std::shared_ptr<support::SharedLibrary> library_;
     PluginDescriptor descriptor_;
     domain::DriverCapabilities capabilities_;
 };

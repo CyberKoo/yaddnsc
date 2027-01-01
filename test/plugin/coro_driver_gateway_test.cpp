@@ -55,7 +55,7 @@
 #include "infrastructure/network/transport/stream.h"
 #include "infrastructure/plugin/detail/plugin_loader.h"
 #include "infrastructure/plugin/detail/plugin_package.h"
-#include "infrastructure/plugin/detail/shared_library.h"
+#include "support/platform/shared_library.h"
 #include "infrastructure/plugin/driver_catalog.h"
 #include "infrastructure/plugin/driver_gateway.h"
 #include "infrastructure/plugin/sync/bridge.h"
@@ -91,7 +91,7 @@ struct PluginState {
 class PluginControl {
 public:
     explicit PluginControl(const std::string& path) {
-        auto library = plugin::SharedLibrary::open(path);
+        auto library = support::SharedLibrary::open(path);
         if (!library.has_value()) {
             return;
         }
@@ -140,7 +140,7 @@ private:
     using GetState = void (*)(std::uint64_t*, std::uint64_t*, std::uint64_t*, std::uint64_t*, std::uint64_t*,
                               std::uint64_t*);
 
-    plugin::SharedLibrary library_;
+    support::SharedLibrary library_;
     void (*reset_)() = nullptr;
     GetState get_ = nullptr;
     std::uint64_t (*thread_violations_)() = nullptr;
@@ -894,7 +894,7 @@ TEST_F(CoroDriverGatewayTest, AsyncWaitDoesNotBlockTheOnlyWorkerAndSyncModeCoexi
 }
 
 TEST_F(CoroDriverGatewayTest, CancellationStopsHttpBeforeSlowResumeReturnsAndDestroyWaitsForJoin) {
-    auto library = plugin::SharedLibrary::open(std::string(ASYNC_SLOW_RESUME_PATH));
+    auto library = support::SharedLibrary::open(std::string(ASYNC_SLOW_RESUME_PATH));
     ASSERT_TRUE(library.has_value()) << library.error();
     const auto configure =
         reinterpret_cast<void (*)(void*, void (*)(void*))>(library->resolve("async_slow_resume_configure"));  // NOLINT
@@ -1991,7 +1991,7 @@ TEST(CoroDriverGatewayPhases, SavedServicesRejectHttpDuringCreateValidateDestroy
     plugin::DriverCatalog catalog;
     NullLogger logger;
     register_driver(catalog, std::string(PHASE_HTTP_FIXTURE));
-    auto library = plugin::SharedLibrary::open(PHASE_HTTP_FIXTURE);
+    auto library = support::SharedLibrary::open(PHASE_HTTP_FIXTURE);
     ASSERT_TRUE(library);
     const auto destroy_status = reinterpret_cast<yaddnsc_status (*)()>(library->resolve("test_destroy_http_status"));
     ASSERT_NE(destroy_status, nullptr);

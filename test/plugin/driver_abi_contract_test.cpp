@@ -31,7 +31,7 @@
 
 #include "application/ports/log.h"
 #include "infrastructure/plugin/detail/plugin_error.h"
-#include "infrastructure/plugin/detail/shared_library.h"
+#include "support/platform/shared_library.h"
 #include "infrastructure/plugin/sync/package.h"
 #include "mocks/recording_logger.h"
 #include "plugin/plugin_test_doubles.hpp"
@@ -96,7 +96,7 @@ void expect_error_untouched(const yaddnsc_error& actual, const yaddnsc_error& re
 /// The four raw entry points, resolved by hand so NULL arguments can be
 /// passed (the package trampolines take references).
 struct RawPlugin {
-    plugin::SharedLibrary library;
+    support::SharedLibrary library;
     decltype(&yaddnsc_driver_get_descriptor) get_descriptor = nullptr;
     decltype(&yaddnsc_driver_create) create = nullptr;
     decltype(&yaddnsc_driver_destroy) destroy = nullptr;
@@ -106,7 +106,7 @@ struct RawPlugin {
 
 [[nodiscard]] RawPlugin resolve_raw() {
     RawPlugin raw;
-    auto library = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto library = support::SharedLibrary::open(std::string(PLUGIN_PATH));
     EXPECT_TRUE(library.has_value()) << library.error();
     if (!library) {
         return raw;
@@ -972,7 +972,7 @@ TEST(DriverAbiContract, ConcurrentCreateFailuresAreIsolated) {
     ASSERT_NE(module, nullptr);
 
     // Arm two injected create() failures through the test control export.
-    auto control = plugin::SharedLibrary::open(std::string(PLUGIN_PATH));
+    auto control = support::SharedLibrary::open(std::string(PLUGIN_PATH));
     ASSERT_TRUE(control.has_value()) << control.error();
     auto* set_failures =
         reinterpret_cast<void (*)(int)>(control->resolve("test_plugin_set_create_failures"));  // NOLINT

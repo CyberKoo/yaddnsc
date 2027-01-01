@@ -10,7 +10,7 @@
 
 namespace plugin {
 
-std::shared_ptr<const AsyncPluginPackage> AsyncPluginPackage::create(std::shared_ptr<SharedLibrary> library,
+std::shared_ptr<const AsyncPluginPackage> AsyncPluginPackage::create(std::shared_ptr<support::SharedLibrary> library,
                                                                      PluginDescriptor descriptor,
                                                                      domain::DriverCapabilities capabilities,
                                                                      const detail::AsyncEntryPoints entries) {
@@ -18,8 +18,9 @@ std::shared_ptr<const AsyncPluginPackage> AsyncPluginPackage::create(std::shared
                                                       std::move(capabilities), entries);
 }
 
-AsyncPluginPackage::AsyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
-                                       domain::DriverCapabilities capabilities, const detail::AsyncEntryPoints entries)
+AsyncPluginPackage::AsyncPluginPackage(CreateKey, std::shared_ptr<support::SharedLibrary> library,
+                                       PluginDescriptor descriptor, domain::DriverCapabilities capabilities,
+                                       const detail::AsyncEntryPoints entries)
     : PluginPackage(std::move(library), std::move(descriptor), std::move(capabilities)), entries_(entries) {}
 
 std::unique_ptr<DriverSession> AsyncPluginPackage::create_update_session(

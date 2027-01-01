@@ -39,7 +39,7 @@
 #include "domain/config/runtime_config.h"
 #include "domain/error/error.h"
 #include "infrastructure/plugin/detail/plugin_package.h"
-#include "infrastructure/plugin/detail/shared_library.h"
+#include "support/platform/shared_library.h"
 #include "infrastructure/plugin/driver_catalog.h"
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -452,7 +452,7 @@ TEST(DriverCatalogTest, Describe_LoadedDriver_ReturnsOwnedDescription) {
 }
 
 TEST(SharedLibraryTest, UnloadedHandle_DoesNotResolveProcessGlobals) {
-    const plugin::SharedLibrary empty;
+    const support::SharedLibrary empty;
     EXPECT_FALSE(empty.loaded());
     EXPECT_EQ(empty.resolve("printf"), nullptr);
     EXPECT_EQ(empty.resolve(nullptr), nullptr);

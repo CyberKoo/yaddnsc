@@ -15,6 +15,7 @@
 #include <expected>
 #include <memory>
 #include <span>
+#include <string_view>
 
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"
@@ -23,6 +24,7 @@
 
 namespace net {
 
+class StepStream;
 class TlsContext;
 
 /// A connected bidirectional byte stream.
@@ -63,6 +65,14 @@ public:
 
     /// True while the connection is believed good.
     [[nodiscard]] virtual bool connected() const noexcept = 0;
+
+    /// Negotiated ALPN protocol (e.g. "h2", "http/1.1"), or empty when
+    /// unnegotiated or on plain TCP. Valid while connected.
+    [[nodiscard]] virtual std::string_view negotiated_alpn() const noexcept { return {}; }
+
+    /// Non-blocking step-driven I/O view for multiplexed protocols, or nullptr
+    /// when this stream supports only sequential async operations.
+    [[nodiscard]] virtual StepStream* as_step_stream() noexcept { return nullptr; }
 };
 
 /// Creates transport streams, split by intent so a scheme/transport mismatch is

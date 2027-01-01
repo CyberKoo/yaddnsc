@@ -19,12 +19,11 @@ private:
     };
 
 public:
-    [[nodiscard]] static std::shared_ptr<const AsyncPluginPackage> create(std::shared_ptr<SharedLibrary> library,
-                                                                          PluginDescriptor descriptor,
-                                                                          domain::DriverCapabilities capabilities,
-                                                                          detail::AsyncEntryPoints entries);
+    [[nodiscard]] static std::shared_ptr<const AsyncPluginPackage> create(
+        std::shared_ptr<support::SharedLibrary> library, PluginDescriptor descriptor,
+        domain::DriverCapabilities capabilities, detail::AsyncEntryPoints entries);
 
-    AsyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+    AsyncPluginPackage(CreateKey, std::shared_ptr<support::SharedLibrary> library, PluginDescriptor descriptor,
                        domain::DriverCapabilities capabilities, detail::AsyncEntryPoints entries);
 
     [[nodiscard]] bool supports_validate() const noexcept override { return entries_.validate != nullptr; }

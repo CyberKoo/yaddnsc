@@ -1,16 +1,16 @@
-#ifndef YADDNSC_INFRASTRUCTURE_PLUGIN_DETAIL_SHARED_LIBRARY_H
-#define YADDNSC_INFRASTRUCTURE_PLUGIN_DETAIL_SHARED_LIBRARY_H
+#ifndef YADDNSC_SUPPORT_PLATFORM_SHARED_LIBRARY_H
+#define YADDNSC_SUPPORT_PLATFORM_SHARED_LIBRARY_H
 
 #include <expected>
 #include <string>
 
-namespace plugin {
+namespace support {
 
 /// SharedLibrary — move-only RAII wrapper over dlopen/dlclose.
 ///
 /// Opened with RTLD_NOW | RTLD_LOCAL: missing symbols fail at load time
-/// rather than on first use, and plugin symbols are never re-exported to
-/// other modules (plugins must not bind to each other's Glaze/OpenSSL).
+/// rather than on first use, and loaded symbols are never re-exported to
+/// other modules.
 class SharedLibrary {
 public:
     SharedLibrary() noexcept = default;
@@ -42,6 +42,6 @@ private:
     std::string path_;
 };
 
-}  // namespace plugin
+}  // namespace support
 
-#endif  // YADDNSC_INFRASTRUCTURE_PLUGIN_DETAIL_SHARED_LIBRARY_H
+#endif  // YADDNSC_SUPPORT_PLATFORM_SHARED_LIBRARY_H

@@ -407,6 +407,9 @@ add_unit_test(quic_stream
 target_link_libraries(test_quic_stream PRIVATE yaddnsc_net yaddnsc_coro OpenSSL::SSL OpenSSL::Crypto spdlog::spdlog)
 set_tests_properties(test_quic_stream PROPERTIES TIMEOUT 120)
 
+add_unit_test(tls_step_stream SOURCE infrastructure/network/tls_step_stream_test.cpp)
+target_link_libraries(test_tls_step_stream PRIVATE yaddnsc_net yaddnsc_coro)
+
 # ============================================================================
 #  infrastructure/http/  —  coroutine HTTP protocol layer
 # ============================================================================
@@ -492,6 +495,8 @@ add_unit_test(fd            SOURCE support/fd_test.cpp)
 # The MakePipe_* cases cover the runtime's wake-pipe factory, which returns
 # UniqueFd pairs and lives in yaddnsc_coro.
 target_link_libraries(test_fd PRIVATE yaddnsc_coro)
+add_unit_test(shared_library SOURCE support/shared_library_test.cpp)
+target_link_libraries(test_shared_library PRIVATE yaddnsc_support_dl)
 add_unit_test(fmt_polyfill  SOURCE support/fmt_polyfill_test.cpp)
 add_unit_test(random        SOURCE support/random_test.cpp)
 target_link_libraries(test_random PRIVATE yaddnsc_crypto)

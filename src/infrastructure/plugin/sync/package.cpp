@@ -11,7 +11,7 @@
 
 namespace plugin {
 
-std::shared_ptr<const SyncPluginPackage> SyncPluginPackage::create(std::shared_ptr<SharedLibrary> library,
+std::shared_ptr<const SyncPluginPackage> SyncPluginPackage::create(std::shared_ptr<support::SharedLibrary> library,
                                                                    PluginDescriptor descriptor,
                                                                    domain::DriverCapabilities capabilities,
                                                                    const detail::SyncEntryPoints entries) {
@@ -19,8 +19,9 @@ std::shared_ptr<const SyncPluginPackage> SyncPluginPackage::create(std::shared_p
                                                      std::move(capabilities), entries);
 }
 
-SyncPluginPackage::SyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
-                                     domain::DriverCapabilities capabilities, const detail::SyncEntryPoints entries)
+SyncPluginPackage::SyncPluginPackage(CreateKey, std::shared_ptr<support::SharedLibrary> library,
+                                     PluginDescriptor descriptor, domain::DriverCapabilities capabilities,
+                                     const detail::SyncEntryPoints entries)
     : PluginPackage(std::move(library), std::move(descriptor), std::move(capabilities)), entries_(entries) {}
 
 std::unique_ptr<DriverSession> SyncPluginPackage::create_update_session(

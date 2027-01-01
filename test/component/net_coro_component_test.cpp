@@ -53,6 +53,7 @@
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
+#include "infrastructure/network/transport/step_stream.h"
 #include "infrastructure/network/transport/tcp_stream.h"
 #include "infrastructure/network/transport/udp_socket.h"
 #include "support/platform/fd.hpp"
@@ -851,4 +852,86 @@ TEST_F(TlsEchoServerTest, ensure_connected_DirectorySnapshotWithSourcesRemoved_V
     auto task = [&]() -> coro::Task<void> { connected = (co_await stream.ensure_connected()).has_value(); };
     run_task(task());
     EXPECT_TRUE(connected);
+}
+
+TEST_F(TlsEchoServerTest, step_stream_RoundTripsAndReportsOrderlyEof) {
+    const auto context = TlsEchoServerTest::client_context({.ca_bundle = cert_path()});
+    ASSERT_TRUE(context);
+    net::TlsStream stream{loopback_v4(), TLS_ECHO_PORT, context};
+    net::StepStream* step = stream.as_step_stream();
+    ASSERT_NE(step, nullptr);
+
+    const std::string_view message = "hello step stream";
+    std::vector<std::uint8_t> framed;
+    const auto msg_len = static_cast<std::uint32_t>(message.size());
+    framed.push_back(static_cast<std::uint8_t>((msg_len >> 24U) & 0xFFU));
+    framed.push_back(static_cast<std::uint8_t>((msg_len >> 16U) & 0xFFU));
+    framed.push_back(static_cast<std::uint8_t>((msg_len >> 8U) & 0xFFU));
+    framed.push_back(static_cast<std::uint8_t>(msg_len & 0xFFU));
+    framed.insert(framed.end(), message.begin(), message.end());
+
+    std::vector<std::uint8_t> echoed;
+    bool got_eof = false;
+    bool alpn_empty_while_connected = false;
+
+    auto task = [&]() -> coro::Task<void> {
+        const auto connected = co_await stream.ensure_connected();
+        EXPECT_TRUE(connected.has_value());
+        if (!connected) {
+            co_return;
+        }
+        alpn_empty_while_connected = stream.negotiated_alpn().empty();
+
+        std::span<const std::uint8_t> remaining{framed};
+        while (!remaining.empty()) {
+            const auto written = step->try_write(remaining);
+            if (written.status == net::StepStatus::OK) {
+                remaining = remaining.subspan(written.bytes);
+                continue;
+            }
+            if (written.status == net::StepStatus::WANT_READ || written.status == net::StepStatus::WANT_WRITE) {
+                const auto waited = co_await step->wait_ready(written.status == net::StepStatus::WANT_READ,
+                                                                written.status == net::StepStatus::WANT_WRITE);
+                EXPECT_TRUE(waited.has_value());
+                if (!waited) {
+                    co_return;
+                }
+                continue;
+            }
+            ADD_FAILURE() << "unexpected step write status";
+            co_return;
+        }
+
+        std::array<std::uint8_t, 64> buf{};
+        while (true) {
+            const auto read = step->try_read(buf);
+            if (read.status == net::StepStatus::OK) {
+                echoed.insert(echoed.end(), buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(read.bytes));
+                continue;
+            }
+            if (read.status == net::StepStatus::WANT_READ || read.status == net::StepStatus::WANT_WRITE) {
+                const auto waited = co_await step->wait_ready(read.status == net::StepStatus::WANT_READ,
+                                                                read.status == net::StepStatus::WANT_WRITE);
+                EXPECT_TRUE(waited.has_value());
+                if (!waited) {
+                    co_return;
+                }
+                continue;
+            }
+            if (read.status == net::StepStatus::END_OF_STREAM) {
+                got_eof = true;
+                break;
+            }
+            ADD_FAILURE() << "unexpected step read status";
+            break;
+        }
+    };
+    run_task(task());
+
+    EXPECT_TRUE(alpn_empty_while_connected);
+    EXPECT_EQ(echoed, framed);
+    EXPECT_TRUE(got_eof);
+    EXPECT_FALSE(stream.connected());
+    stream.close();
+    EXPECT_TRUE(stream.negotiated_alpn().empty());
 }

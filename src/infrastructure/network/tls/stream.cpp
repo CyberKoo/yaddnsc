@@ -117,6 +117,14 @@ coro::Task<std::expected<void, IoError>> TlsStream::ensure_connected() {
         close();
         throw;
     }
+    const unsigned char* alpn_data = nullptr;
+    unsigned int alpn_len = 0;
+    SSL_get0_alpn_selected(ssl_.get(), &alpn_data, &alpn_len);
+    if (alpn_data != nullptr && alpn_len > 0) {
+        negotiated_alpn_.assign(reinterpret_cast<const char*>(alpn_data), alpn_len);
+    } else {
+        negotiated_alpn_.clear();
+    }
     state_ = ConnectionState::ESTABLISHED;
     if (logging::level_enabled(spdlog::level::trace)) {
         SPDLOG_TRACE(R"(TLS session established with "{}" ({}, {}))", peer_label(), SSL_get_version(ssl_.get()),
@@ -156,6 +164,7 @@ std::expected<void, IoError> TlsStream::prepare_session() {
     if (auto offered = detail::apply_alpn(ssl.get(), tls_options_.alpn_proto); !offered) {
         return offered;
     }
+    SSL_set_mode(ssl.get(), SSL_MODE_ENABLE_PARTIAL_WRITE);
 
     ssl_ = std::move(ssl);
     state_ = ConnectionState::HANDSHAKING;
@@ -279,6 +288,7 @@ coro::Task<std::expected<void, IoError>> TlsStream::send_all(std::span<const std
 
 void TlsStream::close() noexcept {
     state_ = ConnectionState::CLOSED;
+    negotiated_alpn_.clear();
     // SSL_free before the socket it borrows is closed.
     ssl_.reset();
     tcp_.close();
@@ -287,6 +297,123 @@ void TlsStream::close() noexcept {
 bool TlsStream::connected() const noexcept {
     assert(state_ != ConnectionState::ESTABLISHED || ssl_ != nullptr);
     return state_ == ConnectionState::ESTABLISHED && tcp_.connected();
+}
+
+std::string_view TlsStream::negotiated_alpn() const noexcept {
+    return negotiated_alpn_;
+}
+
+StepStream* TlsStream::as_step_stream() noexcept {
+    return &step_adapter_;
+}
+
+StepResult TlsStream::step_read(std::span<std::uint8_t> buf) noexcept {
+    if (state_ != ConnectionState::ESTABLISHED || ssl_ == nullptr) {
+        return {.status = StepStatus::CONNECTION_FAILED, .bytes = 0};
+    }
+    if (buf.empty()) {
+        return {.status = StepStatus::OK, .bytes = 0};
+    }
+    ERR_clear_error();
+    const int result = without_sigpipe([&] { return SSL_read(ssl_.get(), buf.data(), openssl_length(buf.size())); });
+    if (result > 0) {
+        return {.status = StepStatus::OK, .bytes = static_cast<std::size_t>(result)};
+    }
+    const auto action = detail::classify_ssl_error(SSL_get_error(ssl_.get(), result));
+    switch (action) {
+        case detail::SslWaitAction::WAIT_READ:
+            return {.status = StepStatus::WANT_READ, .bytes = 0};
+        case detail::SslWaitAction::WAIT_WRITE:
+            return {.status = StepStatus::WANT_WRITE, .bytes = 0};
+        case detail::SslWaitAction::END_OF_STREAM:
+            state_ = ConnectionState::FAILED;
+            return {.status = StepStatus::END_OF_STREAM, .bytes = 0};
+        case detail::SslWaitAction::FAILED:
+            state_ = ConnectionState::FAILED;
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
+            try {
+                if (logging::level_enabled(spdlog::level::trace)) {
+                    SPDLOG_TRACE("TLS step read failed: {}", detail::ssl_errors());
+                } else {
+                    ERR_clear_error();
+                }
+            } catch (...) {
+                ERR_clear_error();
+            }
+#else
+            ERR_clear_error();
+#endif
+            return {.status = StepStatus::CONNECTION_FAILED, .bytes = 0};
+    }
+    state_ = ConnectionState::FAILED;
+    return {.status = StepStatus::CONNECTION_FAILED, .bytes = 0};
+}
+
+StepResult TlsStream::step_write(std::span<const std::uint8_t> data) noexcept {
+    if (state_ != ConnectionState::ESTABLISHED || ssl_ == nullptr) {
+        return {.status = StepStatus::CONNECTION_FAILED, .bytes = 0};
+    }
+    if (data.empty()) {
+        return {.status = StepStatus::OK, .bytes = 0};
+    }
+    ERR_clear_error();
+    const int result = without_sigpipe([&] { return SSL_write(ssl_.get(), data.data(), openssl_length(data.size())); });
+    if (result > 0) {
+        return {.status = StepStatus::OK, .bytes = static_cast<std::size_t>(result)};
+    }
+    const auto action = detail::classify_ssl_error(SSL_get_error(ssl_.get(), result));
+    switch (action) {
+        case detail::SslWaitAction::WAIT_READ:
+            return {.status = StepStatus::WANT_READ, .bytes = 0};
+        case detail::SslWaitAction::WAIT_WRITE:
+            return {.status = StepStatus::WANT_WRITE, .bytes = 0};
+        case detail::SslWaitAction::END_OF_STREAM:
+        case detail::SslWaitAction::FAILED:
+            state_ = ConnectionState::FAILED;
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_TRACE
+            try {
+                if (logging::level_enabled(spdlog::level::trace)) {
+                    SPDLOG_TRACE("TLS step write failed: {}", detail::ssl_errors());
+                } else {
+                    ERR_clear_error();
+                }
+            } catch (...) {
+                ERR_clear_error();
+            }
+#else
+            ERR_clear_error();
+#endif
+            return {.status = StepStatus::CONNECTION_FAILED, .bytes = 0};
+    }
+    state_ = ConnectionState::FAILED;
+    return {.status = StepStatus::CONNECTION_FAILED, .bytes = 0};
+}
+
+coro::Task<std::expected<void, IoError>> TlsStream::step_wait_ready(const bool want_read, const bool want_write) {
+    co_await coro::checkpoint();
+    if (state_ != ConnectionState::ESTABLISHED || !tcp_.connected()) {
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    if (!want_read && !want_write) {
+        co_return {};
+    }
+    const int fd = tcp_.native_handle();
+    std::error_code wait;
+    if (want_read && want_write) {
+        wait = co_await coro::wait_read_or_write(fd);
+    } else if (want_read) {
+        wait = co_await coro::wait_readable(fd);
+    } else {
+        wait = co_await coro::wait_writable(fd);
+    }
+    if (wait) {
+        state_ = ConnectionState::FAILED;
+        if (logging::level_enabled(spdlog::level::trace)) {
+            SPDLOG_TRACE("TLS step wait failed: {}", wait.message());
+        }
+        co_return std::unexpected(IoError::CONNECTION_FAILED);
+    }
+    co_return {};
 }
 
 }  // namespace net

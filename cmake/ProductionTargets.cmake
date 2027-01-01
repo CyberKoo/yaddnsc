@@ -53,6 +53,13 @@ add_library(yaddnsc_support_ip STATIC
 )
 yaddnsc_production_module(yaddnsc_support_ip)
 
+# POSIX dynamic shared-library RAII wrapper (dlopen/dlsym/dlclose).
+add_library(yaddnsc_support_dl STATIC
+    src/support/platform/shared_library.cpp
+)
+yaddnsc_production_module(yaddnsc_support_dl)
+target_link_libraries(yaddnsc_support_dl PRIVATE ${CMAKE_DL_LIBS})
+
 # RFC 3986 URI parser and reference resolver (pure value type, no I/O or domain deps).
 add_library(yaddnsc_uri STATIC
     src/support/uri/uri.cpp
@@ -267,7 +274,6 @@ target_link_libraries(yaddnsc_ip_source_system
 # session protocols. These objects form one subsystem: package vtables create
 # sessions, so splitting them across static archives introduces a link cycle.
 add_library(yaddnsc_plugin_infrastructure STATIC
-    src/infrastructure/plugin/detail/shared_library.cpp
     src/infrastructure/plugin/detail/plugin_loader.cpp
     src/infrastructure/plugin/detail/plugin_package.cpp
     src/infrastructure/plugin/detail/entry_error.cpp
@@ -293,7 +299,7 @@ add_library(yaddnsc_plugin_infrastructure STATIC
 yaddnsc_production_module(yaddnsc_plugin_infrastructure)
 target_link_libraries(yaddnsc_plugin_infrastructure
     PUBLIC yaddnsc_application yaddnsc_http
-    PRIVATE yaddnsc_net spdlog::spdlog yaddnsc_fmt ${CMAKE_DL_LIBS}
+    PRIVATE yaddnsc_net yaddnsc_support_dl spdlog::spdlog yaddnsc_fmt
 )
 
 # Async IP sources — interface / HTTP / mDNS, plus the app::IpSourcePort and

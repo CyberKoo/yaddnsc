@@ -15,12 +15,14 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "coro/task.hpp"
 #include "domain/network/inet_address.h"
 #include "infrastructure/network/tls/ssl_handle.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/options.h"
+#include "infrastructure/network/transport/step_stream.h"
 #include "infrastructure/network/transport/stream.h"
 #include "infrastructure/network/transport/tcp_stream.h"
 
@@ -62,9 +64,35 @@ public:
     [[nodiscard]] coro::Task<std::expected<void, IoError>> send_all(std::span<const std::uint8_t> data) override;
     void close() noexcept override;
     [[nodiscard]] bool connected() const noexcept override;
+    [[nodiscard]] std::string_view negotiated_alpn() const noexcept override;
+    [[nodiscard]] StepStream* as_step_stream() noexcept override;
 
 private:
     enum class ConnectionState { CLOSED, HANDSHAKING, ESTABLISHED, FAILED };
+
+    class StepAdapter final : public StepStream {
+    public:
+        explicit StepAdapter(TlsStream& owner) noexcept : owner_(owner) {}
+
+        [[nodiscard]] StepResult try_read(std::span<std::uint8_t> buf) noexcept override {
+            return owner_.step_read(buf);
+        }
+
+        [[nodiscard]] StepResult try_write(std::span<const std::uint8_t> data) noexcept override {
+            return owner_.step_write(data);
+        }
+
+        [[nodiscard]] coro::Task<std::expected<void, IoError>> wait_ready(bool want_read, bool want_write) override {
+            return owner_.step_wait_ready(want_read, want_write);
+        }
+
+        void close() noexcept override { owner_.close(); }
+
+        [[nodiscard]] bool connected() const noexcept override { return owner_.connected(); }
+
+    private:
+        TlsStream& owner_;
+    };
 
     [[nodiscard]] std::expected<void, IoError> prepare_session();
     [[nodiscard]] coro::Task<std::expected<void, IoError>> handshake();
@@ -73,12 +101,18 @@ private:
     [[nodiscard]] coro::Task<std::expected<int, IoError>> drive_ssl(SslCall ssl_call, bool eof_is_end_of_stream,
                                                                     IoError failure_error, const char* op_name);
 
+    [[nodiscard]] StepResult step_read(std::span<std::uint8_t> buf) noexcept;
+    [[nodiscard]] StepResult step_write(std::span<const std::uint8_t> data) noexcept;
+    [[nodiscard]] coro::Task<std::expected<void, IoError>> step_wait_ready(bool want_read, bool want_write);
+
     [[nodiscard]] std::string peer_label() const;
 
     TcpStream tcp_;
     TlsOptions tls_options_;
     std::shared_ptr<const TlsContext> context_;
     detail::SslPtr ssl_;
+    std::string negotiated_alpn_;
+    StepAdapter step_adapter_{*this};
     ConnectionState state_{ConnectionState::CLOSED};
 };
 

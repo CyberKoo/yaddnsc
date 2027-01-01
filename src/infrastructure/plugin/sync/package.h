@@ -19,12 +19,12 @@ private:
     };
 
 public:
-    [[nodiscard]] static std::shared_ptr<const SyncPluginPackage> create(std::shared_ptr<SharedLibrary> library,
+    [[nodiscard]] static std::shared_ptr<const SyncPluginPackage> create(std::shared_ptr<support::SharedLibrary> library,
                                                                          PluginDescriptor descriptor,
                                                                          domain::DriverCapabilities capabilities,
                                                                          detail::SyncEntryPoints entries);
 
-    SyncPluginPackage(CreateKey, std::shared_ptr<SharedLibrary> library, PluginDescriptor descriptor,
+    SyncPluginPackage(CreateKey, std::shared_ptr<support::SharedLibrary> library, PluginDescriptor descriptor,
                       domain::DriverCapabilities capabilities, detail::SyncEntryPoints entries);
 
     [[nodiscard]] bool supports_validate() const noexcept override { return entries_.validate != nullptr; }
