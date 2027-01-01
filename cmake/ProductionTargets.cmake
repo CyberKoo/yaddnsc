@@ -160,6 +160,10 @@ add_library(yaddnsc_http STATIC
     src/infrastructure/http/detail/h1_connection.cpp
     src/infrastructure/http/h2_runtime.cpp
     src/infrastructure/http/h2/headers.cpp
+    src/infrastructure/http/h2/stream_table.cpp
+    src/infrastructure/http/h2/session.cpp
+    src/infrastructure/http/h2/io_pump.cpp
+    src/infrastructure/http/h2/connection.cpp
     src/infrastructure/http/connection_pool.cpp
     src/infrastructure/http/exchange.cpp
 )

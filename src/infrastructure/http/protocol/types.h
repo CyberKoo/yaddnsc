@@ -20,15 +20,18 @@ namespace http {
 enum class HttpVersion {
     V1_0,
     V1_1,
+    V2,
 };
 
-/// Human-readable HTTP version label for diagnostics ("HTTP/1.0", "HTTP/1.1").
+/// Human-readable HTTP version label for diagnostics ("HTTP/1.0", "HTTP/1.1", "HTTP/2").
 [[nodiscard]] constexpr std::string_view http_version_label(const HttpVersion version) noexcept {
     switch (version) {
         case HttpVersion::V1_0:
             return "HTTP/1.0";
         case HttpVersion::V1_1:
             return "HTTP/1.1";
+        case HttpVersion::V2:
+            return "HTTP/2";
     }
     std::unreachable();
 }

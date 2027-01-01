@@ -454,6 +454,15 @@ target_compile_definitions(test_h2_runtime PRIVATE
     YADDNSC_NGHTTP2_MISSING_SYMBOLS_FIXTURE="$<TARGET_FILE:yaddnsc_fixture_nghttp2_missing_symbols>"
 )
 
+add_unit_test(h2_stream_table SOURCE infrastructure/http/h2_stream_table_test.cpp)
+target_link_libraries(test_h2_stream_table PRIVATE yaddnsc_http yaddnsc_coro)
+
+add_unit_test(h2_session SOURCE infrastructure/http/h2_session_test.cpp)
+target_link_libraries(test_h2_session PRIVATE yaddnsc_http yaddnsc_nghttp2_headers yaddnsc_support_dl)
+
+add_unit_test(h2_connection SOURCE infrastructure/http/h2_connection_test.cpp)
+target_link_libraries(test_h2_connection PRIVATE yaddnsc_http yaddnsc_nghttp2_headers yaddnsc_support_dl yaddnsc_coro)
+
 # ============================================================================
 #  infrastructure/logging/  —  the Logger port implementation on spdlog
 # ============================================================================

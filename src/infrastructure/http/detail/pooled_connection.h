@@ -79,6 +79,9 @@ public:
     PooledConnection(PooledConnection&&) = delete;
     PooledConnection& operator=(PooledConnection&&) = delete;
 
+    /// True when this connection supports concurrent multiplexed exchanges.
+    [[nodiscard]] virtual bool is_multiplexed() const noexcept { return false; }
+
     /// True while a new exchange may be started (not closed, broken, or draining).
     [[nodiscard]] virtual bool can_accept_exchange() const noexcept = 0;
 
