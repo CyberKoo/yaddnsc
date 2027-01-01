@@ -51,7 +51,7 @@ void SyncPluginPackage::destroy(yaddnsc_driver* driver) const noexcept {
     }
     if (entries_.destroy == nullptr) {
         try {
-            SPDLOG_ERROR("Driver '{}' has no sync destroy entry; sync destroy was not called", path());
+            SPDLOG_ERROR(R"(Driver "{}" has no sync destroy entry; sync destroy was not called)", path());
         } catch (...) {
         }
         return;
@@ -60,12 +60,12 @@ void SyncPluginPackage::destroy(yaddnsc_driver* driver) const noexcept {
         entries_.destroy(driver);
     } catch (const std::exception& error) {
         try {
-            SPDLOG_ERROR("Driver '{}' threw during destroy: {}", path(), error.what());
+            SPDLOG_ERROR(R"(Driver "{}" threw during destroy: {})", path(), error.what());
         } catch (...) {
         }
     } catch (...) {
         try {
-            SPDLOG_ERROR("Driver '{}' threw an unknown exception during destroy", path());
+            SPDLOG_ERROR(R"(Driver "{}" threw an unknown exception during destroy)", path());
         } catch (...) {
         }
     }

@@ -326,8 +326,10 @@ coro::Task<std::expected<void, IoError>> OpenSslQuicConnection::ensure_connected
             co_return std::unexpected(IoError::CONNECTION_FAILED);
         }
     }
-    if (logging::level_enabled(spdlog::level::trace)) {
-        SPDLOG_TRACE(R"(QUIC session established with "{}" ({}))", peer_label(), SSL_get_version(transport_.ssl()));
+    if (logging::level_enabled(spdlog::level::debug)) {
+        const auto alpn = selected_alpn();
+        SPDLOG_DEBUG("QUIC session established with {} via {} using {}, ALPN {}", peer_label(), address_.to_string(),
+                     SSL_get_version(transport_.ssl()), alpn.empty() ? "none" : alpn);
     }
     co_return {};
 }

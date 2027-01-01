@@ -228,7 +228,7 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
     pending = window.take_rest();
 
     if (logging::level_enabled(spdlog::level::trace)) {
-        SPDLOG_TRACE("{} \"{}\" -> {} ({} bytes)", method_name(request.method), support::redacted_url(request.target),
+        SPDLOG_TRACE(R"({} "{}" -> {}, {} bytes)", method_name(request.method), support::redacted_url(request.target),
                      headers.status, body->size());
     }
 

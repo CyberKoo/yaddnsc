@@ -115,7 +115,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> DotRe
     if (!response) {
         co_return std::unexpected(std::move(response.error()));
     }
-    SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", id(), response->size(), host);
+    SPDLOG_TRACE(R"(Resolver #{} query succeeded for "{}", {} bytes)", id(), host, response->size());
     co_return std::move(*response);
 }
 

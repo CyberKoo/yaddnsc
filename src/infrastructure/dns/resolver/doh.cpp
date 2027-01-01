@@ -86,7 +86,7 @@ constexpr std::array<unsigned char, 9> ALPN_HTTP_1_1 = {8, 'h', 't', 't', 'p', '
         co_return std::unexpected(std::move(valid.error()));
     }
     std::vector<std::uint8_t> body(octets.begin(), octets.end());
-    SPDLOG_TRACE(R"(Resolver #{} query succeeded ({} bytes) for "{}")", resolver_id, body.size(), host);
+    SPDLOG_TRACE(R"(Resolver #{} query succeeded for "{}", {} bytes)", resolver_id, host, body.size());
     co_return body;
 }
 }  // namespace

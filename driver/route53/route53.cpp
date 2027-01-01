@@ -75,7 +75,7 @@ Task<Result> Route53Driver::update(AsyncUpdateContext& context) {
     const auto cfg = parse_params(params.driver_param_json);
     if (cfg.record_name.has_value()) {
         YADDNSC_ASYNC_SDK_LOG_WARN(
-            context, "Parameter 'record_name' is deprecated and ignored; using configured FQDN \"{}\"", params.fqdn);
+            context, R"(Parameter "record_name" is deprecated and ignored; using configured FQDN "{}")", params.fqdn);
     }
 
     // Route 53 requires the FQDN with a trailing dot.
@@ -136,7 +136,7 @@ Result Route53Driver::check_response(const AsyncHttpResponse& response, const As
 
         const bool success = (*change.status == "PENDING" || *change.status == "INSYNC");
         if (success) {
-            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (status: {})", *change.status);
+            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully with status {}", *change.status);
             return {};
         }
         return yaddnsc::sdk::reject_with_error(services, response,

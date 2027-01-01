@@ -111,16 +111,17 @@ template<typename NativeString>
     }
     if (!exists) {
         report.warnings.push_back(
-            fmt::format("auto_discover enabled but driver_dir '{}' does not exist", base_dir.string()));
+            fmt::format(R"(auto_discover enabled but driver_dir "{}" does not exist)", base_dir.string()));
         return report;
     }
     if (!std::filesystem::is_directory(base_dir, error)) {
         if (error) {
             return std::unexpected(make_error(
                 plugin::DriverLoadError::Code::LOAD_FAILED, base_dir.string(),
-                fmt::format("Failed to inspect driver directory '{}': {}", base_dir.string(), error.message())));
+                fmt::format(R"(Failed to inspect driver directory "{}": {})", base_dir.string(), error.message())));
         }
-        report.warnings.push_back(fmt::format("auto_discover enabled but '{}' is not a directory", base_dir.string()));
+        report.warnings.push_back(
+            fmt::format(R"(auto_discover enabled but "{}" is not a directory)", base_dir.string()));
         return report;
     }
 
@@ -138,7 +139,7 @@ template<typename NativeString>
         }
     } catch (const std::filesystem::filesystem_error& exception) {
         report.warnings.push_back(
-            fmt::format("Failed to iterate driver directory '{}': {}", base_dir.string(), exception.what()));
+            fmt::format(R"(Failed to iterate driver directory "{}": {})", base_dir.string(), exception.what()));
     }
     return report;
 }

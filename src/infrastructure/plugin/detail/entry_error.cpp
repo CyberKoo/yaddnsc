@@ -52,7 +52,7 @@ void write_entry_error(yaddnsc_error& out_error, const std::string_view message,
 void log_create_contract_violation(const std::string_view mode_label, const std::string_view driver_name,
                                    const std::string_view path) noexcept {
     try {
-        SPDLOG_ERROR("Driver '{}' ({}) violated the {} contract: failure after storing a handle; destroyed it",
+        SPDLOG_ERROR(R"(Driver "{}" from "{}" violated the {} contract: failure after storing a handle; destroyed it)",
                      driver_name, path, mode_label);
     } catch (...) {
     }

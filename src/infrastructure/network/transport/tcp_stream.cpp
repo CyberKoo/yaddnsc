@@ -18,6 +18,7 @@
 #include "coro/cancelled.h"
 #include "coro/scope.hpp"
 #include "coro/task.hpp"
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/io_error.h"
 #include "infrastructure/network/transport/socket_ops.h"
 
@@ -43,7 +44,7 @@ coro::Task<std::expected<void, IoError>> TcpStream::ensure_connected() {
     }
     if (options_.interface.has_value()) {
         if (auto bound = detail::bind_to_interface(opened->get(), *options_.interface); !bound) {
-            SPDLOG_DEBUG("Failed to bind socket to interface '{}'", *options_.interface);
+            SPDLOG_DEBUG(R"(Failed to bind socket to interface "{}")", *options_.interface);
             co_return std::unexpected(bound.error());
         }
     }
@@ -51,6 +52,9 @@ coro::Task<std::expected<void, IoError>> TcpStream::ensure_connected() {
     fd_ = std::move(*opened);
     try {
         if (auto connected = co_await detail::connect_socket(fd_.get(), address_, port_); !connected) {
+            if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG("TCP connect to {}:{} failed", address_.to_string(), port_);
+            }
             // A half-open socket is never left behind: the stream stays reusable.
             close();
             co_return std::unexpected(connected.error());

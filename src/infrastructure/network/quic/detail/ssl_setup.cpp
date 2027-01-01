@@ -74,7 +74,7 @@ std::expected<QuicTransportHandle, IoError> prepare_quic_transport(const domain:
                                                                    const TlsOptions& tls_options,
                                                                    const QuicOptions& quic_options) {
     if (context == nullptr) {
-        SPDLOG_DEBUG("QUIC connection has no trust context (build one with QuicContext::create_from)");
+        SPDLOG_DEBUG("QUIC connection has no trust context; build one with QuicContext::create_from");
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
 

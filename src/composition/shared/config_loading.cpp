@@ -11,6 +11,9 @@
 #include "domain/error/error.h"
 #include "infrastructure/config/loader.h"
 #include "infrastructure/dns/bootstrap/resolv_conf.h"
+#include "infrastructure/logging/level_enabled.h"
+#include "support/fmt.hpp"
+#include "support/redact.hpp"
 
 namespace composition::detail {
 namespace {
@@ -19,17 +22,32 @@ namespace {
     return {std::move(error)};
 }
 
+[[nodiscard]] std::string format_bootstrap_servers(const std::vector<domain::DnsServer>& servers) {
+    std::vector<std::string> formatted;
+    formatted.reserve(servers.size());
+    for (const auto& server : servers) {
+        formatted.push_back(fmt::format("{}:{}", support::redacted_uri_credentials(server.address), server.port));
+    }
+    return fmt::format("{}", fmt::join(formatted, ", "));
+}
+
 }  // namespace
 
 void fill_bootstrap_servers(domain::ResolverSettings& resolver) {
     if (!resolver.bootstrap_servers.empty()) {
+        if (logging::level_enabled(spdlog::level::debug)) {
+            SPDLOG_DEBUG("Using {} configured bootstrap DNS server(s): {}", resolver.bootstrap_servers.size(),
+                         format_bootstrap_servers(resolver.bootstrap_servers));
+        }
         return;
     }
     resolver.bootstrap_servers = dns::parse_resolv_conf();
     if (resolver.bootstrap_servers.empty()) {
         SPDLOG_WARN(
-            "No bootstrap DNS servers available (no 'bootstrap_dns' configured and no nameserver found in "
-            "'/etc/resolv.conf'); hostname targets will fail to resolve while IP-literal targets are unaffected");
+            R"(No bootstrap DNS servers available from "bootstrap_dns" or "/etc/resolv.conf"; hostname targets will fail to resolve while IP-literal targets are unaffected)");
+    } else if (logging::level_enabled(spdlog::level::debug)) {
+        SPDLOG_DEBUG(R"(Using {} bootstrap DNS server(s) from "/etc/resolv.conf": {})",
+                     resolver.bootstrap_servers.size(), format_bootstrap_servers(resolver.bootstrap_servers));
     }
 }
 

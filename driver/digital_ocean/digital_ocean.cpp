@@ -71,7 +71,7 @@ Result DigitalOceanDriver::check_response(const AsyncHttpResponse& response, con
     // distinguishes success from other shapes.
     if (auto result = parse_response<DigitalOceanDomainResponse>(response.body); result && result->domain_record) {
         auto& record = *result->domain_record;
-        YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully: {} {} -> {} (TTL: {})", record.type,
+        YADDNSC_ASYNC_SDK_LOG_DEBUG(services, R"(DNS record updated successfully: {} "{}" -> {}, TTL {})", record.type,
                                     record.name, record.data, record.ttl);
         return {};
     }

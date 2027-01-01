@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include <spdlog/spdlog.h>
 #include <yaddnsc/util/format.hpp>
 
 #include "coro/scope.hpp"
@@ -18,6 +19,7 @@
 #include "infrastructure/dns/codec/framing.hpp"
 #include "infrastructure/dns/codec/types.h"
 #include "infrastructure/dns/codec/validator.h"
+#include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/datagram.h"
 #include "infrastructure/network/transport/stream.h"
 #include "infrastructure/network/transport/tcp_stream.h"
@@ -182,6 +184,9 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> query
             }
             if (!udp->truncated && !is_truncated(udp->bytes)) {
                 co_return std::move(udp->bytes);
+            }
+            if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG("DNS UDP response from {}:{} truncated; retrying over TCP", server.to_string(), port);
             }
             tcp_started = true;
             auto tcp = co_await query_tcp(server, port, query, policy);

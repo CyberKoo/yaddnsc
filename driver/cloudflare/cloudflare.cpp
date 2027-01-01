@@ -76,9 +76,9 @@ Result CloudflareDriver::check_response(const AsyncHttpResponse& response, const
     if (resp && resp->success) {
         if (resp->result.has_value()) {
             auto& record = resp->result.value();
-            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully: {} {} -> {} (TTL: {}, proxied: {})",
-                                        record.type, record.name, record.content, record.ttl,
-                                        record.proxied ? "yes" : "no");
+            YADDNSC_ASYNC_SDK_LOG_DEBUG(
+                services, R"(DNS record updated successfully: {} "{}" -> {}, TTL {}, proxied {})", record.type,
+                record.name, record.content, record.ttl, record.proxied ? "yes" : "no");
         }
         return {};
     }

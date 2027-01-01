@@ -195,7 +195,8 @@ Result AlibabaCloudDriver::check_response(const AsyncHttpResponse& response, con
     if (response.status_code == 200) {
         // On success, Alibaba DNS returns JSON with RecordId.
         if (auto result = parse_response<AlibabaUpdateResponse>(response.body)) {
-            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (RecordId: {})", result->record_id);
+            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, R"(DNS record updated successfully, record ID "{}")",
+                                        result->record_id);
             return {};
         }
 

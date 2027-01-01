@@ -26,14 +26,14 @@ DriverCatalog::DriverCatalog(std::vector<std::shared_ptr<const PluginPackage>> p
 void DriverCatalog::register_package(std::shared_ptr<const PluginPackage> package) {
     auto [it, inserted] = modules_.try_emplace(package->descriptor().name, std::move(package));
     if (!inserted) {
-        SPDLOG_WARN("Driver '{}' ({}) is already loaded, skipped", package->descriptor().name,
+        SPDLOG_WARN(R"(Driver "{}" from "{}" is already loaded, skipped)", package->descriptor().name,
                     driver_library_name(package->path()));
         return;
     }
 
-    SPDLOG_DEBUG("Loaded driver '{}' ({})", it->first, driver_library_name(it->second->path()));
+    SPDLOG_DEBUG(R"(Loaded driver "{}" from "{}")", it->first, driver_library_name(it->second->path()));
     [[maybe_unused]] const auto& descriptor = it->second->descriptor();
-    SPDLOG_TRACE("Driver '{}' ({}), developed by {}, version {}", descriptor.name, descriptor.description,
+    SPDLOG_TRACE(R"(Driver "{}", {}, developed by {}, version {})", descriptor.name, descriptor.description,
                  descriptor.author, descriptor.version);
 }
 
@@ -44,7 +44,7 @@ std::expected<void, domain::DriverError> DriverCatalog::unload_driver(const std:
                                                    fmt::format("Driver '{}' is not loaded, cannot unload", name)});
     }
     modules_.erase(it);
-    SPDLOG_DEBUG("Unloaded driver '{}'", name);
+    SPDLOG_DEBUG(R"(Unloaded driver "{}")", name);
     return {};
 }
 

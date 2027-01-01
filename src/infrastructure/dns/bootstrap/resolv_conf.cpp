@@ -22,7 +22,7 @@ std::vector<domain::DnsServer> parse_resolv_conf(const std::filesystem::path& pa
     std::ifstream in(path);
     if (!in) {
         if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG("Cannot open '{}'; no resolv.conf bootstrap servers", path.string());
+            SPDLOG_DEBUG(R"(Cannot open "{}"; no resolv.conf bootstrap servers)", path.string());
         }
         return servers;
     }
@@ -44,7 +44,7 @@ std::vector<domain::DnsServer> parse_resolv_conf(const std::filesystem::path& pa
         if (domain::InetAddress::parse(value)) {
             servers.push_back(domain::DnsServer{.address = std::move(value), .port = 53});
         } else if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG("Ignoring invalid nameserver entry '{}' in '{}'", value, path.string());
+            SPDLOG_DEBUG(R"(Ignoring invalid nameserver entry "{}" in "{}")", value, path.string());
         }
     }
 

@@ -120,7 +120,7 @@ std::expected<void, IoError> bind_to_interface([[maybe_unused]] const int fd, co
     // process-wide, so it is reported once.
     static std::once_flag warned;
     std::call_once(warned, [interface] {
-        SPDLOG_WARN("Interface binding is not supported on this platform ('{}'), ignoring", interface);
+        SPDLOG_WARN(R"(Interface binding for "{}" is not supported on this platform, ignoring)", interface);
     });
     return {};
 #endif

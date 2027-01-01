@@ -302,7 +302,7 @@ TEST(Route53DriverTest, Update_EmptyFqdn_UsesDot) {
     EXPECT_TRUE(fake.requests[0].body->find(">.<") != std::string::npos);
     bool warned_deprecated = false;
     for (const auto& log : fake.logs) {
-        if (log.level == YADDNSC_LOG_WARN && log.message.find("'record_name'") != std::string::npos) {
+        if (log.level == YADDNSC_LOG_WARN && log.message.find(R"("record_name")") != std::string::npos) {
             warned_deprecated = true;
         }
     }

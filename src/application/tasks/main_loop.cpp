@@ -57,7 +57,7 @@ coro::Task<void> watch_stop(StopSignalPort& stop_signal, const LoggerPort& logge
                                                             services.policy.driver_validation_budget);
     for (const auto& driver : validated.unchecked_drivers) {
         YLOG_WARN(services.logger,
-                  "Driver '{}' provides no configuration validation; its driver_params were not checked", driver);
+                  R"(Driver "{}" provides no configuration validation; its driver_params were not checked)", driver);
     }
     if (!validated.rejection.empty()) {
         YLOG_ERROR(services.logger, "{}", validated.rejection);

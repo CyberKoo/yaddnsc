@@ -235,7 +235,7 @@ TEST(UpdateTaskPaths, ResolverFailureStillPublishes) {
     ASSERT_EQ(gateway.published.size(), 1u);
     EXPECT_EQ(gateway.published.front(), "www.example.com");
     EXPECT_TRUE(logged(logger, app::LogLevel::WARN,
-                       {"DNS lookup for \"www.example.com\" (A) failed", "no such name", "proceeding with update"}));
+                       {R"(DNS lookup for A "www.example.com" failed)", "no such name", "proceeding with update"}));
 }
 
 // ---------------------------------------------------------------------------
@@ -258,7 +258,7 @@ TEST(UpdateTaskPaths, DriverNotFoundIsAnErrorNamingTheRecord) {
     EXPECT_EQ(outcome.error().code, domain::UpdateError::Code::DRIVER_FAILED);
     EXPECT_EQ(outcome.error().message, "driver not loaded");
     EXPECT_TRUE(
-        logged(logger, app::LogLevel::ERROR, {"driver not loaded", "Skipping the update for \"www.example.com\""}));
+        logged(logger, app::LogLevel::ERROR, {"driver not loaded", R"(Skipping the update for A "www.example.com")"}));
     // A missing driver is not a backoff condition.
     EXPECT_EQ(outcome.error().retry_after, 0s);
 }
@@ -369,6 +369,6 @@ TEST(UpdateTaskPaths, ForcedCycleSkipsTheReadAndReportsTheForce) {
     EXPECT_EQ(outcome->decision, domain::UpdateDecision::UPDATE_FORCED);
     EXPECT_EQ(resolver.calls, 0);
     ASSERT_EQ(gateway.published.size(), 1u);
-    EXPECT_TRUE(logged(logger, app::LogLevel::DEBUG, {"Force update triggered for \"www.example.com\" (A)"}));
-    EXPECT_TRUE(logged(logger, app::LogLevel::INFO, {"Domain \"www.example.com\" (A) force-updated to 192.0.2.1"}));
+    EXPECT_TRUE(logged(logger, app::LogLevel::DEBUG, {R"(Force update triggered for A "www.example.com")"}));
+    EXPECT_TRUE(logged(logger, app::LogLevel::INFO, {R"(Domain A "www.example.com" force-updated to 192.0.2.1)"}));
 }

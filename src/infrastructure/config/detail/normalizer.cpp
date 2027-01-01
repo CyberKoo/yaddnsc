@@ -58,7 +58,7 @@ auto normalize_subdomain(const SubdomainConfig& raw, int domain_interval, std::v
     }
     if (!raw.ip_source.has_value()) {
         warnings.push_back(
-            fmt::format("Subdomain \"{}\" has no ip_source configured, defaulting to 'interface'", raw.name));
+            fmt::format(R"(Subdomain "{}" has no ip_source configured, defaulting to "interface")", raw.name));
     }
     return {
         .name = raw.name,

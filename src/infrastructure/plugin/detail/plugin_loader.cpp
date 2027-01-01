@@ -68,7 +68,7 @@ template<typename Signature>
 [[nodiscard]] Signature* resolve_entry(const support::SharedLibrary& library, const char* name) {
     auto* symbol = reinterpret_cast<Signature*>(library.resolve(name));  // NOLINT
     if (symbol == nullptr) {
-        SPDLOG_TRACE("Failed to resolve symbol '{}' in '{}'", name, library.path());
+        SPDLOG_TRACE(R"(Failed to resolve symbol "{}" in "{}")", name, library.path());
     }
     return symbol;
 }

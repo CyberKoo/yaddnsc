@@ -63,7 +63,7 @@ void clear_or_debug_handshake_error([[maybe_unused]] const std::string_view peer
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
     try {
         if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG(R"(QUIC handshake failed for "{}": {})", peer_label, net::detail::ssl_errors());
+            SPDLOG_DEBUG("QUIC handshake failed for {}: {}", peer_label, net::detail::ssl_errors());
         } else {
             ERR_clear_error();
         }

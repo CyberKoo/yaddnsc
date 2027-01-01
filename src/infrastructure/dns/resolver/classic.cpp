@@ -26,7 +26,7 @@ coro::Task<std::expected<std::vector<std::uint8_t>, domain::DnsErrorInfo>> Class
 
     const auto record_type = dns::to_record_type(kind);
     if (logging::level_enabled(spdlog::level::trace)) {
-        SPDLOG_TRACE(R"(Resolver #{} resolving "{}" (type {}) via {}:{})", id(), host, std::to_underlying(record_type),
+        SPDLOG_TRACE(R"(Resolver #{} resolving type {} "{}" via {}:{})", id(), std::to_underlying(record_type), host,
                      server_.to_string(), port_);
     }
 

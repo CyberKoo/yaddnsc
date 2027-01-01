@@ -100,7 +100,7 @@ void log_or_clear_ssl_error(const std::string_view context_message) {
     if (!options.ca_bundle && options.ca_dir) {
         X509_STORE* store = SSL_CTX_get_cert_store(&ctx);
         if (store == nullptr || !detail::load_trust_directory(*store, *options.ca_dir).has_value()) {
-            SPDLOG_DEBUG("Failed to snapshot TLS CA directory '{}'", *options.ca_dir);
+            SPDLOG_DEBUG(R"(Failed to snapshot TLS CA directory "{}")", *options.ca_dir);
             return std::unexpected(IoError::CONNECTION_FAILED);
         }
         return {};
@@ -109,7 +109,7 @@ void log_or_clear_ssl_error(const std::string_view context_message) {
     if (const auto& bundle = resolve_ca_bundle(options); bundle.has_value()) {
         if (SSL_CTX_load_verify_locations(&ctx, bundle->c_str(), nullptr) != 1) {
             if (logging::level_enabled(spdlog::level::debug)) {
-                SPDLOG_DEBUG("Failed to load CA bundle from '{}': {}", *bundle, detail::ssl_errors());
+                SPDLOG_DEBUG(R"(Failed to load CA bundle from "{}": {})", *bundle, detail::ssl_errors());
             } else {
                 ERR_clear_error();
             }

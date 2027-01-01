@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <magic_enum/magic_enum.hpp>
 #include <spdlog/spdlog.h>
 
 #include "coro/bounded_race.hpp"
@@ -111,16 +112,28 @@ struct ServerResult {
         [&host, kind, &servers, policy](const std::size_t index) {
             return query_server(host, kind, servers[index], index, policy);
         },
-        [&result, &errors, &servers, &host](ServerResult attempt) -> bool {
+        [&result, &errors, &servers, &host, kind](ServerResult attempt) -> bool {
             if (!attempt.addresses.empty()) {
                 result.addresses = std::move(attempt.addresses);
                 return true;
             }
             auto error = std::move(attempt.error);
             const auto& server = servers[attempt.index];
-            if (logging::level_enabled(spdlog::level::debug)) {
-                SPDLOG_DEBUG(R"(Bootstrap DNS lookup for "{}" via {}:{} failed: {})", host,
-                             support::redacted_uri_credentials(server.address), server.port, error.message);
+            if (error.code == domain::DnsError::NODATA) {
+                if (logging::level_enabled(spdlog::level::trace)) {
+                    SPDLOG_TRACE(R"(Bootstrap DNS {} lookup for "{}" via {}:{} returned no records)",
+                                 magic_enum::enum_name(kind), host, support::redacted_uri_credentials(server.address),
+                                 server.port);
+                }
+            } else if (error.code == domain::DnsError::NX_DOMAIN) {
+                if (logging::level_enabled(spdlog::level::trace)) {
+                    SPDLOG_TRACE(R"(Bootstrap DNS {} lookup for "{}" via {}:{} returned NXDOMAIN)",
+                                 magic_enum::enum_name(kind), host, support::redacted_uri_credentials(server.address),
+                                 server.port);
+                }
+            } else if (logging::level_enabled(spdlog::level::debug)) {
+                SPDLOG_DEBUG(R"(Bootstrap DNS {} lookup for "{}" via {}:{} failed: {})", magic_enum::enum_name(kind),
+                             host, support::redacted_uri_credentials(server.address), server.port, error.message);
             }
             const bool definitive = is_definitive(error.code);
             errors.record(attempt.index, std::move(error));
@@ -151,6 +164,24 @@ struct ServerResult {
             break;
     }
     return error;
+}
+
+void log_resolved_addresses(const std::string_view host, const std::optional<domain::RecordKind> kind,
+                            const std::vector<domain::InetAddress>& addresses) {
+    if (!logging::level_enabled(spdlog::level::debug)) {
+        return;
+    }
+    std::vector<std::string> formatted;
+    formatted.reserve(addresses.size());
+    for (const auto& address : addresses) {
+        formatted.push_back(address.to_string());
+    }
+    if (kind.has_value()) {
+        SPDLOG_DEBUG(R"(Bootstrap DNS resolved {} "{}" to {})", magic_enum::enum_name(*kind), host,
+                     fmt::join(formatted, ", "));
+    } else {
+        SPDLOG_DEBUG(R"(Bootstrap DNS resolved "{}" to {})", host, fmt::join(formatted, ", "));
+    }
 }
 
 }  // namespace
@@ -184,8 +215,11 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
         const auto kind = *family == domain::AddressFamily::IPV4 ? domain::RecordKind::A : domain::RecordKind::AAAA;
         auto result = co_await resolve_kind(host, kind, std::move(servers), policy);
         if (result.addresses.empty()) {
+            SPDLOG_DEBUG(R"(Bootstrap DNS {} lookup for "{}" failed: {})", magic_enum::enum_name(kind), host,
+                         domain::error_to_str(result.error.code));
             co_return std::unexpected(with_host(host, std::move(result.error)));
         }
+        log_resolved_addresses(host, kind, result.addresses);
         co_return std::move(result.addresses);
     }
 
@@ -225,9 +259,11 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
     if (ipv4.addresses.empty() && ipv6.addresses.empty()) {
         auto& chosen =
             dns::error_priority(ipv4.error.code) >= dns::error_priority(ipv6.error.code) ? ipv4.error : ipv6.error;
+        SPDLOG_DEBUG(R"(Bootstrap DNS lookup for "{}" failed: {})", host, domain::error_to_str(chosen.code));
         co_return std::unexpected(with_host(host, std::move(chosen)));
     }
     if (ipv4.addresses.empty()) {
+        log_resolved_addresses(host, std::nullopt, ipv6.addresses);
         co_return std::move(ipv6.addresses);
     }
     auto addresses = std::move(ipv4.addresses);
@@ -235,6 +271,7 @@ coro::Task<std::expected<std::vector<domain::InetAddress>, domain::DnsErrorInfo>
         addresses.reserve(addresses.size() + ipv6.addresses.size());
         addresses.insert(addresses.end(), ipv6.addresses.begin(), ipv6.addresses.end());
     }
+    log_resolved_addresses(host, std::nullopt, addresses);
     co_return addresses;
 }
 

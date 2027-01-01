@@ -27,7 +27,7 @@ std::expected<plugin::DriverCatalog, CatalogLoadError> load_catalog(const domain
         SPDLOG_WARN("{}", warning);
     }
     for (const auto& skipped : loaded->skipped) {
-        SPDLOG_WARN("Skipping driver '{}': {}", plugin::driver_library_name(skipped.driver), skipped.message);
+        SPDLOG_WARN(R"(Skipping driver "{}": {})", plugin::driver_library_name(skipped.driver), skipped.message);
     }
 
     plugin::DriverCatalog catalog{std::move(loaded->packages)};

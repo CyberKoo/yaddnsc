@@ -126,16 +126,17 @@ coro::Task<std::expected<void, IoError>> TlsStream::ensure_connected() {
         negotiated_alpn_.clear();
     }
     state_ = ConnectionState::ESTABLISHED;
-    if (logging::level_enabled(spdlog::level::trace)) {
-        SPDLOG_TRACE(R"(TLS session established with "{}" ({}, {}))", peer_label(), SSL_get_version(ssl_.get()),
-                     SSL_get_cipher(ssl_.get()));
+    if (logging::level_enabled(spdlog::level::debug)) {
+        SPDLOG_DEBUG("TLS session established with {} via {} using {} {}, ALPN {}", peer_label(),
+                     tcp_.address().to_string(), SSL_get_version(ssl_.get()), SSL_get_cipher(ssl_.get()),
+                     negotiated_alpn_.empty() ? "none" : negotiated_alpn_);
     }
     co_return {};
 }
 
 std::expected<void, IoError> TlsStream::prepare_session() {
     if (context_ == nullptr) {
-        SPDLOG_DEBUG("TLS stream has no trust context (build one off-loop with TlsContext::create)");
+        SPDLOG_DEBUG("TLS stream has no trust context; build one off-loop with TlsContext::create");
         return std::unexpected(IoError::TLS_HANDSHAKE_FAILED);
     }
 
@@ -203,7 +204,7 @@ coro::Task<std::expected<int, IoError>> TlsStream::drive_ssl(SslCall ssl_call, c
                 state_ = ConnectionState::FAILED;
                 if (failure_error == IoError::TLS_HANDSHAKE_FAILED) {
                     if (logging::level_enabled(spdlog::level::debug)) {
-                        SPDLOG_DEBUG(R"(TLS handshake failed for "{}": {})", peer_label(), detail::ssl_errors());
+                        SPDLOG_DEBUG("TLS handshake failed for {}: {}", peer_label(), detail::ssl_errors());
                     } else {
                         ERR_clear_error();
                     }

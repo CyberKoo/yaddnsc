@@ -55,8 +55,8 @@ inline void log_update_request(const Services& services, const UpdateRequest& pa
              [&](const auto* target, yaddnsc_log_level level) {
                  log_message(target, level, location.file_name(), static_cast<int32_t>(location.line()),
                              location.function_name(),
-                             "Domain \"{}\" ({}) received DNS record update request from driver '{}', {}", params.fqdn,
-                             params.record_type, driver_name, format_request(request));
+                             R"(Domain {} "{}" received DNS record update request from driver "{}", {})",
+                             params.record_type, params.fqdn, driver_name, format_request(request));
              });
 }
 
@@ -69,8 +69,8 @@ template<typename Services, typename Response, typename CheckResponse>
         log_lazy([&] { return YADDNSC_LOG_WARN; }, [&] { return services; },
                  [&](const auto* target, yaddnsc_log_level level) {
                      log_message(target, level, location.file_name(), static_cast<int32_t>(location.line()),
-                                 location.function_name(), "Domain \"{}\" ({}) update failed: {}", params.fqdn,
-                                 params.record_type, response.error().message);
+                                 location.function_name(), R"(Domain {} "{}" update failed: {})", params.record_type,
+                                 params.fqdn, response.error().message);
                  });
         return std::unexpected(
             Error{response.error().status, std::move(response.error().message), response.error().retry_after_seconds});
@@ -82,8 +82,8 @@ template<typename Services, typename Response, typename CheckResponse>
             [&] { return services; },
             [&](const auto* target, yaddnsc_log_level level) {
                 log_message(target, level, location.file_name(), static_cast<int32_t>(location.line()),
-                            location.function_name(), "Domain \"{}\" ({}) update rejected by upstream", params.fqdn,
-                            params.record_type);
+                            location.function_name(), R"(Domain {} "{}" update rejected by upstream)",
+                            params.record_type, params.fqdn);
             });
         if constexpr (std::same_as<decltype(checked), Result>) {
             return checked;

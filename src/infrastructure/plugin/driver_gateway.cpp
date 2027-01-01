@@ -100,7 +100,7 @@ coro::Task<std::expected<void, domain::DriverError>> DriverGateway::update(std::
     auto session = (*package)->create_update_session(std::move(command), dependencies_);
     return run_session(
         std::move(session), cycle_nursery_, [driver_name = std::move(driver_name), fqdn = std::move(fqdn)]() {
-            SPDLOG_WARN(R"(Driver '{}' reported cancellation for "{}"; the cycle fails and retries on schedule)",
+            SPDLOG_WARN(R"(Driver "{}" reported cancellation for "{}"; the cycle fails and retries on schedule)",
                         driver_name, fqdn);
             return domain::DriverError{domain::DriverError::Code::UPDATE_FAILED,
                                        fmt::format("Driver '{}' reported cancellation for {}", driver_name, fqdn),

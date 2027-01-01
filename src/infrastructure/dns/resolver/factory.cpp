@@ -104,8 +104,8 @@ std::expected<std::unique_ptr<Dispatcher>, std::string> make_dispatcher(
     auto dispatcher = std::make_unique<Dispatcher>(std::move(backends), strategy, policy);
     if (logging::level_enabled(spdlog::level::debug)) {
         for (std::size_t i = 0; i < endpoints.size(); ++i) {
-            SPDLOG_DEBUG("DNS resolver #{}: \"{}\" ({})", dispatcher->backend_id(i),
-                         format_endpoint_for_log(endpoints[i]), endpoint_kind_label(endpoints[i]));
+            SPDLOG_DEBUG(R"(DNS resolver #{}: {} "{}")", dispatcher->backend_id(i), endpoint_kind_label(endpoints[i]),
+                         format_endpoint_for_log(endpoints[i]));
         }
     }
     if (endpoints.size() > 1) {

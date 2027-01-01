@@ -99,6 +99,6 @@ Result SimpleDriver::check_response(const AsyncHttpResponse& response, const Asy
         return yaddnsc::sdk::reject_with_error(services, response, "HTTP request returned an empty response body");
     }
 
-    YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (status {})", response.status_code);
+    YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully with HTTP status {}", response.status_code);
     return {};
 }

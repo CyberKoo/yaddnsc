@@ -42,7 +42,7 @@ coro::Task<Result> InterfaceIpSource::resolve() {
             return candidate.address.get_family() != af;
         });
     }
-    SPDLOG_DEBUG("Interface '{}' yielded {} candidate address(es)", interface_name_, candidates.size());
+    SPDLOG_DEBUG(R"(Interface "{}" yielded {} candidate address(es))", interface_name_, candidates.size());
     co_return candidates;
 }
 

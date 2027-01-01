@@ -151,7 +151,7 @@ Result DnsPodDriver::check_response(const AsyncHttpResponse& response, const Asy
     if (resp && resp->status.has_value() && resp->status->code == "1") {
         if (resp->record.has_value()) {
             auto& record = resp->record.value();
-            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, "DNS record updated successfully (id {}, name '{}', value {})",
+            YADDNSC_ASYNC_SDK_LOG_DEBUG(services, R"(DNS record updated successfully, id {}, name "{}", value {})",
                                         record.id, record.name, record.value);
         }
         return {};

@@ -56,8 +56,8 @@ Expected transient conditions handled by design (timeouts, empty results, fallba
 
 - The format string **must** be a string literal, so placeholder and type mismatches are compile-time errors.
 - A message is a single concise statement: ASCII-only, first letter capitalized, and **must not** end with a period; an in-progress action **may** end with `...`. A message **may** instead begin with a component, interface, or configuration token in its native spelling (including lowercase) as a prefix.
-- Hostname, FQDN, and URL values **must** be double-quoted (`"{}"`); plugin-identity tokens (names, symbols, library paths) and configuration literals use single quotes (`'{}'`); numbers, host:port pairs, and enum names stay bare.
-- Error detail **must** be appended last as `: {}`; qualifiers (status codes, subsystems) belong inside the sentence, not in a parenthesized suffix.
+- Hostnames, FQDNs, URLs, file and library paths, plugin or driver names, symbols, interface names, and configuration or parameter tokens **must** be double-quoted (`"{}"`); single quotes (`'{}'`) **must not** be used for quoted values. Numbers, IP addresses, `host:port` pairs, enum names, HTTP methods, and protocol or cipher tokens stay bare.
+- Messages **must** use flat natural prose without parenthesized qualifier suffixes or `key=value` pairs; place qualifiers (record types, protocols, versions, status codes, byte counts, subsystems) inline inside the sentence. Error detail **must** be appended last as `: {}`.
 - Payload bodies **may** be logged only truncated to a fixed byte budget; sensitive content remains subject to [Security](#security).
 
 ### Lazy Argument Evaluation
