@@ -25,17 +25,19 @@
 #include "coro/task.hpp"
 #include "coro/time.h"
 #include "infrastructure/http/detail/h1_connection.h"
+#include "infrastructure/http/detail/hop_exchange.h"
 #include "infrastructure/http/detail/pool_key.h"
 #include "infrastructure/http/detail/pooled_connection.h"
-#include "infrastructure/http/detail/session_policy.h"
+#include "infrastructure/http/detail/retry_policy.h"
 #include "infrastructure/http/detail/transport.h"
 #include "infrastructure/http/detail/wire_request.h"
 #include "infrastructure/http/error.h"
-#include "infrastructure/http/protocol/exchange.h"
+#include "infrastructure/http/protocol/types.h"
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/stream.h"
+#include "support/redact.hpp"
 
 namespace http {
 namespace {
@@ -311,12 +313,12 @@ public:
                 co_return std::move(*result);
             }
 
-            if (!should_retry_exchange(result.error(), wire.method, replay_safe, reused, attempt)) {
+            if (!detail::should_retry_exchange(result.error(), wire.method, replay_safe, reused, attempt)) {
                 co_return std::unexpected(std::move(result.error().error));
             }
             if (logging::level_enabled(spdlog::level::debug)) {
                 SPDLOG_DEBUG("HTTP retrying {} \"{}\" on a fresh connection: {}", protocol::method_name(wire.method),
-                             redacted_url(wire.target), result.error().error.message);
+                             support::redacted_url(wire.target), result.error().error.message);
             }
             force_fresh = true;
         }

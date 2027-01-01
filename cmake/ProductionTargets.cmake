@@ -152,8 +152,10 @@ add_library(yaddnsc_http STATIC
     src/infrastructure/http/protocol/exchange.cpp
     src/infrastructure/http/detail/wire_request.cpp
     src/infrastructure/http/detail/redirect.cpp
+    src/infrastructure/http/detail/hop_exchange.cpp
     src/infrastructure/http/detail/redirect_exchange.cpp
     src/infrastructure/http/detail/transport.cpp
+    src/infrastructure/http/detail/retry_policy.cpp
     src/infrastructure/http/detail/session_policy.cpp
     src/infrastructure/http/detail/h1_connection.cpp
     src/infrastructure/http/connection_pool.cpp
@@ -237,7 +239,6 @@ target_link_libraries(yaddnsc_application
 add_library(yaddnsc_config_infrastructure STATIC
     src/infrastructure/config/detail/bootstrap_dns.cpp
     src/infrastructure/config/detail/config.cpp
-    src/infrastructure/config/detail/ip_literal.cpp
     src/infrastructure/config/loader.cpp
     src/infrastructure/config/detail/normalizer.cpp
     src/infrastructure/config/detail/redaction.cpp

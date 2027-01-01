@@ -3,11 +3,25 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <string_view>
 
-#include "infrastructure/config/detail/ip_literal.h"
+#include "domain/network/inet_address.h"
 #include "support/uri/uri.h"
 
 namespace config {
+namespace {
+
+/// Bare IP address of a URI authority (handles both bare IPv4/IPv6 and
+/// RFC 3986 bracketed IPv6 literals, since Uri::get_host() strips brackets).
+[[nodiscard]] std::optional<std::string_view> bare_ip_host(const support::Uri& uri) {
+    const std::string_view host = uri.get_host();
+    if (host.empty() || !domain::InetAddress::parse(host)) {
+        return std::nullopt;
+    }
+    return host;
+}
+
+}  // namespace
 
 BootstrapDns resolve_bootstrap_dns(std::string_view field) {
     if (field.empty()) {

@@ -346,6 +346,11 @@ target_link_libraries(test_dns_coro_resolver PRIVATE yaddnsc_dns yaddnsc_coro)
 add_unit_test(dns_coro_doh_paths SOURCE infrastructure/dns/doh_paths_test.cpp)
 target_link_libraries(test_dns_coro_doh_paths PRIVATE yaddnsc_dns yaddnsc_coro)
 
+# dns_coro_classic_exchange_paths — malformed local query validation before
+# opening a UDP/TCP socket
+add_unit_test(dns_coro_classic_exchange_paths SOURCE infrastructure/dns/classic_exchange_paths_test.cpp)
+target_link_libraries(test_dns_coro_classic_exchange_paths PRIVATE yaddnsc_dns yaddnsc_coro)
+
 # dns_coro_dot_paths — the DoT endpoint contract enforced at construction, the
 # SNI default, and close() on a resolver that owns a connection
 add_unit_test(dns_coro_dot_paths SOURCE infrastructure/dns/dot_paths_test.cpp)

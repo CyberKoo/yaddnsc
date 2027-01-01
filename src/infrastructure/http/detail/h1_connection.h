@@ -17,7 +17,7 @@
 #include "coro/time.h"
 #include "infrastructure/http/detail/pooled_connection.h"
 #include "infrastructure/http/detail/session_policy.h"
-#include "infrastructure/http/protocol/exchange.h"
+#include "infrastructure/http/protocol/types.h"
 #include "infrastructure/http/types.h"
 
 namespace net {

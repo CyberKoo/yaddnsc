@@ -12,26 +12,17 @@
 
 #include "coro/task.hpp"
 #include "coro/time.h"
+#include "infrastructure/http/detail/retry_policy.h"
 #include "infrastructure/http/error.h"
-#include "infrastructure/http/protocol/exchange.h"
+#include "infrastructure/http/protocol/types.h"
 #include "infrastructure/http/types.h"
 
 namespace http {
-class ConnectionPool;
-
 namespace protocol {
 struct WireRequest;
 }  // namespace protocol
 
 namespace detail {
-
-/// Failure from a single attempt on one PooledConnection.
-struct ExchangeFailure {
-    Error error;
-    /// True when no request bytes were processed by the peer (e.g. a failed
-    /// pre-send HTTP/1.x health probe).
-    bool definitely_unprocessed{false};
-};
 
 /// Connection slot managed by ConnectionPool.
 ///
@@ -125,13 +116,6 @@ protected:
     /// Release the active exchange lease.
     virtual void on_lease_released() noexcept = 0;
 };
-
-/// Run one validated request/response hop through `pool` (internal seam used
-/// by `detail::exchange_redirects`). `force_close` is computed once by the
-/// caller so the wire `Connection: close` header and pool retention cannot drift.
-[[nodiscard]] coro::Task<std::expected<protocol::RawResponse, Error>> exchange_pooled_hop(
-    ConnectionPool& pool, const Origin& origin, const protocol::WireRequest& wire, bool replay_safe, bool force_close,
-    const Options& options);
 
 }  // namespace detail
 }  // namespace http

@@ -17,6 +17,7 @@
 #include "infrastructure/http/exchange.h"
 #include "infrastructure/http/types.h"
 #include "infrastructure/logging/level_enabled.h"
+#include "support/redact.hpp"
 
 namespace plugin::detail {
 
@@ -35,7 +36,7 @@ coro::Task<std::expected<http::Response, DriverHttpError>> execute_driver_http(
     if (!*outcome) {
         const auto& error = (*outcome).error();
         if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG(R"(Driver HTTP request to "{}" failed: {})", http::redacted_url(url), error.message);
+            SPDLOG_DEBUG(R"(Driver HTTP request to "{}" failed: {})", support::redacted_url(url), error.message);
         }
         co_return std::unexpected(DriverHttpError{
             YADDNSC_STATUS_NETWORK_ERROR, http::failure_reason("API server", error), error.retry_after_seconds});

@@ -21,6 +21,7 @@
 #include "infrastructure/http/exchange.h"
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/options.h"
+#include "support/redact.hpp"
 
 namespace ipsource {
 
@@ -45,7 +46,7 @@ coro::Task<Result> HttpIpSource::resolve() {
         // the cycle log gets a short reason phrase naming the server by role.
         // The URL is redacted: its query can carry credentials.
         if (logging::level_enabled(spdlog::level::debug)) {
-            SPDLOG_DEBUG(R"(HTTP IP source "{}" request failed: {})", http::redacted_url(url_),
+            SPDLOG_DEBUG(R"(HTTP IP source "{}" request failed: {})", support::redacted_url(url_),
                          response.error().message);
         }
         const auto code = domain::IpSourceError::Code::UNAVAILABLE;
@@ -63,7 +64,7 @@ coro::Task<Result> HttpIpSource::resolve() {
             domain::IpSourceError::Code::UNAVAILABLE, "the IP source server returned an address of the wrong family"});
     }
     if (logging::level_enabled(spdlog::level::debug)) {
-        SPDLOG_DEBUG(R"(HTTP IP source "{}" resolved address {})", http::redacted_url(url_), address->to_string());
+        SPDLOG_DEBUG(R"(HTTP IP source "{}" resolved address {})", support::redacted_url(url_), address->to_string());
     }
     co_return std::vector<domain::AddressCandidate>{domain::AddressCandidate{.address = *address}};
 }

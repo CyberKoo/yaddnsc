@@ -1,5 +1,5 @@
 //
-// http — connection policy for an HTTP/1.x connection.
+// http — keep-alive budget and idle-deadline policy for an HTTP/1.x connection.
 //
 
 #include "session_policy.h"
@@ -7,17 +7,8 @@
 #include <algorithm>
 #include <chrono>
 
-#include "infrastructure/http/detail/pooled_connection.h"
-#include "infrastructure/http/error.h"
-
 namespace http {
 namespace {
-
-/// Methods safe to replay after a rebuilt connection (RFC 9110 §9.2.2).
-[[nodiscard]] bool is_idempotent(const Method method) noexcept {
-    return method == Method::GET || method == Method::HEAD || method == Method::OPTIONS || method == Method::PUT ||
-           method == Method::DELETE;
-}
 
 [[nodiscard]] constexpr coro::TimePoint saturated_add_seconds(const coro::TimePoint now,
                                                               const std::chrono::seconds delta) noexcept {
@@ -40,10 +31,6 @@ namespace {
 
 SessionPolicy::SessionPolicy(const std::chrono::seconds client_idle_timeout) noexcept
     : client_idle_timeout_(client_idle_timeout) {}
-
-bool SessionPolicy::may_replay(const Method method, const bool replay_safe, const bool reused) noexcept {
-    return is_idempotent(method) || (replay_safe && reused);
-}
 
 void SessionPolicy::record(const ResponseFraming& framing, const coro::TimePoint now) noexcept {
     if (framing.max.has_value()) {
@@ -90,12 +77,6 @@ void SessionPolicy::reset() noexcept {
     remaining_.reset();
     peer_deadline_.reset();
     client_deadline_.reset();
-}
-
-bool should_retry_exchange(const detail::ExchangeFailure& failure, const Method method, const bool replay_safe,
-                           const bool reused, const int attempt) noexcept {
-    return attempt == 0 && (failure.definitely_unprocessed || (failure.error.code == ErrorCode::CONNECTION_LOST &&
-                                                               SessionPolicy::may_replay(method, replay_safe, reused)));
 }
 
 }  // namespace http

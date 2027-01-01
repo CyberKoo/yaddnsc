@@ -1,5 +1,5 @@
 //
-// http — connection policy for an HTTP/1.x connection.
+// http — keep-alive budget and idle-deadline policy for an HTTP/1.x connection.
 //
 
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_DETAIL_SESSION_POLICY_H
@@ -9,33 +9,23 @@
 #include <optional>
 
 #include "coro/time.h"
-#include "infrastructure/http/types.h"  // IWYU pragma: keep — compiled standalone as a header check, so the include must stay
+#include "infrastructure/http/protocol/types.h"
 
 namespace http {
 
-namespace detail {
-struct ExchangeFailure;
-}  // namespace detail
-
-/// One connection's keep-alive budget and its lost-connection replay rule.
+/// One HTTP/1.x connection's keep-alive budget and idle-deadline tracker.
 ///
 /// The protocol layer reports what the peer did (ResponseFraming); this unit is
-/// the only place that decides whether the connection survives an exchange or
-/// whether a lost one may be repaired by sending the request again.
+/// the only place that decides whether an HTTP/1.x connection survives an
+/// exchange or has expired while idle.
 ///
-/// Failure: none — every decision here is a predicate over framing facts, the
-/// request's own policy and the accumulated budget.
+/// Failure: none — every decision here is a predicate over framing facts and
+/// the accumulated budget.
 /// Thread safety: not thread-safe on its own; owned by H1Connection on the loop
 /// thread (no locking required).
 class SessionPolicy {
 public:
     explicit SessionPolicy(std::chrono::seconds client_idle_timeout = std::chrono::seconds{0}) noexcept;
-
-    /// Whether a lost connection may be recovered from by sending the request
-    /// again. An idempotent method (RFC 9110 §9.2.2) may always be replayed on a
-    /// rebuilt connection; an explicitly replay-safe request also when the peer
-    /// may already have processed it on the reused one.
-    [[nodiscard]] static bool may_replay(Method method, bool replay_safe, bool reused) noexcept;
 
     /// Fold a response's keep-alive parameters into the budget and update both
     /// the peer keep-alive and client-side idle deadlines from `now`.
@@ -63,12 +53,6 @@ private:
     /// Client-side idle lifetime cap applied after each completed exchange.
     std::optional<coro::TimePoint> client_deadline_;
 };
-
-/// Whether a failed exchange attempt should be retried once on a fresh
-/// connection (`attempt == 0`, guaranteed unprocessed, or `CONNECTION_LOST`
-/// permitted by `SessionPolicy::may_replay`).
-[[nodiscard]] bool should_retry_exchange(const detail::ExchangeFailure& failure, Method method, bool replay_safe,
-                                         bool reused, int attempt) noexcept;
 
 }  // namespace http
 

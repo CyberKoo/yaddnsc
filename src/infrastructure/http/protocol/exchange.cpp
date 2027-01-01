@@ -25,6 +25,7 @@
 #include "infrastructure/logging/level_enabled.h"
 #include "infrastructure/network/transport/stream.h"
 #include "support/fmt.hpp"
+#include "support/redact.hpp"
 
 namespace http::protocol {
 namespace {
@@ -32,7 +33,7 @@ namespace {
 constexpr std::size_t READ_CHUNK = 4096;
 
 [[nodiscard]] std::string stage_context(const WireRequest& request) {
-    return fmt::format("{} {}", method_name(request.method), redacted_url(request.target));
+    return fmt::format("{} {}", method_name(request.method), support::redacted_url(request.target));
 }
 
 [[nodiscard]] coro::Task<std::expected<std::string, Error>> read_fixed_body(net::Stream& stream, ReadWindow& window,
@@ -227,7 +228,7 @@ coro::Task<std::expected<RawResponse, Error>> exchange(net::Stream& stream, cons
     pending = window.take_rest();
 
     if (logging::level_enabled(spdlog::level::trace)) {
-        SPDLOG_TRACE("{} \"{}\" -> {} ({} bytes)", method_name(request.method), redacted_url(request.target),
+        SPDLOG_TRACE("{} \"{}\" -> {} ({} bytes)", method_name(request.method), support::redacted_url(request.target),
                      headers.status, body->size());
     }
 

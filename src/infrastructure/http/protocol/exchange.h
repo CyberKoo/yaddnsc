@@ -10,13 +10,8 @@
 #ifndef YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_EXCHANGE_H
 #define YADDNSC_INFRASTRUCTURE_HTTP_PROTOCOL_EXCHANGE_H
 
-#include <cstddef>
-#include <cstdint>
 #include <expected>
-#include <map>
-#include <span>
 #include <string>
-#include <string_view>
 
 #include "coro/task.hpp"
 #include "infrastructure/http/error.h"
@@ -29,31 +24,6 @@ class Stream;
 namespace http::protocol {
 
 struct WireRequest;
-
-/// A decoded response: status, headers (original casing), trailers and body.
-///
-/// Ownership: owns the body; text()/bytes() are views into it, valid for the
-/// lifetime of this value.
-struct RawResponse {
-    int status{0};
-    /// What the peer said about the connection this response arrived on. The
-    /// reuse decision belongs to the caller that owns that connection.
-    ResponseFraming framing{};
-    std::multimap<std::string, std::string> headers;
-    std::multimap<std::string, std::string> trailers;
-    std::string body;
-
-    /// The body as text (no encoding conversion).
-    [[nodiscard]] std::string_view text() const noexcept { return body; }
-
-    /// The body as raw octets.
-    [[nodiscard]] std::span<const std::uint8_t> bytes() const noexcept {
-        return {reinterpret_cast<const std::uint8_t*>(body.data()), body.size()};
-    }
-
-    /// Body size in octets.
-    [[nodiscard]] std::size_t size() const noexcept { return body.size(); }
-};
 
 /// Perform one request-response exchange on an already-connected stream.
 ///

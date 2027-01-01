@@ -26,6 +26,7 @@
 #include "infrastructure/http/types.h"
 #include "infrastructure/network/transport/options.h"
 #include "support/fmt.hpp"
+#include "support/redact.hpp"
 #include "support/uri/uri.h"
 
 namespace dns {
@@ -101,7 +102,7 @@ DohResolver::DohResolver(const support::Uri& endpoint, http::Options options, Po
           endpoint.target())),
       policy_(policy) {
     if ((endpoint.get_schema() != "http" && endpoint.get_schema() != "https") || endpoint.get_host().empty()) {
-        throw std::invalid_argument(fmt::format(R"(invalid DoH endpoint URL: "{}")", http::redacted_url(url_)));
+        throw std::invalid_argument(fmt::format(R"(invalid DoH endpoint URL: "{}")", support::redacted_url(url_)));
     }
     options.tls.alpn_proto.assign(ALPN_HTTP_1_1.begin(), ALPN_HTTP_1_1.end());
     options.follow_redirects = false;

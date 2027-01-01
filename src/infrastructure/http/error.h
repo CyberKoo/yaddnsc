@@ -47,15 +47,6 @@ struct Error {
 /// Short lowercase diagnostic reason naming a server by role rather than host.
 [[nodiscard]] std::string failure_reason(std::string_view role, const Error& error);
 
-/// A request URL or target with its query string removed.
-///
-/// A query string carries provider credentials (API keys, access tokens), so
-/// diagnostics and log lines name the server by its path alone.
-/// Lifetime: the returned view borrows @p url.
-[[nodiscard]] constexpr std::string_view redacted_url(const std::string_view url) noexcept {
-    return url.substr(0, url.find('?'));
-}
-
 }  // namespace http
 
 #endif  // YADDNSC_INFRASTRUCTURE_HTTP_ERROR_H

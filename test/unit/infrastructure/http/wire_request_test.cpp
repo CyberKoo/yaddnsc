@@ -24,6 +24,7 @@
 
 #include "infrastructure/http/protocol/wire.h"
 #include "infrastructure/http/types.h"
+#include "support/redact.hpp"
 #include "support/uri/uri.h"
 
 namespace {
@@ -411,10 +412,11 @@ TEST(HttpWireRequestFailure, reasonNamesTheRoleNotTheHost) {
 TEST(HttpRedaction, queryStringIsRemovedFromAUrlOrTarget) {
     // A DoH key or an access token travels in the query, so no diagnostic may
     // quote it.
-    EXPECT_EQ(http::redacted_url("https://example.test/dns-query?dns=AA&id=secret"), "https://example.test/dns-query");
-    EXPECT_EQ(http::redacted_url("/v1/update?token=secret"), "/v1/update");
-    EXPECT_EQ(http::redacted_url("https://example.test/dns-query"), "https://example.test/dns-query");
-    EXPECT_EQ(http::redacted_url(""), "");
+    EXPECT_EQ(support::redacted_url("https://example.test/dns-query?dns=AA&id=secret"),
+              "https://example.test/dns-query");
+    EXPECT_EQ(support::redacted_url("/v1/update?token=secret"), "/v1/update");
+    EXPECT_EQ(support::redacted_url("https://example.test/dns-query"), "https://example.test/dns-query");
+    EXPECT_EQ(support::redacted_url(""), "");
 }
 
 }  // namespace

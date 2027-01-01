@@ -103,7 +103,7 @@ guard_check("HTTP must not include concrete DNS implementations (inject HostReso
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/*.cpp)
 guard_check("HTTP protocol sub-layer must not depend on parent HTTP exchange/pool/types"
-    "${INC_RE}[<\"]infrastructure/http/(types|exchange|connection_pool|detail/|pool_key|pooled_connection|h1_connection|session_policy|redirect|redirect_exchange|transport|wire_request)"
+    "${INC_RE}[<\"]infrastructure/http/(types|exchange|connection_pool|detail/|pool_key|pooled_connection|h1_connection|session_policy|retry_policy|hop_exchange|redirect|redirect_exchange|transport|wire_request)"
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.h
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.hpp
     ${PROJECT_SOURCE_DIR}/src/infrastructure/http/protocol/*.cpp)

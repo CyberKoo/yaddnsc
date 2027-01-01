@@ -36,6 +36,15 @@ inline void redact_uri_credentials(std::string& text) {
     return text;
 }
 
+/// A request URL or target with its query string removed.
+///
+/// A query string carries provider credentials (API keys, access tokens), so
+/// diagnostics and log lines name the server by its path alone.
+/// Lifetime: the returned view borrows @p url.
+[[nodiscard]] constexpr std::string_view redacted_url(const std::string_view url) noexcept {
+    return url.substr(0, url.find('?'));
+}
+
 }  // namespace support
 
 #endif  // YADDNSC_SUPPORT_REDACT_HPP
